@@ -1,15 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { Plus, RefreshCw, Search } from "lucide-react";
+import { LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { Search } from "lucide-react";
 import { useUnifiedWallet } from "../context/WalletContext";
-import {
-  PYTH_DEVNET_FEEDS,
-  shortenAddr,
-  solscanAccount,
-  type SupportedAsset,
-} from "../lib/constants";
+import type { SupportedAsset } from "../lib/constants";
 import type { ContourStrip } from "../lib/contour-strips";
-import { clampNegZero, fmtPrice } from "../lib/number-format";
+import { clampNegZero } from "../lib/number-format";
 import type { PythOnChainPrice } from "../lib/pyth-onchain";
 import { HeadlessWalletModal } from "./HeadlessWalletModal";
 import {
@@ -19,6 +15,7 @@ import {
 } from "./NetworkTelemetryPopover";
 
 export type WorkspaceMode = "pro" | "express";
+export type TopNavRoute = "pick" | "deals" | "duels" | "safety" | "picks";
 
 export interface TopTelemetryBarProps {
   strips: ContourStrip[];
@@ -35,6 +32,12 @@ export interface TopTelemetryBarProps {
   workspaceMode?: WorkspaceMode;
   onToggleWorkspaceMode?: () => void;
   onChangeWorkspaceMode?: (mode: WorkspaceMode) => void;
+  activeNav?: TopNavRoute;
+  onSelectNav?: (nav: TopNavRoute) => void;
+  proMode?: boolean;
+  onToggleProMode?: () => void;
+  activePicksCount?: number;
+  onOpenShareCard?: () => void;
   onJumpToArb: () => void;
   onOpenCreateStrip: () => void;
   onOpenCommandPalette: () => void;
@@ -46,9 +49,20 @@ interface WalletContextWithOptionalRpc {
   rpcSnapshot?: TelemetrySnapshotLike | null;
   refreshRpcTelemetry?: () => Promise<void>;
   updateRpcOverrides?: (patch: RpcEndpointOverridesPatch) => void | Promise<unknown>;
+  resetRpcOverrides?: () => Promise<void>;
   setRpcUrl?: (url: string | null) => void;
   updateRpcUrl?: (url: string | null) => void;
 }
+
+const NAV_ITEMS: ReadonlyArray<{ id: TopNavRoute; label: string; testId: string }> = [
+  { id: "pick", label: "Pick", testId: "nav-pick" },
+  { id: "deals", label: "Deals", testId: "nav-deals" },
+  { id: "duels", label: "1v1", testId: "nav-duels" },
+  { id: "safety", label: "Safety", testId: "nav-safety" },
+  { id: "picks", label: "My Picks", testId: "nav-picks" },
+];
+
+const PILL_SPRING = { type: "spring", stiffness: 520, damping: 40, mass: 0.7 } as const;
 
 function isSafeIconUrl(icon: unknown): icon is string {
   return (
@@ -57,47 +71,40 @@ function isSafeIconUrl(icon: unknown): icon is string {
   );
 }
 
-function shortProviderName(id: string | undefined): string {
-  if (id === "orbitflare") return "OrbitFlare";
-  if (id === "helius") return "Helius";
-  if (id === "custom") return "Custom RPC";
-  return "Devnet";
-}
-
-function handleHorizontalButtonGroupKeyDown(e: React.KeyboardEvent<HTMLElement>) {
-  if (
-    e.key !== "ArrowRight" &&
-    e.key !== "ArrowLeft" &&
-    e.key !== "Home" &&
-    e.key !== "End"
-  ) {
-    return;
-  }
-  const buttons = Array.from(
-    e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
-  ).filter((b) => b.offsetWidth > 0 || b.offsetHeight > 0);
-  if (buttons.length === 0) return;
-
-  const activeIdx = buttons.indexOf(document.activeElement as HTMLButtonElement);
-  if (activeIdx === -1) return;
-
-  e.preventDefault();
-  let nextIdx = activeIdx;
-  if (e.key === "ArrowRight") nextIdx = (activeIdx + 1) % buttons.length;
-  else if (e.key === "ArrowLeft") nextIdx = (activeIdx - 1 + buttons.length) % buttons.length;
-  else if (e.key === "Home") nextIdx = 0;
-  else if (e.key === "End") nextIdx = buttons.length - 1;
-
-  const target = buttons[nextIdx];
-  target?.focus({ preventScroll: true });
-  target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+/** Lime orb with a sine wave that drifts on hover (motion-safe only). */
+function WaveOrb({ animate }: { animate: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="relative grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-[#9FE870]"
+    >
+      <svg width="32" height="32" viewBox="0 0 32 32" className="absolute inset-0">
+        <defs>
+          <clipPath id="contour-orb-clip">
+            <circle cx="16" cy="16" r="16" />
+          </clipPath>
+        </defs>
+        <g clipPath="url(#contour-orb-clip)">
+          <motion.path
+            d="M-16 19 C -12 19 -12 11 -8 11 C -4 11 -4 19 0 19 C 4 19 4 11 8 11 C 12 11 12 19 16 19 C 20 19 20 11 24 11 C 28 11 28 19 32 19 C 36 19 36 11 40 11 C 44 11 44 19 48 19"
+            fill="none"
+            stroke="#163300"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            variants={{
+              rest: { x: 0 },
+              hover: animate
+                ? { x: -16, transition: { duration: 1.1, ease: "linear", repeat: Infinity } }
+                : { x: 0 },
+            }}
+          />
+        </g>
+      </svg>
+    </span>
+  );
 }
 
 export function TopTelemetryBar({
-  strips,
-  activeStrip,
-  onSelectStrip,
-  pythPrices,
   arbBadgePct,
   rpcLatencyMs = null,
   wsConnected = false,
@@ -105,18 +112,22 @@ export function TopTelemetryBar({
   onRefreshRpcTelemetry,
   onUpdateRpcOverrides,
   onResetRpcOverrides,
-  workspaceMode = "pro",
+  workspaceMode = "express",
   onToggleWorkspaceMode,
   onChangeWorkspaceMode,
-  onJumpToArb,
-  onOpenCreateStrip,
+  activeNav = "pick",
+  onSelectNav,
+  proMode,
+  onToggleProMode,
+  activePicksCount = 0,
+  pythPrices,
   onOpenCommandPalette,
   onManualRefresh,
-  refreshing,
 }: TopTelemetryBarProps) {
   const wallet = useUnifiedWallet();
   const adapter = useWallet();
   const walletRpc = wallet as unknown as WalletContextWithOptionalRpc;
+  const reduceMotion = useReducedMotion();
 
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [telemetryOpen, setTelemetryOpen] = useState(false);
@@ -127,85 +138,52 @@ export function TopTelemetryBar({
     if (walletModalOpen) setTelemetryOpen(false);
   }, [walletModalOpen]);
 
+  const isPro = proMode ?? workspaceMode === "pro";
+
+  const handleTogglePro = () => {
+    if (onToggleProMode) onToggleProMode();
+    else if (onToggleWorkspaceMode) onToggleWorkspaceMode();
+    else onChangeWorkspaceMode?.(isPro ? "express" : "pro");
+  };
+
   const effectiveSnapshot: TelemetrySnapshotLike | null =
     rpcSnapshot ?? walletRpc.rpcSnapshot ?? null;
 
-  const primaryProviderInfo = useMemo(() => {
-    const activeId =
-      effectiveSnapshot?.activePrimaryId ?? effectiveSnapshot?.winnerId ?? undefined;
-    const providerEntry =
-      activeId && effectiveSnapshot?.providers ? effectiveSnapshot.providers[activeId] : undefined;
-    const rawRtt =
-      providerEntry?.lastLatencyMs ??
-      providerEntry?.ewmaLatencyMs ??
-      providerEntry?.lastRttMs ??
-      providerEntry?.emaRttMs ??
-      rpcLatencyMs;
-    const rttMs =
-      rawRtt != null && Number.isFinite(rawRtt) && rawRtt > 0
-        ? Math.max(1, Math.round(rawRtt))
-        : null;
-    const label = activeId ? shortProviderName(activeId) : "RPC";
-    const health = providerEntry?.health ?? "healthy";
+  const network = useMemo(() => {
+    const activeId = effectiveSnapshot?.activePrimaryId ?? effectiveSnapshot?.winnerId;
+    const entry = activeId ? effectiveSnapshot?.providers?.[activeId] : undefined;
+    const raw =
+      entry?.lastLatencyMs ?? entry?.ewmaLatencyMs ?? entry?.lastRttMs ?? entry?.emaRttMs ?? rpcLatencyMs;
+    const rtt = raw != null && Number.isFinite(raw) && raw > 0 ? Math.round(raw) : null;
+    const health = entry?.health ?? "healthy";
     const degraded =
       health === "lagging" || health === "rate_limited" || health === "down" || health === "degraded";
-    return { label, rttMs, degraded };
-  }, [effectiveSnapshot, rpcLatencyMs]);
-
-  const handleToggleWorkspace = () => {
-    const next: WorkspaceMode = workspaceMode === "pro" ? "express" : "pro";
-    if (onToggleWorkspaceMode) {
-      onToggleWorkspaceMode();
-    } else if (onChangeWorkspaceMode) {
-      onChangeWorkspaceMode(next);
-    }
-  };
+    if (degraded || (rtt != null && rtt > 900)) return { label: "Slow", tone: "warn" as const };
+    if (rtt == null && !wsConnected) return { label: "Live", tone: "ok" as const };
+    return { label: "Fast", tone: "ok" as const };
+  }, [effectiveSnapshot, rpcLatencyMs, wsConnected]);
 
   const handleRefreshTelemetry = async () => {
-    if (onRefreshRpcTelemetry) {
-      await onRefreshRpcTelemetry();
-    } else if (walletRpc.refreshRpcTelemetry) {
-      await walletRpc.refreshRpcTelemetry();
-    } else {
-      onManualRefresh();
-    }
+    if (onRefreshRpcTelemetry) await onRefreshRpcTelemetry();
+    else if (walletRpc.refreshRpcTelemetry) await walletRpc.refreshRpcTelemetry();
+    else onManualRefresh();
   };
 
   const handleUpdateOverrides = async (patch: RpcEndpointOverridesPatch) => {
-    if (onUpdateRpcOverrides) {
-      await onUpdateRpcOverrides(patch);
-    } else if (walletRpc.updateRpcOverrides) {
-      await walletRpc.updateRpcOverrides(patch);
-    } else if (patch.customRpcUrl !== undefined) {
-      const nextUrl = patch.customRpcUrl.trim() || null;
-      if (walletRpc.updateRpcUrl) walletRpc.updateRpcUrl(nextUrl);
-      else if (walletRpc.setRpcUrl) walletRpc.setRpcUrl(nextUrl);
+    if (onUpdateRpcOverrides) await onUpdateRpcOverrides(patch);
+    else if (walletRpc.updateRpcOverrides) await walletRpc.updateRpcOverrides(patch);
+    else if (patch.customRpcUrl !== undefined) {
+      const next = patch.customRpcUrl.trim() || null;
+      (walletRpc.updateRpcUrl ?? walletRpc.setRpcUrl)?.(next);
     }
   };
 
   const handleResetOverrides = async () => {
-    if (onResetRpcOverrides) {
-      await onResetRpcOverrides();
-    } else if (onUpdateRpcOverrides) {
-      await onUpdateRpcOverrides({
-        orbitflareApiKey: "",
-        heliusApiKey: "",
-        customRpcUrl: "",
-      });
-    } else if (walletRpc.updateRpcOverrides) {
-      await walletRpc.updateRpcOverrides({
-        orbitflareApiKey: "",
-        heliusApiKey: "",
-        customRpcUrl: "",
-      });
-    } else if (walletRpc.updateRpcUrl) {
-      walletRpc.updateRpcUrl(null);
-    }
+    if (onResetRpcOverrides) await onResetRpcOverrides();
+    else if (walletRpc.resetRpcOverrides) await walletRpc.resetRpcOverrides();
+    else
+      await handleUpdateOverrides({ orbitflareApiKey: "", heliusApiKey: "", customRpcUrl: "" });
   };
-
-  const activeAsset: SupportedAsset = activeStrip?.asset ?? "SOL";
-  const activePyth = pythPrices[activeAsset];
-  const formattedSpot = fmtPrice(activePyth?.price ?? null, activeAsset);
 
   const isAdapterActive =
     wallet.mode === "adapter" && adapter.connected && Boolean(adapter.publicKey);
@@ -213,222 +191,136 @@ export function TopTelemetryBar({
     isAdapterActive && isSafeIconUrl(adapter.wallet?.adapter.icon)
       ? adapter.wallet?.adapter.icon
       : null;
-  const activeShortAddr = wallet.publicKey
-    ? shortenAddr(wallet.publicKey.toBase58(), 4)
-    : null;
 
-  const walletPrimaryLabel = useMemo(() => {
+  const walletLabel = useMemo(() => {
     if (adapter.connecting) return "Connecting…";
-    if (
-      wallet.mode === "burner" &&
-      (wallet.burnerStatus === "loading" || wallet.burnerStatus === "funding") &&
-      !wallet.balances
-    ) {
-      return "Connecting…";
-    }
     if (wallet.balances && Number.isFinite(wallet.balances.usdc)) {
-      const cleanBal = Math.max(0, clampNegZero(wallet.balances.usdc));
-      return `${cleanBal.toLocaleString("en-US", {
-        maximumFractionDigits: 0,
-      })} ${wallet.activeCollateralSymbol}`;
+      const bal = Math.max(0, clampNegZero(wallet.balances.usdc));
+      return `$${bal.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
     }
-    if (isAdapterActive && activeShortAddr) return activeShortAddr;
-    return "Account";
-  }, [
-    adapter.connecting,
-    wallet.mode,
-    wallet.burnerStatus,
-    wallet.balances,
-    wallet.activeCollateralSymbol,
-    isAdapterActive,
-    activeShortAddr,
-  ]);
+    if (wallet.burnerStatus === "loading" || wallet.burnerStatus === "funding") return "Loading…";
+    return "Connect";
+  }, [adapter.connecting, wallet.balances, wallet.burnerStatus]);
 
-  const safeArbPct =
-    arbBadgePct != null && Number.isFinite(arbBadgePct) ? clampNegZero(arbBadgePct) : null;
+  const dealsHot = (arbBadgePct ?? 0) > 0.3;
+
+  const handleNavKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) return;
+    const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button"));
+    const idx = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (idx === -1) return;
+    e.preventDefault();
+    const next =
+      e.key === "Home"
+        ? 0
+        : e.key === "End"
+          ? buttons.length - 1
+          : (idx + (e.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+  };
 
   return (
-    <header className="sticky top-0 z-30 shrink-0 border-b border-[#1D222D] bg-[#0F1218]">
-      <div className="flex h-11 items-center justify-between gap-2.5 px-2.5 sm:px-4">
-        {/* Left: Single Page H1 Wordmark + Pro/Express Switch + Market Strip Navigation */}
-        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
-          <div className="flex shrink-0 items-center gap-1.5" translate="no">
-            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-              <path
-                d="M2 13.5C5 13.5 5.5 4.5 9 4.5C12.5 4.5 13 13.5 16 13.5"
-                fill="none"
-                stroke="#F3F5F8"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-              />
-              <circle cx="9" cy="4.5" r="2" fill="#4C8DFF" />
-            </svg>
-            <h1 className="text-[14.5px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#F3F5F8]">
-              Contour
-            </h1>
-          </div>
+    <header className="sticky top-0 z-30 shrink-0 bg-[#E8EBE6]/92 backdrop-blur-md">
+      <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-2 gap-y-2 px-3.5 py-2.5 sm:gap-x-4 sm:px-4 sm:py-3 md:h-[72px] md:flex-nowrap md:px-8 md:py-0">
+        {/* Brand */}
+        <motion.div
+          className="order-1 flex shrink-0 items-center gap-2.5"
+          initial="rest"
+          animate="rest"
+          whileHover="hover"
+          translate="no"
+        >
+          <WaveOrb animate={!reduceMotion} />
+          <h1 className="font-display text-[24px] font-black leading-none tracking-[-0.04em] text-[#163300]">
+            Contour
+          </h1>
+        </motion.div>
 
-          {/* Pro / Express Segmented Desk Mode Switch (WCAG 2.5.3 Label-in-Name & 1.4.1 non-color border) */}
-          <button
-            type="button"
-            role="switch"
-            aria-checked={workspaceMode === "express"}
-            data-testid="toggle-express-mode"
-            onClick={handleToggleWorkspace}
-            className="inline-flex h-7 shrink-0 items-center rounded-[6px] border border-[#252C3A] bg-[#0B0D11] p-0.5 text-[11px] font-medium"
-            title="Switch between Pro split-pane workbench and Express thesis view"
-          >
-            <span className="sr-only">Workspace mode: </span>
-            <span
-              className={`inline-flex h-[22px] items-center rounded-[4px] border px-1.5 sm:px-2 transition-colors ${
-                workspaceMode === "pro"
-                  ? "border-[#353F54] bg-[#1C2230] text-[#F3F5F8]"
-                  : "border-transparent text-[#8E96A4]"
-              }`}
-            >
-              Pro
-            </span>
-            <span
-              className={`inline-flex h-[22px] items-center rounded-[4px] border px-1.5 sm:px-2 transition-colors ${
-                workspaceMode === "express"
-                  ? "border-[#353F54] bg-[#1C2230] text-[#F3F5F8]"
-                  : "border-transparent text-[#8E96A4]"
-              }`}
-            >
-              Express
-            </span>
-          </button>
-
-          <div className="hidden md:block h-4 w-px shrink-0 bg-[#1D222D]" aria-hidden="true" />
-
-          {/* Market Strip Navigation (Desktop — supports ArrowLeft/ArrowRight/Home/End keyboard navigation) */}
-          <nav
-            aria-label="Markets"
-            onKeyDown={handleHorizontalButtonGroupKeyDown}
-            className="hidden md:flex min-w-0 items-center gap-0.5 overflow-x-auto no-scrollbar"
-          >
-            {strips.map((strip) => {
-              const isActive = activeStrip?.id === strip.id;
+        {/* Primary navigation */}
+        <nav
+          aria-label="Primary"
+          onKeyDown={handleNavKeyDown}
+          className="order-3 -mx-1 flex w-full items-center justify-between gap-0.5 overflow-x-auto px-1 no-scrollbar sm:justify-start sm:gap-1 md:order-2 md:mx-auto md:w-auto md:overflow-visible"
+        >
+          <LayoutGroup id="wise-top-nav-group">
+            {NAV_ITEMS.map((item) => {
+              const active = activeNav === item.id;
               return (
                 <button
-                  key={strip.id}
+                  key={item.id}
                   type="button"
-                  aria-current={isActive ? "true" : undefined}
-                  onClick={() => onSelectStrip(strip.id)}
-                  className={`relative flex h-7 items-center gap-1 rounded-[5px] px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
-                    isActive
-                      ? "bg-[#191F2C] text-[#F3F5F8] after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[#4C8DFF]"
-                      : "text-[#8E96A4] hover:bg-[#141821] hover:text-[#D6DBE5]"
+                  data-testid={item.testId}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => onSelectNav?.(item.id)}
+                  className={`relative inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[14px] sm:px-4 sm:text-[15px] transition-[color,transform] duration-150 active:scale-[0.97] ${
+                    active ? "font-bold text-[#163300]" : "font-semibold text-[#454745] hover:text-[#163300]"
                   }`}
                 >
-                  <span>{strip.shortTitle}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="wise-top-nav"
+                      transition={reduceMotion ? { duration: 0 } : PILL_SPRING}
+                      className="absolute inset-0 rounded-full bg-[#163300]/[0.09]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative">{item.label}</span>
+                  {item.id === "deals" && dealsHot && (
+                    <span className="relative flex h-2 w-2">
+                      <span className="absolute inset-0 rounded-full bg-[#9FE870] ring-2 ring-[#163300]/70" aria-hidden="true" />
+                      <span className="sr-only">, new deal</span>
+                    </span>
+                  )}
+                  {item.id === "picks" && activePicksCount > 0 && (
+                    <span className="relative inline-flex min-w-[22px] items-center justify-center rounded-full bg-[#163300] px-1.5 text-[14px] font-bold leading-[20px] text-white tabular-nums">
+                      {activePicksCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
+          </LayoutGroup>
+        </nav>
 
+        {/* Right cluster */}
+        <div className="order-2 ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2 md:order-3 md:ml-0">
+          {/* Pro switch (wrapper keeps the legacy QA hook) */}
+          <span data-testid="toggle-express-mode" className="inline-flex">
             <button
               type="button"
-              onClick={onOpenCreateStrip}
-              className="flex h-7 min-w-[28px] items-center justify-center gap-1 rounded-[5px] px-2 text-[11.5px] text-[#8E96A4] transition-colors hover:bg-[#141821] hover:text-[#F3F5F8] whitespace-nowrap"
+              role="switch"
+              aria-checked={isPro}
+              aria-label="Pro view"
+              data-testid="pro-mode-switch"
+              onClick={handleTogglePro}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full pl-1.5 pr-1 sm:gap-2 sm:pl-2 sm:pr-1.5 text-[14px] font-semibold text-[#163300]"
             >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="sr-only xl:hidden">Create new strip</span>
-              <span className="hidden xl:inline">New strip</span>
-            </button>
-          </nav>
-        </div>
-
-        {/* Right: Pyth Spot, Cmd+K, Arb Badge, Refresh, Unified Wallet Pill & Network Telemetry Pill */}
-        <div className="flex shrink-0 items-center gap-1.5">
-          <a
-            href={solscanAccount(PYTH_DEVNET_FEEDS[activeAsset].account)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hidden xl:inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2 text-[12px] text-[#8E96A4] transition-colors hover:bg-[#161A23] hover:text-[#F3F5F8]"
-            title={
-              wsConnected
-                ? "Live Solana WebSocket Pyth PriceUpdateV2 stream (open Solscan)"
-                : "On-chain Devnet Pyth PriceUpdateV2 account (open Solscan)"
-            }
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                wsConnected ? "bg-[#2BD47D]" : "bg-[#4C8DFF]"
-              }`}
-            />
-            <span>{activeAsset}/USD</span>
-            <span className="font-num font-medium text-[#F3F5F8]">{formattedSpot}</span>
-          </a>
-
-          <button
-            type="button"
-            onClick={onOpenCommandPalette}
-            className="hidden sm:inline-flex h-7 items-center gap-1.5 rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2 text-[11px] text-[#8E96A4] transition-colors hover:border-[#353F54] hover:text-[#F3F5F8]"
-          >
-            <Search className="h-3 w-3" aria-hidden="true" />
-            <span className="sr-only">Open command palette </span>
-            <span className="font-num">⌘K</span>
-          </button>
-
-          {safeArbPct != null && safeArbPct > 0.2 && (
-            <button
-              type="button"
-              onClick={onJumpToArb}
-              className="hidden lg:inline-flex h-7 items-center rounded-[5px] border border-[#EAB308]/35 bg-[#EAB308]/12 px-2 font-num text-[11px] font-medium text-[#EAB308] transition-colors hover:bg-[#EAB308]/20"
-            >
-              Arb +{safeArbPct.toFixed(1)}%
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onManualRefresh}
-            aria-label="Refresh on-chain data"
-            className="hidden sm:flex h-7 w-7 items-center justify-center rounded-[5px] text-[#8E96A4] transition-colors hover:bg-[#161A23] hover:text-[#F3F5F8]"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-[#4C8DFF]" : ""}`}
-              aria-hidden="true"
-            />
-          </button>
-
-          {/* Unified Wallet & Collateral Pill */}
-          <button
-            ref={walletTriggerRef}
-            type="button"
-            data-testid="wallet-collateral-trigger"
-            aria-haspopup="dialog"
-            aria-expanded={walletModalOpen}
-            onClick={() => setWalletModalOpen(true)}
-            className="surface-pill inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2 sm:px-2.5 text-[11px] sm:text-[12px]"
-          >
-            <span className="sr-only">Wallet and collateral: </span>
-            {adapterIcon ? (
-              <img
-                src={adapterIcon}
-                alt=""
-                className="h-3.5 w-3.5 shrink-0 rounded-[3px] outline outline-1 -outline-offset-1 outline-white/10"
-              />
-            ) : (
+              <span className="hidden sm:inline">Pro</span>
               <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                  isAdapterActive || wallet.burnerStatus === "ready"
-                    ? "bg-[#2BD47D]"
-                    : "bg-[#EAB308]"
+                className={`relative inline-flex h-6 w-10 items-center rounded-full px-[3px] transition-colors duration-200 ${
+                  isPro ? "justify-end bg-[#163300]" : "justify-start bg-[#B9BDB5]"
                 }`}
-              />
-            )}
-            <span className="max-w-[92px] truncate font-num font-medium text-[#F3F5F8] sm:max-w-none">
-              {walletPrimaryLabel}
-            </span>
-            {activeShortAddr && wallet.balances && (
-              <span className="hidden 2xl:inline border-l border-[#252C3A] pl-2 font-num text-[11px] text-[#8E96A4]">
-                {activeShortAddr}
+              >
+                <motion.span
+                  layout
+                  transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 700, damping: 34 }}
+                  className={`h-[18px] w-[18px] rounded-full shadow-sm ${isPro ? "bg-[#9FE870]" : "bg-white"}`}
+                />
               </span>
-            )}
+            </button>
+          </span>
+
+          <button
+            type="button"
+            data-testid="cmdk-trigger"
+            onClick={onOpenCommandPalette}
+            className="hidden h-10 items-center gap-1.5 rounded-full bg-white px-3.5 text-[14px] font-semibold text-[#163300] shadow-[0_1px_2px_rgba(22,51,0,0.06)] transition-[background-color,transform] duration-150 hover:bg-[#F3F5F1] active:scale-[0.97] sm:inline-flex"
+          >
+            <Search className="h-4 w-4" aria-hidden="true" />
+            <span className="sr-only">Quick search </span>
+            <kbd className="font-sans">⌘K</kbd>
           </button>
 
-          {/* Live Network Telemetry Pill + Origin-Aware Popover */}
           <div className="relative">
             <button
               ref={telemetryTriggerRef}
@@ -437,26 +329,16 @@ export function TopTelemetryBar({
               aria-haspopup="dialog"
               aria-expanded={telemetryOpen}
               onClick={() => setTelemetryOpen((v) => !v)}
-              className="surface-pill inline-flex h-7 items-center gap-1.5 rounded-[5px] px-1.5 sm:px-2 font-num text-[11px] text-[#D6DBE5]"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white px-2.5 sm:gap-2 sm:px-3.5 text-[14px] font-semibold text-[#163300] shadow-[0_1px_2px_rgba(22,51,0,0.06)] transition-[background-color,transform] duration-150 hover:bg-[#F3F5F1] active:scale-[0.97]"
             >
-              <span className="sr-only">Network telemetry: </span>
+              <span className="sr-only">Network speed and settings: </span>
               <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                  primaryProviderInfo.degraded
-                    ? "bg-[#EAB308]"
-                    : wsConnected
-                      ? "bg-[#2BD47D]"
-                      : "bg-[#4C8DFF]"
+                aria-hidden="true"
+                className={`h-2.5 w-2.5 rounded-full ${
+                  network.tone === "ok" ? "bg-[#1F7A34]" : "bg-[#B7791F]"
                 }`}
               />
-              <span className="hidden lg:inline text-[#F3F5F8]">
-                {primaryProviderInfo.rttMs != null
-                  ? `${primaryProviderInfo.label} ${primaryProviderInfo.rttMs}ms`
-                  : primaryProviderInfo.label}
-              </span>
-              <span className="lg:hidden text-[#F3F5F8]">
-                {primaryProviderInfo.rttMs != null ? `${primaryProviderInfo.rttMs}ms` : "RPC"}
-              </span>
+              <span>{network.label}</span>
             </button>
 
             <NetworkTelemetryPopover
@@ -472,41 +354,30 @@ export function TopTelemetryBar({
               onResetOverrides={handleResetOverrides}
             />
           </div>
+
+          <button
+            ref={walletTriggerRef}
+            type="button"
+            data-testid="wallet-connect-trigger"
+            aria-haspopup="dialog"
+            aria-expanded={walletModalOpen}
+            onClick={() => setWalletModalOpen(true)}
+            className={`inline-flex h-10 items-center gap-1.5 rounded-full px-3 font-display text-[15px] sm:gap-2 sm:px-4 sm:text-[16px] font-extrabold tracking-[-0.01em] shadow-[0_1px_2px_rgba(22,51,0,0.06)] transition-[background-color,transform] duration-150 active:scale-[0.97] ${
+              walletLabel === "Connect"
+                ? "bg-[#9FE870] text-[#163300] hover:bg-[#8EE05A]"
+                : "bg-white text-[#163300] hover:bg-[#F3F5F1]"
+            }`}
+          >
+            <span className="sr-only">Wallet: </span>
+            {adapterIcon && (
+              <img src={adapterIcon} alt="" className="h-5 w-5 rounded-full" />
+            )}
+            <span>{walletLabel}</span>
+          </button>
         </div>
       </div>
 
-      {/* Mobile Market Switcher + Live Pyth Spot Bar (< 768px) */}
-      <nav
-        aria-label="Mobile markets"
-        onKeyDown={handleHorizontalButtonGroupKeyDown}
-        className="flex md:hidden items-center justify-between gap-2 border-t border-[#1D222D] bg-[#0B0D11] px-3 py-1"
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto no-scrollbar pr-1">
-          {strips.map((strip) => {
-            const isActive = activeStrip?.id === strip.id;
-            return (
-              <button
-                key={strip.id}
-                type="button"
-                aria-current={isActive ? "true" : undefined}
-                onClick={() => onSelectStrip(strip.id)}
-                className={`relative inline-flex min-h-[28px] items-center rounded-[5px] px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
-                  isActive
-                    ? "bg-[#191F2C] text-[#F3F5F8] after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[#4C8DFF]"
-                    : "text-[#8E96A4] hover:bg-[#141821] hover:text-[#D6DBE5]"
-                }`}
-              >
-                {strip.shortTitle}
-              </button>
-            );
-          })}
-        </div>
-        <span className="shrink-0 border-l border-[#1D222D] pl-2.5 font-num text-[11.5px] font-medium text-[#F3F5F8]">
-          {activeAsset} {formattedSpot}
-        </span>
-      </nav>
-
-      {/* Kept mounted so Wallet Standard select -> connect useEffect never unmounts mid-handshake */}
+      {/* Kept mounted so the Wallet Standard select -> connect effect never unmounts mid-handshake */}
       <HeadlessWalletModal
         open={walletModalOpen}
         onClose={() => setWalletModalOpen(false)}

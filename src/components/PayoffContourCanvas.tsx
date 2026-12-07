@@ -124,23 +124,33 @@ function fmtDurationShort(secs: number): string {
 }
 
 function heatCellRgb(pnl: number, maxPos: number, maxNeg: number): [number, number, number] {
-  const baseR = 15;
-  const baseG = 18;
-  const baseB = 24;
+  const baseR = 243;
+  const baseG = 245;
+  const baseB = 241;
   if (Math.abs(pnl) < 0.05) return [baseR, baseG, baseB];
   if (pnl > 0) {
     const t = Math.pow(Math.min(1, pnl / Math.max(maxPos, 1)), 0.72);
+    // Interpolate Whisper Sage (#F3F5F1) -> Wise Lime (#9FE870) -> Deep Emerald (#1F7A34)
+    if (t <= 0.55) {
+      const k = t / 0.55;
+      return [
+        Math.round(baseR + (159 - baseR) * k),
+        Math.round(baseG + (232 - baseG) * k),
+        Math.round(baseB + (112 - baseB) * k),
+      ];
+    }
+    const k = (t - 0.55) / 0.45;
     return [
-      Math.round(baseR + (43 - baseR) * t * 0.85),
-      Math.round(baseG + (212 - baseG) * t * 0.85),
-      Math.round(baseB + (125 - baseB) * t * 0.85),
+      Math.round(159 + (31 - 159) * k * 0.82),
+      Math.round(232 + (122 - 232) * k * 0.82),
+      Math.round(112 + (52 - 112) * k * 0.82),
     ];
   }
-  const t = Math.pow(Math.min(1, Math.abs(pnl) / Math.max(Math.abs(maxNeg), 1)), 0.82);
+  const t = Math.pow(Math.min(1, Math.abs(pnl) / Math.max(Math.abs(maxNeg), 1)), 0.8);
   return [
-    Math.round(baseR + (240 - baseR) * t * 0.78),
-    Math.round(baseG + (68 - baseG) * t * 0.78),
-    Math.round(baseB + (90 - baseB) * t * 0.78),
+    Math.round(baseR + (217 - baseR) * t * 0.78),
+    Math.round(baseG + (56 - baseG) * t * 0.78),
+    Math.round(baseB + (67 - baseB) * t * 0.78),
   ];
 }
 
@@ -293,7 +303,7 @@ export function PayoffContourCanvas({
     rollTimerRef.current = window.setTimeout(() => {
       rollTimerRef.current = 0;
       setAnimateNumbers(false);
-    }, 165);
+    }, 320);
   }, []);
 
   // Ensure keyboard shortcuts (1-5, etc.) always run with 0ms number transitions
@@ -814,12 +824,12 @@ export function PayoffContourCanvas({
       crosshairLineRef.current?.setAttribute("x2", cx);
       crosshairBellDotRef.current?.setAttribute("cx", cx);
       crosshairBellDotRef.current?.setAttribute("cy", cyBell);
-      crosshairBellDotRef.current?.setAttribute("fill", pt.contourPnl > 0.005 ? "#2BD47D" : "#4C8DFF");
+      crosshairBellDotRef.current?.setAttribute("fill", pt.contourPnl > 0.005 ? "#1F7A34" : "#1D4ED8");
       crosshairMtmDotRef.current?.setAttribute("cx", cx);
       crosshairMtmDotRef.current?.setAttribute("cy", cyMtm);
       crosshairDotRef.current?.setAttribute("cx", cx);
       crosshairDotRef.current?.setAttribute("cy", cy);
-      crosshairDotRef.current?.setAttribute("fill", pt.contourPnl >= 0 ? "#2BD47D" : "#F0445A");
+      crosshairDotRef.current?.setAttribute("fill", pt.contourPnl >= 0 ? "#1F7A34" : "#A72027");
 
       if (showLiveReadout) {
         if (restingBarRef.current) restingBarRef.current.style.display = "none";
@@ -833,20 +843,20 @@ export function PayoffContourCanvas({
         }
         if (readoutEarlyRef.current) {
           readoutEarlyRef.current.textContent = `Early exit ${fmtSignedUsd(pt.mtmNowPnl)}`;
-          readoutEarlyRef.current.style.color = pt.mtmNowPnl >= 0 ? "#2BD47D" : "#FF5C70";
+          readoutEarlyRef.current.style.color = pt.mtmNowPnl >= 0 ? "#054D28" : "#A72027";
         }
         if (readoutExpiryRef.current) {
           readoutExpiryRef.current.textContent = `Expiry ${fmtSignedUsd(pt.contourPnl)}`;
-          readoutExpiryRef.current.style.color = pt.contourPnl >= 0 ? "#2BD47D" : "#FF5C70";
+          readoutExpiryRef.current.style.color = pt.contourPnl >= 0 ? "#054D28" : "#A72027";
         }
         if (readoutPerpRef.current) {
           if (showPerpComparison) {
             readoutPerpRef.current.style.display = "";
             readoutPerpRef.current.textContent = pt.perpLiquidated
-              ? `10x perp liquidated (-$${pt.spend.toFixed(0)})`
+                              ? `10x perp liquidated (-$${pt.spend.toFixed(0)})`
               : `10x perp ${fmtSignedUsd(pt.perp10xPnl)}`;
             readoutPerpRef.current.style.color =
-              pt.perpLiquidated || pt.perp10xPnl < 0 ? "#FF5C70" : "#8E96A4";
+              pt.perpLiquidated || pt.perp10xPnl < 0 ? "#A72027" : "#454745";
           } else {
             readoutPerpRef.current.style.display = "none";
           }
@@ -963,8 +973,8 @@ export function PayoffContourCanvas({
     }
 
     // $0 breakeven contour segments
-    ctx.strokeStyle = "rgba(243, 245, 248, 0.45)";
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = "rgba(22, 51, 0, 0.55)";
+    ctx.lineWidth = 1.35;
     for (let r = 0; r < heatmap.rows - 1; r++) {
       const yMid = ch - (r + 1) * cellH;
       for (let c = 0; c < heatmap.cols; c++) {
@@ -987,9 +997,9 @@ export function PayoffContourCanvas({
       if (frac >= 0 && frac <= 1) {
         const ySpot = ch * (1 - frac);
         ctx.save();
-        ctx.strokeStyle = "#4C8DFF";
+        ctx.strokeStyle = "#1D4ED8";
         ctx.setLineDash([4, 3]);
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.moveTo(0, ySpot);
         ctx.lineTo(cw, ySpot);
@@ -1365,18 +1375,18 @@ export function PayoffContourCanvas({
     <div
       ref={rootRef}
       style={{ containerType: "inline-size" }}
-      className="@container flex w-full min-w-0 flex-col border-b border-[#1D222D] bg-[#0B0D11]"
+      className="@container flex w-full min-w-0 flex-col bg-[#FFFFFF] text-[#0E0F0C]"
     >
-      {/* Row 1 (36px): Payoff Header, Roving Preset Tabs 1-5, Quant Optimizers, [Curve|Heatmap], 10x perp, Share */}
-      <div className="flex min-h-[36px] flex-wrap items-center justify-between gap-2 border-b border-[#1D222D] px-3.5 py-[2.5px] @[820px]:h-[36px] @[820px]:flex-nowrap">
+      {/* Row 1: Payoff Header, Roving Preset Tabs 1-5, Quant Optimizers, [Curve|Heatmap], 10x perp, Share */}
+      <div className="flex min-h-[40px] flex-wrap items-center justify-between gap-2 border-b border-[#D5D8D2] bg-[#FFFFFF] px-3.5 py-1.5 @[820px]:flex-nowrap">
         <div className="flex min-w-0 flex-wrap items-center gap-2 @[820px]:flex-nowrap">
-          <h2 className="text-[12px] font-semibold tracking-[-0.01em] text-[#F3F5F8] whitespace-nowrap">
+          <h2 className="font-display text-[14px] font-bold tracking-[-0.015em] text-[#163300] whitespace-nowrap">
             Payoff<span className="sr-only @[940px]:not-sr-only"> profile</span>
           </h2>
           <div
             role="tablist"
             aria-label="Strategy presets"
-            className="flex max-w-full items-center overflow-x-auto no-scrollbar rounded-[5px] border border-[#1D222D] bg-[#0F1218] p-[2px]"
+            className="flex max-w-full items-center overflow-x-auto no-scrollbar rounded-full border border-[#D5D8D2] bg-[#F3F5F1] p-[2px]"
           >
             {PRESET_ORDER.map((item, idx) => {
               const active = preset === item.id;
@@ -1399,17 +1409,17 @@ export function PayoffContourCanvas({
                     else cancelDiscreteRoll();
                     onSelectPreset(item.id);
                   }}
-                  className={`relative flex h-[24px] min-h-[24px] min-w-[24px] shrink-0 items-center gap-1 rounded-[3.5px] px-1.5 @[900px]:px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
+                  className={`relative flex h-[30px] min-h-[30px] min-w-[30px] shrink-0 items-center gap-1 rounded-full px-2.5 text-[14px] font-semibold transition-colors duration-[120ms] ${
                     active
-                      ? "bg-[#1C2230] text-[#F3F5F8] after:pointer-events-none after:absolute after:inset-x-1.5 after:bottom-0 after:border-b-2 after:border-[#4C8DFF]"
-                      : "text-[#8E96A4] hover:text-[#D6DBE5]"
+                      ? "bg-[#163300] text-[#FFFFFF]"
+                      : "text-[#163300] hover:bg-[#E4E8E1]"
                   }`}
                 >
                   <span>{item.label}</span>
                   <span
                     aria-hidden="true"
-                    className={`hidden @[980px]:inline font-num text-[10px] ${
-                      active ? "text-[#A7B0C0]" : "text-[#8E96A4]"
+                    className={`hidden @[980px]:inline font-num text-[14px] ${
+                      active ? "text-[#9FE870]" : "text-[#454745]"
                     }`}
                   >
                     {item.keycap}
@@ -1419,16 +1429,16 @@ export function PayoffContourCanvas({
             })}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               data-testid="optimize-equalize"
               title="Balance leg weights for equal dollar payout across target zones"
               disabled={!strip}
               onClick={handleEqualizeClick}
-              className="inline-flex h-[24px] min-h-[24px] min-w-[24px] items-center justify-center rounded-[4px] border border-[#252C3A] bg-[#0F1218] px-2 text-[11px] font-medium text-[#D6DBE5] transition-colors duration-[120ms] hover:border-[#4C8DFF]/60 hover:bg-[#151C2B] hover:text-[#F3F5F8] disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex h-[30px] min-h-[30px] min-w-[30px] items-center justify-center rounded-full border border-[#B9BDB5] bg-[#FFFFFF] px-3 text-[14px] font-semibold text-[#163300] transition-colors duration-[120ms] hover:border-[#163300] hover:bg-[#F3F5F1] disabled:cursor-not-allowed disabled:opacity-45"
             >
-              Equalize
+              <span data-testid="equalize-btn">Equalize</span>
             </button>
             <button
               type="button"
@@ -1436,9 +1446,9 @@ export function PayoffContourCanvas({
               title="Allocate weights to mispriced bands vs live Pyth oracle fair value"
               disabled={!strip}
               onClick={handleKellyClick}
-              className="inline-flex h-[24px] min-h-[24px] min-w-[24px] items-center justify-center rounded-[4px] border border-[#2BD47D]/30 bg-[#0F1D18] px-2 text-[11px] font-medium text-[#2BD47D] transition-colors duration-[120ms] hover:border-[#2BD47D]/60 hover:bg-[#132820] disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex h-[30px] min-h-[30px] min-w-[30px] items-center justify-center rounded-full border border-[#163300] bg-[#E2F6D5] px-3 text-[14px] font-bold text-[#163300] transition-colors duration-[120ms] hover:bg-[#9FE870] disabled:cursor-not-allowed disabled:opacity-45"
             >
-              Kelly EV
+              <span data-testid="kelly-btn">Best odds</span>
             </button>
           </div>
         </div>
@@ -1447,7 +1457,7 @@ export function PayoffContourCanvas({
           <div
             role="tablist"
             aria-label="Payoff visualization"
-            className="flex items-center rounded-[5px] border border-[#1D222D] bg-[#0F1218] p-[2px]"
+            className="flex items-center rounded-full border border-[#D5D8D2] bg-[#F3F5F1] p-[2px]"
           >
             <button
               ref={(el) => {
@@ -1462,10 +1472,10 @@ export function PayoffContourCanvas({
               data-testid="toggle-curve"
               onKeyDown={(e) => handleViewTabKeyDown(e, 0)}
               onClick={() => onChangeViewMode("curve")}
-              className={`relative h-[24px] min-h-[24px] min-w-[24px] rounded-[3.5px] px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
+              className={`relative h-[30px] min-h-[30px] min-w-[30px] rounded-full px-3 text-[14px] font-semibold transition-colors duration-[120ms] ${
                 viewMode === "curve"
-                  ? "bg-[#1C2230] text-[#F3F5F8] after:pointer-events-none after:absolute after:inset-x-1.5 after:bottom-0 after:border-b-2 after:border-[#4C8DFF]"
-                  : "text-[#8E96A4] hover:text-[#D6DBE5]"
+                  ? "bg-[#163300] text-[#FFFFFF]"
+                  : "text-[#163300] hover:bg-[#E4E8E1]"
               }`}
             >
               Curve
@@ -1483,10 +1493,10 @@ export function PayoffContourCanvas({
               data-testid="toggle-heatmap"
               onKeyDown={(e) => handleViewTabKeyDown(e, 1)}
               onClick={() => onChangeViewMode("heatmap")}
-              className={`relative h-[24px] min-h-[24px] min-w-[24px] rounded-[3.5px] px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
+              className={`relative h-[30px] min-h-[30px] min-w-[30px] rounded-full px-3 text-[14px] font-semibold transition-colors duration-[120ms] ${
                 viewMode === "heatmap"
-                  ? "bg-[#1C2230] text-[#F3F5F8] after:pointer-events-none after:absolute after:inset-x-1.5 after:bottom-0 after:border-b-2 after:border-[#4C8DFF]"
-                  : "text-[#8E96A4] hover:text-[#D6DBE5]"
+                  ? "bg-[#163300] text-[#FFFFFF]"
+                  : "text-[#163300] hover:bg-[#E4E8E1]"
               }`}
             >
               Heatmap
@@ -1498,16 +1508,16 @@ export function PayoffContourCanvas({
               type="button"
               aria-pressed={showPerpComparison}
               onClick={onTogglePerpComparison}
-              className={`inline-flex h-[24px] min-h-[24px] min-w-[24px] items-center gap-1.5 rounded-[4px] border px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
+              className={`inline-flex h-[30px] min-h-[30px] min-w-[30px] items-center gap-1.5 rounded-full border px-3 text-[14px] font-semibold transition-colors duration-[120ms] ${
                 showPerpComparison
-                  ? "border-[#F0445A]/45 bg-[#221116] text-[#F3F5F8]"
-                  : "border-[#1D222D] bg-[#0F1218] text-[#8E96A4] hover:border-[#2B3242] hover:text-[#D6DBE5]"
+                  ? "border-[#A72027] bg-[#FCE8E9] text-[#A72027]"
+                  : "border-[#D5D8D2] bg-[#F3F5F1] text-[#454745] hover:border-[#8D9389] hover:text-[#163300]"
               }`}
             >
               <span
                 aria-hidden="true"
                 className={`inline-block h-1.5 w-1.5 rounded-full ${
-                  showPerpComparison ? "bg-[#FF5C70]" : "bg-[#5C6472]"
+                  showPerpComparison ? "bg-[#A72027]" : "bg-[#555953]"
                 }`}
               />
               <span>10x perp</span>
@@ -1519,9 +1529,9 @@ export function PayoffContourCanvas({
             data-testid="open-share-card"
             onClick={() => (onOpenShareCard ? onOpenShareCard() : onShareStrategy())}
             aria-label="Share strategy card"
-            className="inline-flex h-[24px] min-h-[24px] min-w-[28px] items-center justify-center gap-1 rounded-[4px] border border-[#1D222D] bg-[#0F1218] px-2 text-[11px] font-medium text-[#8E96A4] transition-colors duration-[120ms] hover:border-[#2B3242] hover:text-[#F3F5F8]"
+            className="inline-flex h-[30px] min-h-[30px] min-w-[30px] items-center justify-center gap-1 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3 text-[14px] font-semibold text-[#163300] transition-colors duration-[120ms] hover:border-[#163300] hover:bg-[#E2F6D5]"
           >
-            <Share2 className="h-3 w-3" aria-hidden="true" />
+            <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden @[620px]:inline">Share</span>
           </button>
         </div>
@@ -1534,24 +1544,32 @@ export function PayoffContourCanvas({
         aria-labelledby={`preset-tab-${preset}-${uid}`}
         className="flex flex-col"
       >
-      {/* Row 2 (28px): Unified Live Scrub Readout & 3 Clickable Scenario Pin Pills */}
-      <div className="flex min-h-[28px] items-center justify-between gap-2 overflow-x-auto no-scrollbar border-b border-[#1D222D]/70 bg-[#0D1016] px-3.5 py-[1.5px] text-[11px] @[820px]:h-[28px]">
+      {/* Row 2: Unified Live Scrub Readout & 3 Clickable Scenario Pin Pills */}
+      <div className="flex min-h-[34px] items-center justify-between gap-2 overflow-x-auto no-scrollbar border-b border-[#D5D8D2] bg-[#F3F5F1] px-3.5 py-1 text-[14px]">
         {viewMode === "heatmap" ? (
           heatmapHover ? (
-            <div className="flex items-center gap-3 whitespace-nowrap font-num text-[11px]">
-              <span className="text-[#8E96A4]">
+            <div className="flex items-center gap-3 whitespace-nowrap font-num text-[14px]">
+              <span className="text-[#454745]">
                 {fmtDurationShort(heatmapHover.remSecs)} at{" "}
-                <span className="text-[#F3F5F8]">${fmtPriceVal(heatmapHover.price)}</span>
+                <span className="font-semibold text-[#0E0F0C]">${fmtPriceVal(heatmapHover.price)}</span>
               </span>
-              <span className={heatmapHover.earlyPnl >= 0 ? "text-[#2BD47D]" : "text-[#FF5C70]"}>
+              <span
+                className={`font-semibold ${
+                  heatmapHover.earlyPnl >= 0 ? "text-[#054D28]" : "text-[#A72027]"
+                }`}
+              >
                 Early exit {fmtSignedUsd(heatmapHover.earlyPnl)}
               </span>
-              <span className={heatmapHover.expiryPnl >= 0 ? "text-[#2BD47D]" : "text-[#FF5C70]"}>
+              <span
+                className={`font-semibold ${
+                  heatmapHover.expiryPnl >= 0 ? "text-[#054D28]" : "text-[#A72027]"
+                }`}
+              >
                 At expiry {fmtSignedUsd(heatmapHover.expiryPnl)}
               </span>
             </div>
           ) : (
-            <span className="truncate text-[#8E96A4]">
+            <span className="truncate text-[#454745]">
               2D Price × Time mark-to-market surface from Now to Expiry
             </span>
           )
@@ -1583,20 +1601,20 @@ export function PayoffContourCanvas({
                           setPinnedNorm(norm);
                           applyCrosshairAtNorm(norm, false);
                         }}
-                        className={`inline-flex h-[24px] min-h-[24px] min-w-[24px] shrink-0 items-center gap-1.5 rounded-[4px] border px-2 font-num text-[10.5px] transition-colors duration-[120ms] ${
+                        className={`inline-flex h-[28px] min-h-[28px] min-w-[28px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 font-num text-[14px] transition-colors duration-[120ms] ${
                           isPinned
-                            ? "border-[#4C8DFF] bg-[#151C2B] text-[#F3F5F8]"
-                            : "border-[#1D222D] bg-[#0F1218] text-[#D6DBE5] hover:border-[#2B3242] hover:bg-[#141822]"
+                            ? "border-[#163300] bg-[#E2F6D5] text-[#163300]"
+                            : "border-[#D5D8D2] bg-[#FFFFFF] text-[#0E0F0C] hover:border-[#8D9389] hover:bg-[#E4E8E1]"
                         }`}
                       >
                         <span className="sr-only">Pin scenario </span>
-                        <span className="font-sans font-medium">{shortMove}</span>
-                        <span className="hidden @[560px]:inline text-[#8E96A4]">
+                        <span className="font-sans font-semibold">{shortMove}</span>
+                        <span className="hidden @[560px]:inline text-[#454745]">
                           ${fmtPriceVal(sc.targetPrice)}
                         </span>
                         <span
-                          className={`font-semibold ${
-                            sc.contourPnlUsdc >= 0 ? "text-[#2BD47D]" : "text-[#FF5C70]"
+                          className={`font-bold ${
+                            sc.contourPnlUsdc >= 0 ? "text-[#054D28]" : "text-[#A72027]"
                           }`}
                         >
                           {fmtSignedUsd(sc.contourPnlUsdc)}
@@ -1604,47 +1622,47 @@ export function PayoffContourCanvas({
                       </button>
                     );
                   })}
-                  <span className="hidden @[1140px]:inline truncate pl-1.5 text-[11px] text-[#8E96A4]">
+                  <span className="hidden @[1140px]:inline truncate pl-1.5 text-[14px] text-[#454745]">
                     {presetTagline}
                   </span>
                 </>
               ) : (
-                <span className="truncate text-[#8E96A4]">{presetTagline}</span>
+                <span className="truncate text-[#454745]">{presetTagline}</span>
               )}
             </div>
 
             <div
               ref={readoutRef}
               style={{ display: "none" }}
-              className="flex items-center gap-3 whitespace-nowrap font-num text-[11px] text-[#F3F5F8]"
+              className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 font-num text-[14px] text-[#0E0F0C]"
             >
-              <span ref={readoutPriceRef} className="text-[#F3F5F8]" />
-              <span ref={readoutProbRef} className="text-[#4C8DFF]" />
-              <span ref={readoutEarlyRef} />
-              <span ref={readoutExpiryRef} className="font-semibold" />
-              <span ref={readoutPerpRef} style={{ display: "none" }} />
+              <span ref={readoutPriceRef} className="font-semibold text-[#0E0F0C]" />
+              <span ref={readoutProbRef} className="font-semibold text-[#1D4ED8]" />
+              <span ref={readoutEarlyRef} className="font-semibold" />
+              <span ref={readoutExpiryRef} className="font-bold" />
+              <span ref={readoutPerpRef} style={{ display: "none" }} className="font-semibold" />
             </div>
           </>
         )}
 
-        <div className="hidden @[680px]:flex shrink-0 items-center gap-2.5 font-num text-[10.5px] text-[#8E96A4]">
+        <div className="hidden @[680px]:flex shrink-0 items-center gap-2.5 font-num text-[14px] text-[#454745]">
           {viewMode === "curve" && (
             <>
-              <span className="inline-flex items-center gap-1">
-                <span className="inline-block h-0.5 w-2.5 bg-[#2BD47D]" />
+              <span className="hidden @[960px]:inline-flex items-center gap-1">
+                <span className="inline-block h-0.5 w-2.5 bg-[#1F7A34]" />
                 Expiry
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="inline-block h-0.5 w-2.5 bg-[#4C8DFF]" />
+              <span className="hidden @[960px]:inline-flex items-center gap-1">
+                <span className="inline-block h-0.5 w-2.5 bg-[#1D4ED8]" />
                 Early exit now
               </span>
-              <span className="hidden @[980px]:inline-flex items-center gap-1">
-                <span className="inline-block h-2 w-2.5 rounded-[1px] border-t border-[#2BD47D] bg-[#2BD47D]/25" />
+              <span className="hidden @[1080px]:inline-flex items-center gap-1">
+                <span className="inline-block h-2 w-2.5 rounded-[2px] border-t border-[#1F7A34] bg-[#E2F6D5]" />
                 Pyth PDF
               </span>
             </>
           )}
-          <span className="text-[#2BD47D]">Wick liq $0</span>
+          <span className="font-bold text-[#054D28]">Wick liq $0</span>
         </div>
       </div>
 
@@ -1654,7 +1672,7 @@ export function PayoffContourCanvas({
           id={curvePanelId}
           role="tabpanel"
           aria-labelledby={curveTabId}
-          className="relative h-[170px] bg-[#0B0D11] px-2 pt-1"
+          className="relative h-[170px] bg-[#FFFFFF] px-2 pt-1"
         >
           <svg
             ref={svgRef}
@@ -1674,20 +1692,20 @@ export function PayoffContourCanvas({
           >
             <defs>
               <linearGradient id={pdfCobaltGradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#4C8DFF" stopOpacity={0.13} />
-                <stop offset="100%" stopColor="#4C8DFF" stopOpacity={0.015} />
+                <stop offset="0%" stopColor="#1D4ED8" stopOpacity={0.14} />
+                <stop offset="100%" stopColor="#1D4ED8" stopOpacity={0.015} />
               </linearGradient>
               <linearGradient id={pdfJadeGradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#2BD47D" stopOpacity={0.25} />
-                <stop offset="100%" stopColor="#2BD47D" stopOpacity={0.03} />
+                <stop offset="0%" stopColor="#9FE870" stopOpacity={0.55} />
+                <stop offset="100%" stopColor="#9FE870" stopOpacity={0.08} />
               </linearGradient>
               <linearGradient id={pillarJadeGradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#2BD47D" stopOpacity={0.22} />
-                <stop offset="100%" stopColor="#2BD47D" stopOpacity={0.04} />
+                <stop offset="0%" stopColor="#9FE870" stopOpacity={0.62} />
+                <stop offset="100%" stopColor="#9FE870" stopOpacity={0.14} />
               </linearGradient>
               <linearGradient id={pillarCrimsonGradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#F0445A" stopOpacity={0.22} />
-                <stop offset="100%" stopColor="#F0445A" stopOpacity={0.04} />
+                <stop offset="0%" stopColor="#A72027" stopOpacity={0.24} />
+                <stop offset="100%" stopColor="#A72027" stopOpacity={0.05} />
               </linearGradient>
               <clipPath id={profitClipId}>
                 {profitClipRects.map((r, idx) => (
@@ -1705,7 +1723,7 @@ export function PayoffContourCanvas({
                     y={col.yTop}
                     width={col.width}
                     height={col.height}
-                    fill="rgba(142, 150, 164, 0.045)"
+                    fill="rgba(22, 51, 0, 0.045)"
                   />
                 )}
                 <line
@@ -1713,23 +1731,23 @@ export function PayoffContourCanvas({
                   x2={col.x + col.width}
                   y1={col.yTop}
                   y2={col.yTop}
-                  stroke="#7A8394"
-                  strokeOpacity={0.32}
+                  stroke="#555953"
+                  strokeOpacity={0.45}
                   strokeWidth={1}
                   strokeDasharray="2 2"
                 />
               </g>
             ))}
 
-            {/* Layer 2: Implied Log-Normal Terminal PDF Bell (Cobalt Base + Jade Profit-Zone Split) */}
+            {/* Layer 2: Implied Log-Normal Terminal PDF Bell (Cobalt Base + Wise Lime Profit-Zone Split) */}
             {pdfBackdrop && (
               <g pointerEvents="none">
                 <path d={pdfBackdrop.bellAreaPath} fill={`url(#${pdfCobaltGradId})`} />
                 <path
                   d={pdfBackdrop.bellLinePath}
                   fill="none"
-                  stroke="#4C8DFF"
-                  strokeOpacity={0.28}
+                  stroke="#1D4ED8"
+                  strokeOpacity={0.32}
                   strokeWidth={1}
                 />
                 {profitClipRects.length > 0 && (
@@ -1738,9 +1756,9 @@ export function PayoffContourCanvas({
                     <path
                       d={pdfBackdrop.bellLinePath}
                       fill="none"
-                      stroke="#2BD47D"
-                      strokeOpacity={0.58}
-                      strokeWidth={1.25}
+                      stroke="#1F7A34"
+                      strokeOpacity={0.72}
+                      strokeWidth={1.35}
                     />
                   </g>
                 )}
@@ -1751,8 +1769,8 @@ export function PayoffContourCanvas({
                     x2={tk.x}
                     y1={tk.yTop}
                     y2={baseY}
-                    stroke="#4C8DFF"
-                    strokeOpacity={0.22}
+                    stroke="#1D4ED8"
+                    strokeOpacity={0.26}
                     strokeWidth={1}
                     strokeDasharray="1 2"
                   />
@@ -1761,15 +1779,16 @@ export function PayoffContourCanvas({
             )}
 
             {/* Zero Breakeven Rule & Y-Axis Scale */}
-            <line x1={padL} x2={W - padR} y1={zeroY} y2={zeroY} stroke="#283040" strokeWidth={1} />
+            <line x1={padL} x2={W - padR} y1={zeroY} y2={zeroY} stroke="#B9BDB5" strokeWidth={1} />
             {zeroY > padT + 15 && zeroY < baseY - 12 && (
               <text
                 x={padL - 6}
                 y={zeroY + 3}
                 textAnchor="end"
-                fill="#8E96A4"
-                fontSize={9.5}
-                fontFamily="JetBrains Mono, monospace"
+                fill="#454745"
+                fontSize={10}
+                fontWeight={600}
+                fontFamily="Inter, -apple-system, sans-serif"
               >
                 $0
               </text>
@@ -1778,9 +1797,10 @@ export function PayoffContourCanvas({
               x={padL - 6}
               y={padT + 8}
               textAnchor="end"
-              fill="#2BD47D"
-              fontSize={9.5}
-              fontFamily="JetBrains Mono, monospace"
+              fill="#054D28"
+              fontSize={10}
+              fontWeight={700}
+              fontFamily="Inter, -apple-system, sans-serif"
             >
               +${Math.max(Math.round(maxY), 1)}
             </text>
@@ -1788,9 +1808,10 @@ export function PayoffContourCanvas({
               x={padL - 6}
               y={baseY}
               textAnchor="end"
-              fill="#FF5C70"
-              fontSize={9.5}
-              fontFamily="JetBrains Mono, monospace"
+              fill="#A72027"
+              fontSize={10}
+              fontWeight={700}
+              fontFamily="Inter, -apple-system, sans-serif"
             >
               -${Math.abs(Math.round(minY))}
             </text>
@@ -1803,16 +1824,17 @@ export function PayoffContourCanvas({
                   x2={g.x}
                   y1={padT}
                   y2={baseY}
-                  stroke="#191F2C"
+                  stroke="#D5D8D2"
                   strokeDasharray="2 3"
                 />
                 <text
                   x={g.labelX}
                   y={H - 5}
                   textAnchor="middle"
-                  fill="#7A8394"
-                  fontSize={9.5}
-                  fontFamily="JetBrains Mono, monospace"
+                  fill="#454745"
+                  fontSize={10}
+                  fontWeight={600}
+                  fontFamily="Inter, -apple-system, sans-serif"
                 >
                   ${strip?.asset === "BTC" ? Math.round(g.th).toLocaleString("en-US") : g.th.toFixed(dec)}
                 </text>
@@ -1826,26 +1848,30 @@ export function PayoffContourCanvas({
                 x2={xOf(spotPrice)}
                 y1={padT}
                 y2={baseY}
-                stroke="#4C8DFF"
-                strokeOpacity={0.55}
-                strokeWidth={1}
+                stroke="#1D4ED8"
+                strokeOpacity={0.6}
+                strokeWidth={1.1}
                 strokeDasharray="3 3"
               />
             )}
 
             {/* Shaded Exact-Step Expiry Profit & Loss Corridors */}
-            {profitAreaPath && <path d={profitAreaPath} fill="#2BD47D" fillOpacity={0.09} pointerEvents="none" />}
-            {lossAreaPath && <path d={lossAreaPath} fill="#F0445A" fillOpacity={0.07} pointerEvents="none" />}
+            {profitAreaPath && (
+              <path d={profitAreaPath} fill="#9FE870" fillOpacity={0.28} pointerEvents="none" />
+            )}
+            {lossAreaPath && (
+              <path d={lossAreaPath} fill="#FCE8E9" fillOpacity={0.72} pointerEvents="none" />
+            )}
 
             {/* 10x Linear Perp Comparison Curve */}
             {showPerpComparison && perpPath && (
               <path
                 d={perpPath}
                 fill="none"
-                stroke="#F0445A"
-                strokeWidth={1.25}
+                stroke="#A72027"
+                strokeWidth={1.35}
                 strokeDasharray="4 3"
-                strokeOpacity={0.72}
+                strokeOpacity={0.82}
                 pointerEvents="none"
               />
             )}
@@ -1855,10 +1881,10 @@ export function PayoffContourCanvas({
               <path
                 d={mtmHalfPath}
                 fill="none"
-                stroke="#8E96A4"
-                strokeWidth={1.1}
+                stroke="#555953"
+                strokeWidth={1.15}
                 strokeDasharray="2 3"
-                strokeOpacity={0.65}
+                strokeOpacity={0.72}
                 pointerEvents="none"
               />
             )}
@@ -1868,9 +1894,9 @@ export function PayoffContourCanvas({
               <path
                 d={mtmNowPath}
                 fill="none"
-                stroke="#4C8DFF"
-                strokeWidth={1.7}
-                strokeOpacity={0.92}
+                stroke="#1D4ED8"
+                strokeWidth={1.85}
+                strokeOpacity={0.94}
                 pointerEvents="none"
               />
             )}
@@ -1880,8 +1906,8 @@ export function PayoffContourCanvas({
               <path
                 d={contourPath}
                 fill="none"
-                stroke="#2BD47D"
-                strokeWidth={2}
+                stroke="#1F7A34"
+                strokeWidth={2.2}
                 strokeLinejoin="miter"
                 pointerEvents="none"
               />
@@ -1893,10 +1919,10 @@ export function PayoffContourCanvas({
                 key={`be-${idx}`}
                 cx={bx}
                 cy={zeroY}
-                r={2.75}
-                fill="#0B0D11"
-                stroke="#F3F5F8"
-                strokeWidth={1.4}
+                r={3}
+                fill="#FFFFFF"
+                stroke="#163300"
+                strokeWidth={1.6}
                 pointerEvents="none"
               />
             ))}
@@ -1931,13 +1957,14 @@ export function PayoffContourCanvas({
 
                 return (
                   <g pointerEvents="none">
-                    <circle cx={liqX} cy={liqY} r={2} fill="#FF5C70" />
+                    <circle cx={liqX} cy={liqY} r={2.4} fill="#A72027" />
                     <text
                       x={labelX}
                       y={labelY}
-                      fill="#FF5C70"
-                      fontSize={9.5}
-                      fontFamily="Inter, sans-serif"
+                      fill="#A72027"
+                      fontSize={10}
+                      fontWeight={700}
+                      fontFamily="Inter, -apple-system, sans-serif"
                     >
                       10x perp liquidated
                     </text>
@@ -1974,7 +2001,7 @@ export function PayoffContourCanvas({
                       y1={baseY - 1}
                       x2={bp.anchorX}
                       y2={baseY - 1}
-                      stroke="#2B3242"
+                      stroke="#B9BDB5"
                       strokeWidth={1}
                     />
                   )}
@@ -1986,9 +2013,9 @@ export function PayoffContourCanvas({
                       height={Math.max(2, hPillar)}
                       rx={2}
                       fill={`url(#${isYes ? pillarJadeGradId : pillarCrimsonGradId})`}
-                      stroke={isYes ? "#2BD47D" : "#F0445A"}
-                      strokeOpacity={0.35}
-                      strokeWidth={0.75}
+                      stroke={isYes ? "#1F7A34" : "#A72027"}
+                      strokeOpacity={0.5}
+                      strokeWidth={0.85}
                     />
                   ) : (
                     <rect
@@ -1997,7 +2024,7 @@ export function PayoffContourCanvas({
                       width={bp.width}
                       height={2}
                       rx={1}
-                      fill="#1D222D"
+                      fill="#D5D8D2"
                     />
                   )}
 
@@ -2007,19 +2034,19 @@ export function PayoffContourCanvas({
                     y={pillCy - 5.5}
                     width={34}
                     height={11}
-                    rx={3.5}
-                    fill={alloc.weight === 0 ? "#161A23" : isYes ? "#10231A" : "#261218"}
-                    stroke={alloc.weight === 0 ? "#2B3242" : isYes ? "#2BD47D" : "#FF5C70"}
+                    rx={4}
+                    fill={alloc.weight === 0 ? "#F3F5F1" : isYes ? "#E2F6D5" : "#FCE8E9"}
+                    stroke={alloc.weight === 0 ? "#8D9389" : isYes ? "#1F7A34" : "#A72027"}
                     strokeWidth={1}
                   />
                   <text
                     x={bp.center}
                     y={pillCy + 3}
                     textAnchor="middle"
-                    fill={alloc.weight === 0 ? "#8E96A4" : "#F3F5F8"}
+                    fill={alloc.weight === 0 ? "#454745" : isYes ? "#163300" : "#A72027"}
                     fontSize={8.5}
-                    fontWeight={600}
-                    fontFamily="JetBrains Mono, monospace"
+                    fontWeight={700}
+                    fontFamily="Inter, -apple-system, sans-serif"
                     pointerEvents="none"
                   >
                     {alloc.weight > 0 ? `${alloc.weight}%` : isYes ? "Y" : "N"}
@@ -2045,36 +2072,36 @@ export function PayoffContourCanvas({
                 x2={padL}
                 y1={padT}
                 y2={baseY}
-                stroke="#8E96A4"
-                strokeOpacity={0.55}
+                stroke="#555953"
+                strokeOpacity={0.6}
                 strokeWidth={1}
               />
               <circle
                 ref={crosshairBellDotRef}
                 cx={padL}
                 cy={baseY}
-                r={2.5}
-                fill="#4C8DFF"
-                stroke="#0B0D11"
-                strokeWidth={1}
+                r={2.75}
+                fill="#1D4ED8"
+                stroke="#FFFFFF"
+                strokeWidth={1.2}
               />
               <circle
                 ref={crosshairMtmDotRef}
                 cx={padL}
                 cy={zeroY}
-                r={3}
-                fill="#4C8DFF"
-                stroke="#0B0D11"
-                strokeWidth={1.25}
+                r={3.2}
+                fill="#1D4ED8"
+                stroke="#FFFFFF"
+                strokeWidth={1.4}
               />
               <circle
                 ref={crosshairDotRef}
                 cx={padL}
                 cy={zeroY}
-                r={3.5}
-                fill="#2BD47D"
-                stroke="#0B0D11"
-                strokeWidth={1.5}
+                r={3.75}
+                fill="#1F7A34"
+                stroke="#FFFFFF"
+                strokeWidth={1.6}
               />
             </g>
           </svg>
@@ -2085,17 +2112,17 @@ export function PayoffContourCanvas({
           role="tabpanel"
           aria-labelledby={heatmapTabId}
           data-testid="payoff-heatmap"
-          className="relative flex h-[170px] flex-col justify-between bg-[#0B0D11] px-4 py-1.5"
+          className="relative flex h-[170px] flex-col justify-between bg-[#FFFFFF] px-4 py-1.5"
         >
-          <div className="flex h-[141px] items-stretch gap-2">
-            <div className="flex w-14 shrink-0 flex-col justify-between py-0.5 text-right font-num text-[10px] text-[#7A8394]">
+          <div className="flex h-[136px] items-stretch gap-2">
+            <div className="flex w-16 shrink-0 flex-col justify-between py-0.5 text-right font-num text-[14px] font-medium text-[#454745]">
               <span>${heatmap ? fmtPriceVal(heatmap.prices[heatmap.prices.length - 1]) : "--"}</span>
-              <span className="text-[#4C8DFF]">${fmtPriceVal(spotPrice)}</span>
+              <span className="font-bold text-[#1D4ED8]">${fmtPriceVal(spotPrice)}</span>
               <span>${heatmap ? fmtPriceVal(heatmap.prices[0]) : "--"}</span>
             </div>
 
             <div
-              className="relative h-[141px] flex-1 cursor-crosshair overflow-hidden border border-[#1D222D]"
+              className="relative h-[136px] flex-1 cursor-crosshair overflow-hidden rounded-[8px] border border-[#D5D8D2]"
               onPointerMove={handleHeatmapMove}
               onPointerLeave={() => setHeatmapHover(null)}
             >
@@ -2103,11 +2130,11 @@ export function PayoffContourCanvas({
               {heatmapHover && (
                 <>
                   <div
-                    className="pointer-events-none absolute top-0 bottom-0 w-px bg-[#F3F5F8]/50"
+                    className="pointer-events-none absolute top-0 bottom-0 w-px bg-[#163300]/55"
                     style={{ left: `${heatmapHover.xPct}%` }}
                   />
                   <div
-                    className="pointer-events-none absolute left-0 right-0 h-px bg-[#F3F5F8]/50"
+                    className="pointer-events-none absolute left-0 right-0 h-px bg-[#163300]/55"
                     style={{ top: `${heatmapHover.yPct}%` }}
                   />
                 </>
@@ -2115,7 +2142,7 @@ export function PayoffContourCanvas({
             </div>
           </div>
 
-          <div className="flex h-[17px] items-center justify-between pl-16 font-num text-[10px] text-[#7A8394]">
+          <div className="flex h-[20px] items-center justify-between pl-18 font-num text-[14px] font-medium text-[#454745]">
             <span>Now (early exit)</span>
             <span>Mid-life (50% T)</span>
             <span>Expiry (0% exit fee)</span>
@@ -2124,12 +2151,12 @@ export function PayoffContourCanvas({
       )}
 
       <NumberFlowGroup>
-        {/* Row 4 (54px): Compact Single-Row Fluid Allocation Strip (@container responsive) */}
+        {/* Row 4 (56px): Compact Single-Row Fluid Allocation Strip (@container responsive) */}
         {strip ? (
           <div
-            className={`grid min-h-[54px] border-t border-[#1D222D] bg-[#0F1218] @[820px]:h-[54px] ${
+            className={`grid min-h-[56px] border-t border-[#D5D8D2] bg-[#F3F5F1] ${
               strip.legs.length === 3
-                ? "grid-cols-1 divide-y divide-[#1D222D] @[520px]:grid-cols-3 @[520px]:divide-y-0 @[520px]:divide-x"
+                ? "grid-cols-1 divide-y divide-[#D5D8D2] @[520px]:grid-cols-3 @[520px]:divide-y-0 @[520px]:divide-x"
                 : "grid-cols-2 @[720px]:grid-cols-4"
             }`}
           >
@@ -2146,11 +2173,11 @@ export function PayoffContourCanvas({
               const isYes = alloc.side === "yes";
               const fourColBorder =
                 strip.legs.length !== 3
-                  ? `${cellIdx >= 2 ? "border-t border-[#1D222D] @[720px]:border-t-0" : ""} ${
+                  ? `${cellIdx >= 2 ? "border-t border-[#D5D8D2] @[720px]:border-t-0" : ""} ${
                       cellIdx % 2 === 1
-                        ? "border-l border-[#1D222D]"
+                        ? "border-l border-[#D5D8D2]"
                         : cellIdx > 0
-                          ? "@[720px]:border-l @[720px]:border-[#1D222D]"
+                          ? "@[720px]:border-l @[720px]:border-[#D5D8D2]"
                           : ""
                     }`
                   : "";
@@ -2158,39 +2185,48 @@ export function PayoffContourCanvas({
               return (
                 <div
                   key={leg.index}
-                  className={`flex flex-col justify-between px-2.5 pt-[3px] pb-[2px] ${fourColBorder}`}
+                  className={`flex flex-col justify-between px-2.5 py-1 ${fourColBorder}`}
                 >
-                  {/* Micro-row 1 (24px): Short label, implied odds %, rolling net PnL, 1-tap Yes/No pill */}
-                  <div className="flex h-[24px] items-center justify-between gap-1.5">
+                  {/* Micro-row 1: Short label, implied odds %, rolling net PnL, 1-tap Yes/No pill */}
+                  <div className="flex min-h-[26px] items-center justify-between gap-1.5">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <span
-                        className="truncate text-[11.5px] font-medium text-[#F3F5F8]"
+                        className="truncate text-[14px] font-semibold text-[#0E0F0C]"
                         title={leg.label}
                       >
                         {leg.shortLabel || leg.label}
                       </span>
-                      <span className="shrink-0 font-num text-[10.5px] text-[#7A8394]">
+                      <span className="shrink-0 font-num text-[14px] font-medium text-[#454745]">
                         {Math.round(clampNegZero(leg.state.price * 100, 0.05))}%
                       </span>
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1.5">
-                      {hasOrders && (
-                        <NumberFlow
-                          value={safeLegPnl}
-                          locales="en-US"
-                          format={LEG_PNL_FORMAT}
-                          animated={animateNumbers}
-                          respectMotionPreference
-                          trend={0}
-                          transformTiming={FLOW_TRANSFORM_TIMING}
-                          spinTiming={FLOW_TRANSFORM_TIMING}
-                          opacityTiming={FLOW_OPACITY_TIMING}
-                          className={`font-num text-[10.5px] font-medium ${
-                            safeLegPnl >= 0 ? "text-[#2BD47D]" : "text-[#FF5C70]"
-                          }`}
-                        />
-                      )}
+                      {hasOrders &&
+                        (animateNumbers ? (
+                          <NumberFlow
+                            value={safeLegPnl}
+                            locales="en-US"
+                            format={LEG_PNL_FORMAT}
+                            animated={animateNumbers}
+                            respectMotionPreference
+                            trend={0}
+                            transformTiming={FLOW_TRANSFORM_TIMING}
+                            spinTiming={FLOW_TRANSFORM_TIMING}
+                            opacityTiming={FLOW_OPACITY_TIMING}
+                            className={`font-num text-[14px] font-bold ${
+                              safeLegPnl >= 0 ? "text-[#054D28]" : "text-[#A72027]"
+                            }`}
+                          />
+                        ) : (
+                          <span
+                            className={`font-num text-[14px] font-bold ${
+                              safeLegPnl >= 0 ? "text-[#054D28]" : "text-[#A72027]"
+                            }`}
+                          >
+                            {fmtSignedUsd(safeLegPnl, 1)}
+                          </span>
+                        ))}
                       <button
                         type="button"
                         aria-label={`${isYes ? "Yes" : "No"} side for ${leg.shortLabel || leg.label}`}
@@ -2199,10 +2235,10 @@ export function PayoffContourCanvas({
                           else cancelDiscreteRoll();
                           onChangeAllocation(leg.index, { side: isYes ? "no" : "yes" });
                         }}
-                        className={`inline-flex h-[24px] min-h-[24px] min-w-[34px] items-center justify-center rounded-[4px] px-1.5 text-[10.5px] font-semibold transition-colors duration-[120ms] ${
+                        className={`inline-flex h-[26px] min-h-[26px] min-w-[40px] items-center justify-center rounded-full px-2 text-[14px] font-bold transition-colors duration-[120ms] ${
                           isYes
-                            ? "bg-[#2BD47D]/15 text-[#2BD47D] hover:bg-[#2BD47D]/25"
-                            : "bg-[#F0445A]/15 text-[#FF5C70] hover:bg-[#F0445A]/25"
+                            ? "bg-[#DCF5E4] text-[#054D28] hover:bg-[#C6EED3]"
+                            : "bg-[#FCE8E9] text-[#A72027] hover:bg-[#F9D2D5]"
                         }`}
                       >
                         {isYes ? "Yes" : "No"}
@@ -2228,32 +2264,32 @@ export function PayoffContourCanvas({
                       onKeyDown={(e) => handleSliderKeyDown(e, leg.index, alloc)}
                       className="relative flex h-[24px] min-h-[24px] min-w-[48px] flex-1 cursor-ew-resize items-center rounded-[4px] select-none touch-none"
                     >
-                      <div className="relative h-[6px] w-full overflow-hidden rounded-[3px] border border-[#252C3A] bg-[#161A23]">
+                      <div className="relative h-[7px] w-full overflow-hidden rounded-full border border-[#B9BDB5] bg-[#FFFFFF]">
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute inset-y-0 left-1/4 w-px bg-[#252C3A]"
+                          className="pointer-events-none absolute inset-y-0 left-1/4 w-px bg-[#D5D8D2]"
                         />
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-[#252C3A]"
+                          className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-[#D5D8D2]"
                         />
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute inset-y-0 left-3/4 w-px bg-[#252C3A]"
+                          className="pointer-events-none absolute inset-y-0 left-3/4 w-px bg-[#D5D8D2]"
                         />
                         <div
                           aria-hidden="true"
                           className={`h-full w-full origin-left ${
                             sliderDraggingIdx === leg.index ? "" : "transition-transform duration-75 ease-out"
-                          } ${isYes ? "bg-[#2BD47D]" : "bg-[#F0445A]"}`}
+                          } ${isYes ? "bg-[#1F7A34]" : "bg-[#A72027]"}`}
                           style={{ transform: `scaleX(${clampedWeight / 100})` }}
                         />
                       </div>
 
-                      {/* GPU translateX thumb positioned across [0, width - 8px] */}
+                      {/* GPU translateX thumb positioned across [0, width - 10px] */}
                       <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-y-0 left-0 right-[8px] flex items-center"
+                        className="pointer-events-none absolute inset-y-0 left-0 right-[10px] flex items-center"
                       >
                         <div
                           className={`w-full ${
@@ -2261,12 +2297,12 @@ export function PayoffContourCanvas({
                           }`}
                           style={{ transform: `translateX(${clampedWeight}%)` }}
                         >
-                          <div className="h-[12px] w-[8px] rounded-[2px] border border-[#0B0D11] bg-[#F3F5F8]" />
+                          <div className="h-[13px] w-[10px] rounded-[3px] border border-[#163300] bg-[#9FE870]" />
                         </div>
                       </div>
                     </div>
 
-                    <div className="w-[34px] shrink-0 text-right">
+                    <div className="w-[42px] shrink-0 text-right">
                       <NumberFlow
                         value={safeFlowNum(clampedWeight, 0.5)}
                         locales="en-US"
@@ -2278,8 +2314,8 @@ export function PayoffContourCanvas({
                         transformTiming={FLOW_TRANSFORM_TIMING}
                         spinTiming={FLOW_TRANSFORM_TIMING}
                         opacityTiming={FLOW_OPACITY_TIMING}
-                        className={`font-num text-[11px] ${
-                          clampedWeight > 0 ? "font-semibold text-[#F3F5F8]" : "text-[#7A8394]"
+                        className={`font-num text-[14px] ${
+                          clampedWeight > 0 ? "font-bold text-[#163300]" : "font-medium text-[#555953]"
                         }`}
                       />
                     </div>
@@ -2291,7 +2327,7 @@ export function PayoffContourCanvas({
         ) : (
           <div
             aria-hidden="true"
-            className="grid min-h-[54px] grid-cols-2 divide-x divide-[#1D222D] border-t border-[#1D222D] bg-[#0F1218] @[720px]:grid-cols-4 @[820px]:h-[54px]"
+            className="grid min-h-[56px] grid-cols-2 divide-x divide-[#D5D8D2] border-t border-[#D5D8D2] bg-[#F3F5F1] @[720px]:grid-cols-4"
           >
             <div className="px-2.5 py-1.5" />
             <div className="px-2.5 py-1.5" />
@@ -2300,11 +2336,11 @@ export function PayoffContourCanvas({
           </div>
         )}
 
-        {/* Row 5 (42px): 6-Metric Institutional <NumberFlow> Greeks & Tail-Risk Ribbon (@container responsive) */}
+        {/* Row 5: 6-Metric Institutional <NumberFlow> Greeks & Tail-Risk Ribbon (@container responsive) */}
         {analytics ? (
-          <div className="grid min-h-[42px] grid-cols-3 border-t border-[#1D222D] bg-[#0B0D11] text-[11px] @[540px]:grid-cols-6 @[820px]:h-[42px]">
-            <div className="flex flex-col justify-center px-3 py-1">
-              <div className="text-[10px] leading-[13px] text-[#7A8394]">Win prob.</div>
+          <div className="grid min-h-[48px] grid-cols-3 border-t border-[#D5D8D2] bg-[#FFFFFF] text-[14px] @[540px]:grid-cols-6">
+            <div className="flex flex-col justify-center px-3 py-1.5">
+              <div className="text-[14px] font-medium leading-[1.2] text-[#555953]">Win prob.</div>
               <NumberFlow
                 value={safeFlowNum(analytics.popExpiryPct, 0.05)}
                 locales="en-US"
@@ -2316,12 +2352,12 @@ export function PayoffContourCanvas({
                 transformTiming={FLOW_TRANSFORM_TIMING}
                 spinTiming={FLOW_TRANSFORM_TIMING}
                 opacityTiming={FLOW_OPACITY_TIMING}
-                className="font-num text-[11.5px] leading-[16px] font-semibold text-[#F3F5F8]"
+                className="font-num text-[14px] leading-[1.3] font-bold text-[#0E0F0C]"
               />
             </div>
 
-            <div className="flex flex-col justify-center border-l border-[#1D222D] px-3 py-1">
-              <div className="text-[10px] leading-[13px] text-[#7A8394]">Pyth EV</div>
+            <div className="flex flex-col justify-center border-l border-[#D5D8D2] px-3 py-1.5">
+              <div className="text-[14px] font-medium leading-[1.2] text-[#555953]">Pyth EV</div>
               <NumberFlow
                 value={safeFlowNum(analytics.evUsdc, 0.005)}
                 locales="en-US"
@@ -2332,14 +2368,14 @@ export function PayoffContourCanvas({
                 transformTiming={FLOW_TRANSFORM_TIMING}
                 spinTiming={FLOW_TRANSFORM_TIMING}
                 opacityTiming={FLOW_OPACITY_TIMING}
-                className={`font-num text-[11.5px] leading-[16px] font-semibold ${
-                  safeFlowNum(analytics.evUsdc, 0.005) >= 0 ? "text-[#2BD47D]" : "text-[#D6DBE5]"
+                className={`font-num text-[14px] leading-[1.3] font-bold ${
+                  safeFlowNum(analytics.evUsdc, 0.005) >= 0 ? "text-[#054D28]" : "text-[#454745]"
                 }`}
               />
             </div>
 
-            <div className="flex flex-col justify-center border-l border-[#1D222D] px-3 py-1">
-              <div className="text-[10px] leading-[13px] text-[#7A8394]">Delta (Δ/1%)</div>
+            <div className="flex flex-col justify-center border-l border-[#D5D8D2] px-3 py-1.5">
+              <div className="text-[14px] font-medium leading-[1.2] text-[#555953]">Delta (Δ/1%)</div>
               <NumberFlow
                 value={safeFlowNum(analytics.netDeltaPerPct, 0.005)}
                 locales="en-US"
@@ -2350,12 +2386,12 @@ export function PayoffContourCanvas({
                 transformTiming={FLOW_TRANSFORM_TIMING}
                 spinTiming={FLOW_TRANSFORM_TIMING}
                 opacityTiming={FLOW_OPACITY_TIMING}
-                className="font-num text-[11.5px] leading-[16px] font-semibold text-[#F3F5F8]"
+                className="font-num text-[14px] leading-[1.3] font-bold text-[#0E0F0C]"
               />
             </div>
 
-            <div className="flex flex-col justify-center border-t border-[#1D222D] px-3 py-1 @[540px]:border-t-0 @[540px]:border-l">
-              <div className="text-[10px] leading-[13px] text-[#7A8394]">Gamma (Γ)</div>
+            <div className="flex flex-col justify-center border-t border-[#D5D8D2] px-3 py-1.5 @[540px]:border-t-0 @[540px]:border-l">
+              <div className="text-[14px] font-medium leading-[1.2] text-[#555953]">Gamma (Γ)</div>
               <NumberFlow
                 value={safeFlowNum(analytics.netGamma, 0.005)}
                 locales="en-US"
@@ -2366,33 +2402,43 @@ export function PayoffContourCanvas({
                 transformTiming={FLOW_TRANSFORM_TIMING}
                 spinTiming={FLOW_TRANSFORM_TIMING}
                 opacityTiming={FLOW_OPACITY_TIMING}
-                className={`font-num text-[11.5px] leading-[16px] font-semibold ${
-                  safeFlowNum(analytics.netGamma, 0.005) >= 0 ? "text-[#2BD47D]" : "text-[#FF5C70]"
+                className={`font-num text-[14px] leading-[1.3] font-bold ${
+                  safeFlowNum(analytics.netGamma, 0.005) >= 0 ? "text-[#054D28]" : "text-[#A72027]"
                 }`}
               />
             </div>
 
-            <div className="flex flex-col justify-center border-t border-l border-[#1D222D] px-3 py-1 @[540px]:border-t-0">
-              <div className="text-[10px] leading-[13px] text-[#7A8394]">Theta (Θ/d)</div>
-              <NumberFlow
-                value={safeFlowNum(analytics.netThetaPerDay, 0.005)}
-                locales="en-US"
-                format={SIGNED_USD_FORMAT}
-                animated={animateNumbers}
-                respectMotionPreference
-                trend={0}
-                transformTiming={FLOW_TRANSFORM_TIMING}
-                spinTiming={FLOW_TRANSFORM_TIMING}
-                opacityTiming={FLOW_OPACITY_TIMING}
-                className={`font-num text-[11.5px] leading-[16px] font-semibold ${
-                  safeFlowNum(analytics.netThetaPerDay, 0.005) >= 0 ? "text-[#2BD47D]" : "text-[#FF5C70]"
-                }`}
-              />
+            <div className="flex flex-col justify-center border-t border-l border-[#D5D8D2] px-3 py-1.5 @[540px]:border-t-0">
+              <div className="text-[14px] font-medium leading-[1.2] text-[#555953]">Theta (Θ/d)</div>
+              {animateNumbers ? (
+                <NumberFlow
+                  value={safeFlowNum(analytics.netThetaPerDay, 0.005)}
+                  locales="en-US"
+                  format={SIGNED_USD_FORMAT}
+                  animated={animateNumbers}
+                  respectMotionPreference
+                  trend={0}
+                  transformTiming={FLOW_TRANSFORM_TIMING}
+                  spinTiming={FLOW_TRANSFORM_TIMING}
+                  opacityTiming={FLOW_OPACITY_TIMING}
+                  className={`font-num text-[14px] leading-[1.3] font-bold ${
+                    safeFlowNum(analytics.netThetaPerDay, 0.005) >= 0 ? "text-[#054D28]" : "text-[#A72027]"
+                  }`}
+                />
+              ) : (
+                <div
+                  className={`font-num text-[14px] leading-[1.3] font-bold ${
+                    safeFlowNum(analytics.netThetaPerDay, 0.005) >= 0 ? "text-[#054D28]" : "text-[#A72027]"
+                  }`}
+                >
+                  {fmtSignedUsd(safeFlowNum(analytics.netThetaPerDay, 0.005))}
+                </div>
+              )}
             </div>
 
-            <div className="flex flex-col justify-center border-t border-l border-[#1D222D] px-3 py-1 @[540px]:border-t-0">
-              <div className="text-[10px] leading-[13px] text-[#7A8394]">10x wick liq</div>
-              <div className="font-num text-[11.5px] leading-[16px] font-semibold text-[#FF5C70]">
+            <div className="flex flex-col justify-center border-t border-l border-[#D5D8D2] px-3 py-1.5 @[540px]:border-t-0">
+              <div className="text-[14px] font-medium leading-[1.2] text-[#555953]">10x wick liq</div>
+              <div className="font-num text-[14px] leading-[1.3] font-bold text-[#A72027]">
                 <NumberFlow
                   value={safeFlowNum(analytics.perpWickLiqProbPct, 0.5)}
                   locales="en-US"
@@ -2405,21 +2451,21 @@ export function PayoffContourCanvas({
                   spinTiming={FLOW_TRANSFORM_TIMING}
                   opacityTiming={FLOW_OPACITY_TIMING}
                 />{" "}
-                <span className="text-[#2BD47D]">vs 0%</span>
+                <span className="text-[#054D28]">vs 0%</span>
               </div>
             </div>
           </div>
         ) : (
           <div
             aria-hidden="true"
-            className="grid min-h-[42px] grid-cols-3 divide-x divide-[#1D222D] border-t border-[#1D222D] bg-[#0B0D11] @[540px]:grid-cols-6 @[820px]:h-[42px]"
+            className="grid min-h-[44px] grid-cols-3 divide-x divide-[#D5D8D2] border-t border-[#D5D8D2] bg-[#FFFFFF] @[540px]:grid-cols-6"
           >
-            <div className="px-3 py-1" />
-            <div className="px-3 py-1" />
-            <div className="px-3 py-1" />
-            <div className="px-3 py-1" />
-            <div className="px-3 py-1" />
-            <div className="px-3 py-1" />
+            <div className="px-3 py-1.5" />
+            <div className="px-3 py-1.5" />
+            <div className="px-3 py-1.5" />
+            <div className="px-3 py-1.5" />
+            <div className="px-3 py-1.5" />
+            <div className="px-3 py-1.5" />
           </div>
         )}
       </NumberFlowGroup>

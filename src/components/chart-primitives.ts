@@ -134,7 +134,7 @@ class BreakevenAxisView implements ISeriesPrimitiveAxisView {
     return this._text;
   }
   textColor(): string {
-    return "#08120C";
+    return "#FFFFFF";
   }
   backColor(): string {
     return this._bgColor;
@@ -179,7 +179,7 @@ export class PayoffPriceBandsPrimitive implements ISeriesPrimitive<Time> {
           b.borderPrice !== undefined && Boolean(b.axisLabel),
       )
       .map(
-        (b) => new BreakevenAxisView(this, b.borderPrice, b.axisLabel, b.borderColor ?? "#2BD47D"),
+        (b) => new BreakevenAxisView(this, b.borderPrice, b.axisLabel, b.borderColor ?? "#1F7A34"),
       );
     this.updateAllViews();
     this._requestUpdate?.();
@@ -264,8 +264,8 @@ class VolatilityConeRenderer implements IPrimitivePaneRenderer {
         ctx.restore();
       };
 
-      fillEnvelope("u2", "l2", "rgba(76, 141, 255, 0.055)", "rgba(76, 141, 255, 0.25)", true);
-      fillEnvelope("u1", "l1", "rgba(76, 141, 255, 0.11)", "rgba(76, 141, 255, 0.52)", false);
+      fillEnvelope("u2", "l2", "rgba(29, 78, 216, 0.055)", "rgba(29, 78, 216, 0.28)", true);
+      fillEnvelope("u1", "l1", "rgba(29, 78, 216, 0.11)", "rgba(29, 78, 216, 0.52)", false);
     });
   }
 }

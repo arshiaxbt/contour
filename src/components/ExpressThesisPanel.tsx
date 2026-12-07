@@ -207,7 +207,7 @@ function PayoffMiniSvg({
       <svg
         viewBox={`0 0 ${W} ${H}`}
         aria-hidden="true"
-        className="h-[56px] w-full select-none rounded-[4px] bg-[#0F1218]"
+        className="h-[56px] w-full select-none rounded-[10px] border border-[#D5D8D2] bg-[#F3F5F1]"
       />
     );
   }
@@ -260,22 +260,22 @@ function PayoffMiniSvg({
     "Z",
   ].join(" ");
 
-  const strokeColor = tone === "gold" ? "#EAB308" : "#2BD47D";
+  const strokeColor = tone === "gold" ? "#684D07" : "#1F7A34";
   const fillColor =
-    tone === "gold" ? "rgba(234, 179, 8, 0.18)" : "rgba(43, 212, 125, 0.18)";
+    tone === "gold" ? "rgba(104, 77, 7, 0.14)" : "rgba(159, 232, 112, 0.42)";
 
   return (
     <svg
       viewBox={`0 0 ${W} ${H}`}
       aria-hidden="true"
-      className="h-[56px] w-full select-none rounded-[4px] border border-[#1D222D] bg-[#0F1218]"
+      className="h-[56px] w-full select-none rounded-[10px] border border-[#D5D8D2] bg-[#F3F5F1]"
     >
       <line
         x1={padX}
         x2={W - padX}
         y1={zeroY}
         y2={zeroY}
-        stroke="#2B3242"
+        stroke="#B9BDB5"
         strokeWidth={1}
         strokeDasharray="3 2"
       />
@@ -284,19 +284,19 @@ function PayoffMiniSvg({
         x2={spotX}
         y1={padY}
         y2={H - padY}
-        stroke="#4C8DFF"
+        stroke="#1D4ED8"
         strokeOpacity={0.65}
         strokeWidth={1}
         strokeDasharray="2 2"
       />
-      <path d={lossFillPath} fill="rgba(240, 68, 90, 0.11)" />
+      <path d={lossFillPath} fill="rgba(167, 32, 39, 0.12)" />
       <path d={profitFillPath} fill={fillColor} />
       <path
         d={mtmPath}
         fill="none"
-        stroke="#4C8DFF"
+        stroke="#1D4ED8"
         strokeOpacity={0.85}
-        strokeWidth={1.25}
+        strokeWidth={1.3}
         strokeLinejoin="round"
       />
       <path
@@ -599,24 +599,26 @@ export function ExpressThesisPanel({
   return (
     <div
       data-testid="express-mode-panel"
-      className="@container flex h-full w-full min-w-0 flex-col bg-[#0B0D11] overscroll-contain"
+      className="@container flex h-full w-full min-w-0 flex-col gap-3 bg-[#E8EBE6] overscroll-contain"
     >
       {/* Top Express Control Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1D222D] bg-[#0F1218] px-4 py-2">
-        <div className="flex flex-wrap items-center gap-2.5 text-[12px]">
-          <h2 className="text-[13px] font-semibold text-[#F3F5F8]">Express theses</h2>
+      <div className="wise-card flex flex-wrap items-center justify-between gap-2.5 border border-[#D5D8D2] bg-[#FFFFFF] px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2.5 text-[14px]">
+          <h2 className="font-display text-[18px] font-extrabold tracking-[-0.02em] text-[#163300]">
+            Starter ideas
+          </h2>
           {primaryStrip && (
-            <span className="rounded-[4px] border border-[#1D222D] bg-[#0B0D11] px-2 py-0.5 font-num text-[11px] text-[#D6DBE5]">
+            <span className="rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3 py-0.5 font-num text-[14px] font-semibold text-[#163300]">
               {primaryStrip.shortTitle} {fmtPrice(displaySpot, primaryStrip.asset)}
             </span>
           )}
-          <span className="hidden sm:inline text-[11.5px] text-[#8E96A4]">
-            Capped downside, $0.00 wick liquidation on every position
+          <span className="hidden sm:inline text-[14px] text-[#454745]">
+            No liquidation on any pick
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1" role="group" aria-label="Quick stake">
+          <div className="flex items-center gap-1.5" role="group" aria-label="Quick stake">
             {QUICK_STAKES.map((amt) => {
               const active = safeStake === amt;
               return (
@@ -624,10 +626,10 @@ export function ExpressThesisPanel({
                   key={amt}
                   type="button"
                   onClick={() => onChangeStake(amt)}
-                  className={`min-h-[28px] min-w-[38px] rounded-[5px] px-2 font-num text-[11.5px] transition-colors ${
+                  className={`min-h-[34px] min-w-[42px] rounded-full px-3 font-num text-[14px] font-bold transition-colors ${
                     active
-                      ? "bg-[#1E2534] font-semibold text-[#F3F5F8]"
-                      : "bg-[#141821] text-[#8E96A4] hover:bg-[#1A202D] hover:text-[#D6DBE5]"
+                      ? "bg-[#9FE870] text-[#163300]"
+                      : "bg-[#F3F5F1] text-[#163300] hover:bg-[#E4E8E1]"
                   }`}
                 >
                   ${amt}
@@ -636,11 +638,11 @@ export function ExpressThesisPanel({
             })}
           </div>
 
-          <div className="flex min-h-[28px] items-center rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2 focus-within:border-[#4C8DFF]">
+          <div className="flex min-h-[34px] items-center rounded-full border border-[#163300] bg-[#FFFFFF] px-3">
             <label htmlFor="express-stake-input" className="sr-only">
               Order stake in {headerBalance.symbol}
             </label>
-            <span className="font-num text-[11.5px] text-[#8E96A4]">$</span>
+            <span className="font-num text-[14px] font-bold text-[#163300]">$</span>
             <input
               id="express-stake-input"
               type="text"
@@ -662,13 +664,13 @@ export function ExpressThesisPanel({
                 onChangeStake(clean);
                 setDraftStake(String(clean));
               }}
-              className="min-h-[26px] w-14 bg-transparent pl-1 font-num text-[12px] font-semibold text-[#F3F5F8] focus:outline-none"
+              className="min-h-[30px] w-14 bg-transparent pl-1 font-num text-[14px] font-bold text-[#0E0F0C] focus:outline-none"
             />
           </div>
 
-          <span className="font-num text-[11px] text-[#8E96A4]">
-            Avail.{" "}
-            <span className="text-[#D6DBE5]">
+          <span className="font-num text-[14px] text-[#454745]">
+            Balance{" "}
+            <span className="font-semibold text-[#0E0F0C]">
               {headerBalance.balanceUsdc.toLocaleString("en-US", {
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2,
@@ -679,14 +681,14 @@ export function ExpressThesisPanel({
         </div>
       </div>
 
-      {/* 2x2 Structural Hairline Grid */}
+      {/* 2x2 Wise Card Grid */}
       {cards.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center px-4 py-12 text-[12.5px] text-[#8E96A4]">
-          Loading live Solana Devnet pm-AMM outcome strips…
+        <div className="wise-card flex flex-1 items-center justify-center bg-[#FFFFFF] px-4 py-12 text-[15px] text-[#454745]">
+          Loading live Solana Devnet price zones…
         </div>
       ) : (
         <NumberFlowGroup>
-          <div className="grid flex-1 grid-cols-1 gap-px bg-[#1D222D] @[680px]:grid-cols-2">
+          <div className="grid flex-1 grid-cols-1 gap-3 @[680px]:grid-cols-2">
             {cards.map((card) => {
               const cardBal = getBalanceForStrip
                 ? getBalanceForStrip(card.targetStrip)
@@ -695,42 +697,42 @@ export function ExpressThesisPanel({
               const isBusy = executing && busyCardId === card.id;
               const badgeCls =
                 card.badgeTone === "gold"
-                  ? "bg-[#EAB308]/15 text-[#EAB308]"
+                  ? "bg-[#FFF4CC] text-[#684D07]"
                   : card.badgeTone === "jade"
-                    ? "bg-[#2BD47D]/15 text-[#2BD47D]"
-                    : "bg-[#4C8DFF]/15 text-[#9BC0FF]";
+                    ? "bg-[#DCF5E4] text-[#054D28]"
+                    : "bg-[#E8F0FE] text-[#1D4ED8]";
 
               return (
                 <article
                   key={card.id}
                   data-testid={`express-card-${card.id}`}
-                  className="flex flex-col justify-between bg-[#0B0D11] p-3.5 transition-colors hover:bg-[#0D1017]"
+                  className="wise-card flex flex-col justify-between border border-[#D5D8D2] bg-[#FFFFFF] p-4 sm:p-5 transition-colors hover:border-[#163300]"
                 >
                   <div>
                     {/* Header Row */}
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">
-                        <h3 className="truncate text-[14px] font-semibold text-[#F3F5F8]">
+                        <h3 className="truncate font-display text-[18px] font-extrabold tracking-[-0.02em] text-[#163300]">
                           {card.title}
                         </h3>
                         <span
-                          className={`shrink-0 rounded-[4px] px-1.5 py-0.5 text-[10.5px] font-medium ${badgeCls}`}
+                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[14px] font-bold ${badgeCls}`}
                         >
                           {card.badgeText}
                         </span>
                       </div>
-                      <span className="shrink-0 font-num text-[10.5px] text-[#7A8394]">
+                      <span className="shrink-0 font-num text-[14px] font-medium text-[#555953]">
                         {card.txBundleLabel}
                       </span>
                     </div>
 
                     {/* Plain-English Live Trigger */}
-                    <p className="mt-1 text-[12px] leading-snug text-[#D6DBE5]">
+                    <p className="mt-1.5 text-[14px] leading-snug text-[#454745]">
                       {card.headlineTrigger}
                     </p>
 
                     {/* Mini Payoff Silhouette + Hero Tabular Payout & Peak Multiple */}
-                    <div className="mt-2.5 grid grid-cols-12 items-center gap-3">
+                    <div className="mt-3 grid grid-cols-12 items-center gap-3">
                       <div className="col-span-7">
                         <PayoffMiniSvg
                           points={card.curvePoints}
@@ -739,9 +741,11 @@ export function ExpressThesisPanel({
                         />
                       </div>
                       <div className="col-span-5 text-right">
-                        <div className="text-[11px] text-[#7A8394]">{card.primaryCaption}</div>
-                        <div className="mt-0.5 flex items-baseline justify-end gap-1.5 font-num">
-                          <span className="text-[17px] font-semibold text-[#2BD47D]">
+                        <div className="text-[14px] font-medium text-[#555953]">
+                          {card.primaryCaption}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-baseline justify-end gap-1.5 font-num">
+                          <span className="font-display text-[20px] font-extrabold text-[#163300]">
                             <NumberFlow
                               animated={false}
                               value={Number.isFinite(card.maxPayoutUsdc) ? card.maxPayoutUsdc : 0}
@@ -750,7 +754,7 @@ export function ExpressThesisPanel({
                               prefix="$"
                             />
                           </span>
-                          <span className="rounded-[3px] bg-[#161A23] px-1.5 py-0.5 text-[11px] font-semibold text-[#F3F5F8]">
+                          <span className="rounded-full bg-[#E2F6D5] px-2 py-0.5 text-[14px] font-bold text-[#163300]">
                             <NumberFlow
                               animated={false}
                               value={Number.isFinite(card.peakMultiple) ? card.peakMultiple : 0}
@@ -761,8 +765,8 @@ export function ExpressThesisPanel({
                           </span>
                         </div>
                         <div
-                          className={`mt-0.5 font-num text-[11px] ${
-                            card.maxNetPnlUsdc >= 0 ? "text-[#8E96A4]" : "text-[#EAB308]"
+                          className={`mt-0.5 font-num text-[14px] font-semibold ${
+                            card.maxNetPnlUsdc >= 0 ? "text-[#054D28]" : "text-[#684D07]"
                           }`}
                         >
                           Net {fmtSignedUsd(card.maxNetPnlUsdc)} on {fmtUsd(safeStake, 0)}
@@ -771,33 +775,33 @@ export function ExpressThesisPanel({
                     </div>
 
                     {/* 3-Cell Telemetry Strip */}
-                    <div className="mt-2.5 grid grid-cols-3 gap-2 border-y border-[#1D222D] py-1.5 text-[11px]">
+                    <div className="mt-3 grid grid-cols-3 gap-2 border-y border-[#D5D8D2] py-2 text-[14px]">
                       <div>
-                        <div className="text-[#7A8394]">Win prob.</div>
-                        <div className="mt-0.5 font-num font-medium text-[#F3F5F8]">
+                        <div className="text-[#555953]">Win chance</div>
+                        <div className="mt-0.5 font-num font-bold text-[#0E0F0C]">
                           {fmtPct(card.winProbPct, 1)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[#7A8394]">Breakeven</div>
+                        <div className="text-[#555953]">Win zone</div>
                         <div
-                          className="mt-0.5 truncate font-num text-[#D6DBE5]"
+                          className="mt-0.5 truncate font-num font-medium text-[#0E0F0C]"
                           title={card.breakevenText}
                         >
                           {card.breakevenText}
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="text-[#7A8394]">Wick liq.</div>
-                        <div className="mt-0.5 truncate font-num font-medium text-[#2BD47D]">
-                          {card.wickContrastText}
+                        <div className="text-[#555953]">Liquidation</div>
+                        <div className="mt-0.5 truncate font-num font-bold text-[#054D28]">
+                          $0.00
                         </div>
                       </div>
                     </div>
                   </div>
 
-                  {/* Quick Stake Chips + Primary Trade/Simulate CTA + Open in Pro Desk */}
-                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                  {/* Quick Stake Chips + Primary Trade/Simulate CTA + Open in Pro */}
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                     <div
                       className="flex items-center gap-1"
                       role="group"
@@ -809,10 +813,10 @@ export function ExpressThesisPanel({
                           type="button"
                           onClick={() => onChangeStake(amt)}
                           aria-label={`Set ${card.title} stake to $${amt}`}
-                          className={`min-h-[28px] min-w-[34px] rounded-[4px] px-1.5 font-num text-[11px] transition-colors ${
+                          className={`min-h-[30px] min-w-[38px] rounded-full px-2 font-num text-[14px] font-bold transition-colors ${
                             safeStake === amt
-                              ? "bg-[#1E2534] font-semibold text-[#F3F5F8]"
-                              : "bg-[#141821] text-[#8E96A4] hover:bg-[#1A202D] hover:text-[#D6DBE5]"
+                              ? "bg-[#163300] text-[#FFFFFF]"
+                              : "bg-[#F3F5F1] text-[#163300] hover:bg-[#E4E8E1]"
                           }`}
                         >
                           ${amt}
@@ -820,44 +824,34 @@ export function ExpressThesisPanel({
                       ))}
                     </div>
 
-                    <div className="flex min-w-[210px] flex-1 items-center justify-end gap-1.5">
+                    <div className="flex min-w-[210px] flex-1 items-center justify-end gap-2">
                       <button
                         type="button"
                         disabled={executing || !card.canExecute}
                         onClick={() => void handleRunCard(card, preflightMode)}
-                        className={`inline-flex min-h-[30px] flex-1 items-center justify-center gap-1.5 rounded-[5px] px-3 text-[12px] font-semibold transition-colors disabled:cursor-not-allowed disabled:bg-[#1A1F2B] disabled:text-[#5C6472] ${
-                          !card.canExecute
-                            ? ""
-                            : preflightMode
-                              ? "border border-[#4C8DFF]/60 bg-[#4C8DFF]/15 text-[#9BC0FF] hover:bg-[#4C8DFF]/24"
-                              : card.badgeTone === "gold"
-                                ? "bg-[#EAB308] text-[#141004] hover:bg-[#f2bf1c]"
-                                : "bg-[#2BD47D] text-[#08120C] hover:bg-[#35de87]"
-                        }`}
+                        className="wise-cta inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 px-4 text-[14px] disabled:cursor-not-allowed disabled:bg-[#E4E8E1] disabled:text-[#555953] disabled:shadow-none"
                       >
                         {isBusy ? (
                           <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                            <span>{preflightMode ? "Simulating…" : "Confirming…"}</span>
+                            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                            <span>{preflightMode ? "Simulating…" : "Locking in…"}</span>
                           </>
                         ) : !card.canExecute ? (
                           <span>{card.disabledReason ?? "Unavailable"}</span>
                         ) : preflightMode ? (
                           <span>Simulate ${safeStake}</span>
                         ) : (
-                          <span>
-                            {card.ticketMode === "coherence" ? "Execute" : "Trade"} ${safeStake}
-                          </span>
+                          <span>Lock in ${safeStake}</span>
                         )}
                       </button>
 
                       <button
                         type="button"
-                        aria-label={`Open in Pro Desk (${card.title})`}
+                        aria-label={`Customize (${card.title})`}
                         onClick={() => onOpenInProDesk(card)}
-                        className="inline-flex min-h-[30px] shrink-0 items-center justify-center rounded-[5px] border border-[#252C3A] bg-[#161A23] px-2.5 text-[11.5px] font-medium text-[#D6DBE5] transition-colors hover:border-[#353F54] hover:text-[#F3F5F8]"
+                        className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3.5 text-[14px] font-bold text-[#163300] transition-colors hover:border-[#163300] hover:bg-[#E2F6D5]"
                       >
-                        Open in Pro Desk
+                        Customize
                       </button>
                     </div>
                   </div>

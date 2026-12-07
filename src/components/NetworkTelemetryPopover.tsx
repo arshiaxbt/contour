@@ -1,14 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ExternalLink, RefreshCw, RotateCcw, X } from "lucide-react";
-import {
-  DEVNET_PROGRAM_ID,
-  PYTH_DEVNET_FEEDS,
-  shortenAddr,
-  solscanAccount,
-  type SupportedAsset,
-} from "../lib/constants";
+import { ChevronDown, RefreshCw, X } from "lucide-react";
+import { PYTH_DEVNET_FEEDS, type SupportedAsset } from "../lib/constants";
 import { fmtPrice } from "../lib/number-format";
 import type { PythOnChainPrice } from "../lib/pyth-onchain";
+import { redactRpcSecrets } from "../lib/rpc-router";
 
 export type TelemetryKeySource = "env" | "override" | "none";
 
@@ -68,54 +63,61 @@ export interface NetworkTelemetryPopoverProps {
   onResetOverrides?: () => void | Promise<unknown>;
 }
 
-interface NormalizedProviderRow {
-  id: "orbitflare" | "helius" | "public" | "custom";
-  displayLabel: string;
-  hostLabel: string;
+type ProviderId = "orbitflare" | "helius" | "public" | "custom";
+
+interface ProviderRow {
+  id: ProviderId;
+  name: string;
+  host: string;
   configured: boolean;
   keySource: TelemetryKeySource;
-  health: string;
+  degraded: boolean;
   latencyMs: number | null;
-  slot: number | null;
-  slotLag: number;
-  wins: number;
   isPrimary: boolean;
-  isWsActive: boolean;
+  isStream: boolean;
 }
 
-const DEFAULT_HOSTS: Record<"orbitflare" | "helius" | "public" | "custom", string> = {
+const PROVIDER_NAMES: Record<ProviderId, string> = {
+  orbitflare: "OrbitFlare",
+  helius: "Helius",
+  public: "Public Solana",
+  custom: "Custom RPC",
+};
+
+const DEFAULT_HOSTS: Record<ProviderId, string> = {
   orbitflare: "devnet.rpc.orbitflare.com",
   helius: "devnet.helius-rpc.com",
   public: "api.devnet.solana.com",
-  custom: "custom-rpc",
+  custom: "custom",
+};
+
+const ASSET_NAMES: Record<SupportedAsset, string> = {
+  SOL: "Solana",
+  BTC: "Bitcoin",
+  ETH: "Ethereum",
 };
 
 const FOCUSABLE_SELECTOR =
-  'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
 
 function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
   if (!container) return [];
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) =>
-      !el.hasAttribute("disabled") &&
-      el.getAttribute("aria-hidden") !== "true" &&
-      (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0),
+    (el) => !el.hasAttribute("disabled") && el.getClientRects().length > 0,
   );
 }
 
-function sanitizeHostOnly(endpointOrHost: string | undefined, fallback: string): string {
-  if (!endpointOrHost) return fallback;
-  const trimmed = endpointOrHost.trim();
-  if (!trimmed) return fallback;
+/** Hostname only, then scrubbed again so no key fragment can reach the DOM. */
+function safeHost(endpointOrHost: string | undefined, fallback: string): string {
+  const raw = (endpointOrHost ?? "").trim();
+  if (!raw) return fallback;
+  let host = fallback;
   try {
-    if (/^https?:\/\//i.test(trimmed) || /^wss?:\/\//i.test(trimmed)) {
-      const parsed = new URL(trimmed);
-      return parsed.hostname || fallback;
-    }
-    return trimmed.split(/[/?#]/)[0] || fallback;
+    host = /^(https?|wss?):\/\//i.test(raw) ? new URL(raw).hostname || fallback : raw.split(/[/?#]/)[0] || fallback;
   } catch {
-    return fallback;
+    host = fallback;
   }
+  return redactRpcSecrets(host);
 }
 
 function normalizeKeySource(raw: string | undefined, configured: boolean): TelemetryKeySource {
@@ -123,12 +125,12 @@ function normalizeKeySource(raw: string | undefined, configured: boolean): Telem
   return configured ? "env" : "none";
 }
 
-function formatAgeSec(publishTime: number | undefined, nowSec: number): string {
-  if (!publishTime || !Number.isFinite(publishTime) || publishTime <= 0) return "--";
+function ageLabel(publishTime: number | undefined, nowSec: number): string {
+  if (!publishTime || !Number.isFinite(publishTime) || publishTime <= 0) return "waiting";
   const age = Math.max(0, Math.round(nowSec - publishTime));
-  if (age < 120) return `${age}s`;
-  if (age < 7200) return `${Math.floor(age / 60)}m`;
-  return `${Math.floor(age / 3600)}h`;
+  if (age < 120) return `${age}s ago`;
+  if (age < 7200) return `${Math.floor(age / 60)}m ago`;
+  return `${Math.floor(age / 3600)}h ago`;
 }
 
 export function NetworkTelemetryPopover({
@@ -151,15 +153,15 @@ export function NetworkTelemetryPopover({
   onCloseRef.current = onClose;
   const triggerRefLatest = useRef(triggerRef);
   triggerRefLatest.current = triggerRef;
-
-  const [overridesOpen, setOverridesOpen] = useState(false);
-  const [orbitflareKeyInput, setOrbitflareKeyInput] = useState("");
-  const [heliusKeyInput, setHeliusKeyInput] = useState("");
-  const [customUrlInput, setCustomUrlInput] = useState("");
-  const [localProbing, setLocalProbing] = useState(false);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const autoProbedRef = useRef(false);
   const noticeTimerRef = useRef<number | null>(null);
+
+  const [orbitflareKey, setOrbitflareKey] = useState("");
+  const [heliusKey, setHeliusKey] = useState("");
+  const [customUrl, setCustomUrl] = useState("");
+  const [localProbing, setLocalProbing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
 
   useEffect(() => {
     return () => {
@@ -167,10 +169,10 @@ export function NetworkTelemetryPopover({
     };
   }, []);
 
-  // Deterministic focus capture, initial focus placement, Tab/Shift+Tab trap, outside-click & Escape dismiss, and focus restoration.
-  // Depends strictly on [open] so live Pyth WebSocket ticks never reset user focus inside the popover.
+  // Focus capture, initial focus, Tab trap, outside-click & Escape close, focus restoration.
   useEffect(() => {
     if (!open) {
+      autoProbedRef.current = false;
       if (wasOpenRef.current) {
         wasOpenRef.current = false;
         const target = triggerRefLatest.current?.current ?? previousFocusRef.current;
@@ -183,13 +185,10 @@ export function NetworkTelemetryPopover({
     previousFocusRef.current =
       triggerRefLatest.current?.current ??
       (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-
     setNowSec(Math.floor(Date.now() / 1000));
     closeBtnRef.current?.focus({ preventScroll: true });
 
-    const tickId = window.setInterval(() => {
-      setNowSec(Math.floor(Date.now() / 1000));
-    }, 2000);
+    const tick = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 2000);
 
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as Node | null;
@@ -206,147 +205,97 @@ export function NetworkTelemetryPopover({
         onCloseRef.current();
         return;
       }
-
-      if (e.key === "Tab") {
-        const focusables = getFocusableElements(popoverRef.current);
-        if (focusables.length === 0) {
+      if (e.key !== "Tab") return;
+      const focusables = getFocusableElements(popoverRef.current);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      const inside = Boolean(active && popoverRef.current?.contains(active));
+      if (e.shiftKey) {
+        if (!inside || active === first) {
           e.preventDefault();
-          return;
+          last.focus({ preventScroll: true });
         }
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        const active = document.activeElement as HTMLElement | null;
-        const inside = Boolean(active && popoverRef.current?.contains(active));
-
-        if (e.shiftKey) {
-          if (!inside || active === first) {
-            e.preventDefault();
-            last.focus({ preventScroll: true });
-          }
-        } else if (!inside || active === last) {
-          e.preventDefault();
-          first.focus({ preventScroll: true });
-        }
+      } else if (!inside || active === last) {
+        e.preventDefault();
+        first.focus({ preventScroll: true });
       }
     };
 
     document.addEventListener("mousedown", onMouseDown);
     document.addEventListener("keydown", onKeyDown);
     return () => {
-      window.clearInterval(tickId);
+      window.clearInterval(tick);
       document.removeEventListener("mousedown", onMouseDown);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
 
-  const activePrimaryId = snapshot?.activePrimaryId ?? snapshot?.winnerId ?? "public";
-  const activeWsProviderId = snapshot?.activeWsProviderId;
-  const autoProbedOnOpenRef = useRef(false);
+  const primaryId = snapshot?.activePrimaryId ?? snapshot?.winnerId ?? "public";
+  const streamId = snapshot?.activeWsProviderId;
 
-  const providerRows = useMemo<NormalizedProviderRow[]>(() => {
+  const rows = useMemo<ProviderRow[]>(() => {
     const map = snapshot?.providers ?? {};
-    const orderedIds: Array<{
-      id: "orbitflare" | "helius" | "public" | "custom";
-      title: string;
-    }> = [
-      { id: "orbitflare", title: "OrbitFlare Developer" },
-      { id: "helius", title: "Helius Developer" },
-      { id: "public", title: "Public Devnet" },
-    ];
-    if (map.custom?.configured) {
-      orderedIds.push({ id: "custom", title: "Custom Devnet RPC" });
-    }
-
-    return orderedIds.map(({ id, title }) => {
-      const raw = map[id];
-      const configured = raw?.configured ?? id === "public";
-      const keySource = normalizeKeySource(
-        raw?.keySource,
-        id === "public" ? false : configured,
-      );
-      const rawRtt =
-        raw?.lastLatencyMs != null
-          ? raw.lastLatencyMs
-          : raw?.ewmaLatencyMs != null
-            ? raw.ewmaLatencyMs
-            : raw?.lastRttMs != null
-              ? raw.lastRttMs
-              : raw?.emaRttMs != null
-                ? raw.emaRttMs
-                : activePrimaryId === id
-                  ? fallbackLatencyMs
-                  : null;
-      const latencyMs =
-        rawRtt != null && Number.isFinite(rawRtt) && rawRtt >= 0
-          ? Math.max(1, Math.round(rawRtt))
-          : null;
-
+    const ids: ProviderId[] = ["orbitflare", "helius", "public"];
+    if (map.custom?.configured) ids.push("custom");
+    return ids.map((id) => {
+      const p = map[id];
+      const configured = p?.configured ?? id === "public";
+      const raw =
+        p?.lastLatencyMs ??
+        p?.ewmaLatencyMs ??
+        p?.lastRttMs ??
+        p?.emaRttMs ??
+        (primaryId === id ? fallbackLatencyMs : null);
+      const latencyMs = raw != null && Number.isFinite(raw) && raw >= 0 ? Math.max(1, Math.round(raw)) : null;
+      const health = p?.health ?? (configured ? "healthy" : "unconfigured");
       return {
         id,
-        displayLabel: title,
-        hostLabel: sanitizeHostOnly(raw?.host ?? raw?.maskedEndpoint, DEFAULT_HOSTS[id]),
+        name: PROVIDER_NAMES[id],
+        host: safeHost(p?.host ?? p?.maskedEndpoint, DEFAULT_HOSTS[id]),
         configured,
-        keySource,
-        health: raw?.health ?? (configured ? "healthy" : "unconfigured"),
+        keySource: normalizeKeySource(p?.keySource, id === "public" ? false : configured),
+        degraded: ["lagging", "rate_limited", "degraded", "down"].includes(health),
         latencyMs,
-        slot: raw?.lastSlot ?? null,
-        slotLag: Math.max(0, Math.round(raw?.slotLag ?? 0)),
-        wins: Math.max(0, Math.round(raw?.hedgedWins ?? raw?.winCount ?? 0)),
-        isPrimary: configured && activePrimaryId === id,
-        isWsActive: configured && activeWsProviderId === id,
+        isPrimary: configured && primaryId === id,
+        isStream: configured && streamId === id,
       };
     });
-  }, [snapshot, activePrimaryId, activeWsProviderId, fallbackLatencyMs]);
+  }, [snapshot, primaryId, streamId, fallbackLatencyMs]);
 
   useEffect(() => {
-    if (!open) {
-      autoProbedOnOpenRef.current = false;
-      return;
-    }
-    if (autoProbedOnOpenRef.current || !onRefreshTelemetry || snapshot?.isProbing) return;
-    const missingConfiguredSample = providerRows.some(
-      (r) => r.configured && r.latencyMs === null,
-    );
-    if (missingConfiguredSample) {
-      autoProbedOnOpenRef.current = true;
+    if (!open || autoProbedRef.current || !onRefreshTelemetry || snapshot?.isProbing) return;
+    if (rows.some((r) => r.configured && r.latencyMs === null)) {
+      autoProbedRef.current = true;
       void onRefreshTelemetry();
     }
-  }, [open, onRefreshTelemetry, providerRows, snapshot?.isProbing]);
+  }, [open, onRefreshTelemetry, rows, snapshot?.isProbing]);
 
-  const highestPythSlot = useMemo(() => {
-    const slots = (["SOL", "BTC", "ETH"] as const)
-      .map((a) => pythPrices[a]?.slot ?? 0)
-      .filter((s) => s > 0);
-    return slots.length > 0 ? Math.max(...slots) : null;
-  }, [pythPrices]);
-
-  const confirmedSlot =
+  const primary = rows.find((r) => r.isPrimary) ?? rows.find((r) => r.configured) ?? rows[0];
+  const bestMs = rows
+    .map((r) => (r.configured ? r.latencyMs : null))
+    .filter((v): v is number => v != null)
+    .reduce<number | null>((min, v) => (min == null || v < min ? v : min), null);
+  const slowest = Math.max(120, ...rows.map((r) => r.latencyMs ?? 0));
+  const slot =
     snapshot?.bestSlot ??
     snapshot?.activeSlot ??
-    providerRows.find((r) => r.isPrimary)?.slot ??
-    highestPythSlot;
+    Math.max(0, ...(["SOL", "BTC", "ETH"] as const).map((a) => pythPrices[a]?.slot ?? 0));
+  const isSlow = Boolean(primary?.degraded) || (bestMs != null && bestMs > 900);
+  const status = isSlow ? "Slow" : "Fast";
+  const isProbing = Boolean(snapshot?.isProbing) || localProbing;
+  const orbit = rows.find((r) => r.id === "orbitflare");
+  const helius = rows.find((r) => r.id === "helius");
 
-  const maxHealthyLag = useMemo(() => {
-    const activeRow = providerRows.find((r) => r.isPrimary);
-    return activeRow?.slotLag ?? 0;
-  }, [providerRows]);
-
-  const maxObservedLatency = useMemo(() => {
-    const vals = providerRows
-      .map((r) => r.latencyMs ?? 0)
-      .filter((v) => v > 0);
-    return vals.length > 0 ? Math.max(...vals, 120) : 200;
-  }, [providerRows]);
-
-  const orbitflareRow = providerRows.find((r) => r.id === "orbitflare");
-  const heliusRow = providerRows.find((r) => r.id === "helius");
-  const customConfigured = Boolean(snapshot?.providers?.custom?.configured);
-
-  const showNotice = (msg: string) => {
-    setSavedNotice(msg);
+  const flash = (msg: string) => {
+    setNotice(msg);
     if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
     noticeTimerRef.current = window.setTimeout(() => {
-      setSavedNotice(null);
+      setNotice(null);
       noticeTimerRef.current = null;
     }, 2200);
   };
@@ -361,45 +310,35 @@ export function NetworkTelemetryPopover({
     }
   };
 
-  const handleApplyOverrides = async (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!onUpdateOverrides) return;
     const patch: RpcEndpointOverridesPatch = {};
-    if (orbitflareKeyInput.trim()) patch.orbitflareApiKey = orbitflareKeyInput.trim();
-    if (heliusKeyInput.trim()) patch.heliusApiKey = heliusKeyInput.trim();
-    if (customUrlInput.trim()) patch.customRpcUrl = customUrlInput.trim();
+    if (orbitflareKey.trim()) patch.orbitflareApiKey = orbitflareKey.trim();
+    if (heliusKey.trim()) patch.heliusApiKey = heliusKey.trim();
+    if (customUrl.trim()) patch.customRpcUrl = customUrl.trim();
     await onUpdateOverrides(patch);
-    setOrbitflareKeyInput("");
-    setHeliusKeyInput("");
-    setCustomUrlInput("");
-    showNotice("Overrides applied");
+    setOrbitflareKey("");
+    setHeliusKey("");
+    setCustomUrl("");
+    flash("Saved");
   };
 
   const handleReset = async () => {
-    setOrbitflareKeyInput("");
-    setHeliusKeyInput("");
-    setCustomUrlInput("");
-    if (onResetOverrides) {
-      await onResetOverrides();
-    } else if (onUpdateOverrides) {
-      await onUpdateOverrides({
-        orbitflareApiKey: "",
-        heliusApiKey: "",
-        customRpcUrl: "",
-      });
-    }
-    showNotice("Reverted to default routing");
+    setOrbitflareKey("");
+    setHeliusKey("");
+    setCustomUrl("");
+    if (onResetOverrides) await onResetOverrides();
+    else await onUpdateOverrides?.({ orbitflareApiKey: "", heliusApiKey: "", customRpcUrl: "" });
+    flash("Back to default");
   };
 
   if (!open) return null;
 
-  const isProbing = Boolean(snapshot?.isProbing) || localProbing;
-  const wsProviderName =
-    snapshot?.activeWsProviderId === "orbitflare"
-      ? "OrbitFlare WSS"
-      : snapshot?.activeWsProviderId === "helius"
-        ? "Helius WSS"
-        : "Solana WSS";
+  const inputClass =
+    "mt-1 h-11 w-full rounded-[14px] border border-[#D5D8D2] bg-white px-3.5 text-[16px] text-[#0E0F0C] placeholder:text-[#555953] focus:border-[#163300] lg:text-[14px]";
+  const keyPlaceholder = (src: TelemetryKeySource | undefined, name: string) =>
+    src === "env" ? "Set by the app" : src === "override" ? "Saved (type to replace)" : `${name} key`;
 
   return (
     <div
@@ -409,375 +348,196 @@ export function NetworkTelemetryPopover({
       aria-labelledby="network-telemetry-title"
       data-testid="network-telemetry-popover"
       style={{ transformOrigin: "top right" }}
-      className="surface-floating absolute right-0 top-full z-50 mt-1.5 w-[388px] max-w-[calc(100vw-24px)] rounded-[8px] p-3.5 text-[#F3F5F8]"
+      className="surface-floating absolute right-0 top-full z-50 mt-2 max-h-[calc(100dvh-96px)] w-[380px] max-w-[calc(100vw-24px)] overflow-y-auto rounded-[24px] bg-white p-5 text-[#0E0F0C]"
     >
-      {/* Header: Title + Confirmed Slot, Sync Badge & Close Button */}
-      <div className="flex items-center justify-between gap-2 border-b border-[#1D222D] pb-2.5">
-        <div>
-          <h2
-            id="network-telemetry-title"
-            className="text-[13px] font-semibold tracking-[-0.01em] text-[#F3F5F8]"
-          >
-            Network and oracle telemetry
-          </h2>
-          <div className="mt-0.5 font-num text-[11px] text-[#8E96A4]">
-            {confirmedSlot
-              ? `Slot #${confirmedSlot.toLocaleString("en-US")}`
-              : "Solana Devnet confirmed"}
-          </div>
-        </div>
+      <div className="flex items-center justify-between">
+        <h2
+          id="network-telemetry-title"
+          className="font-display text-[20px] font-extrabold tracking-[-0.02em] text-[#163300]"
+        >
+          Solana connection
+        </h2>
+        <button
+          ref={closeBtnRef}
+          type="button"
+          onClick={onClose}
+          aria-label="Close connection details"
+          className="grid h-10 w-10 place-items-center rounded-full bg-[#F3F5F1] text-[#163300] transition-colors hover:bg-[#E4E8E1]"
+        >
+          <X className="h-5 w-5" aria-hidden="true" />
+        </button>
+      </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+      {/* Status hero */}
+      <div className="mt-4 flex items-center justify-between rounded-[20px] bg-[#F3F5F1] px-5 py-4">
+        <div className="flex items-center gap-3">
           <span
-            className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 font-num text-[10.5px] font-medium ${
-              maxHealthyLag <= 15
-                ? "border-[#2BD47D]/35 bg-[#2BD47D]/12 text-[#2BD47D]"
-                : "border-[#EAB308]/35 bg-[#EAB308]/12 text-[#EAB308]"
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                maxHealthyLag <= 15 ? "bg-[#2BD47D]" : "bg-[#EAB308]"
-              }`}
-            />
-            {maxHealthyLag <= 15 ? "In sync" : `Lag +${maxHealthyLag}`}
+            aria-hidden="true"
+            className={`h-3 w-3 rounded-full ${isSlow ? "bg-[#B7791F]" : "bg-[#1F7A34]"}`}
+          />
+          <span className="font-display text-[28px] font-extrabold leading-none tracking-[-0.03em] text-[#163300]">
+            {status}
           </span>
-
-          <button
-            ref={closeBtnRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close network telemetry"
-            className="flex h-7 w-7 items-center justify-center rounded-[5px] text-[#8E96A4] transition-colors hover:bg-[#161A23] hover:text-[#F3F5F8]"
-          >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+        </div>
+        <div className="text-right">
+          <div className="font-display text-[20px] font-extrabold text-[#0E0F0C]">
+            {bestMs != null ? `${bestMs} ms` : "--"}
+          </div>
+          <div className="text-[14px] text-[#454745]">
+            {slot > 0 ? `Slot ${slot.toLocaleString("en-US")}` : "Devnet"}
+          </div>
         </div>
       </div>
 
-      {/* Dual-RPC Provider Latency & Failover Matrix */}
-      <div className="mt-2.5 space-y-1.5">
-        {providerRows.map((row) => {
-          const effectiveRtt =
-            row.latencyMs ??
-            (row.configured && row.id === "public" && fallbackLatencyMs != null
-              ? Math.max(1, Math.round(fallbackLatencyMs))
-              : null);
-          const barPct =
-            effectiveRtt != null
-              ? Math.max(10, Math.min(100, Math.round((effectiveRtt / maxObservedLatency) * 100)))
-              : 0;
-          const isDegraded =
-            row.health === "lagging" ||
-            row.health === "rate_limited" ||
-            row.health === "degraded" ||
-            row.health === "down";
-          const statusBadge = row.isPrimary
-            ? "Primary"
-            : row.configured
-              ? isDegraded
-                ? "Degraded"
-                : row.isWsActive
-                  ? "WSS stream"
-                  : row.id === "orbitflare"
-                    ? "WSS hedged"
-                    : "Hedged"
-              : "No key";
-
-          const secondaryRightText =
-            row.slot != null && row.wins > 0
-              ? `Slot #${row.slot.toLocaleString("en-US")} (${row.wins}w)`
-              : row.slot != null
-                ? `Slot #${row.slot.toLocaleString("en-US")}`
-                : row.wins > 0
-                  ? `${row.wins} ${row.wins === 1 ? "win" : "wins"}`
-                  : row.id === "orbitflare" && row.configured
-                    ? "WSS hedged"
-                    : null;
-
+      {/* Providers */}
+      <div className="mt-4 flex items-center justify-between">
+        <h3 className="text-[15px] font-bold text-[#163300]">Servers</h3>
+        <button
+          type="button"
+          disabled={isProbing}
+          onClick={() => void handleReprobe()}
+          className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[14px] font-semibold text-[#163300] transition-colors hover:bg-[#F3F5F1] disabled:opacity-60"
+        >
+          <RefreshCw className={`h-4 w-4 ${isProbing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" />
+          {isProbing ? "Checking…" : "Check again"}
+        </button>
+      </div>
+      <ul className="mt-2 space-y-2">
+        {rows.map((r) => {
+          const pct = r.latencyMs != null ? Math.max(8, Math.min(100, (r.latencyMs / slowest) * 100)) : 0;
+          const role = !r.configured
+            ? "Not set up"
+            : r.degraded
+              ? "Slow right now"
+              : r.isPrimary
+                ? "In use"
+                : r.isStream
+                  ? "Live prices"
+                  : "Backup";
           return (
-            <div
-              key={row.id}
-              className={`rounded-[6px] border px-2.5 py-2 ${
-                row.isPrimary
-                  ? "border-[#2BD47D]/35 bg-[#2BD47D]/[0.06]"
-                  : "border-[#1D222D] bg-[#0B0D11]"
+            <li
+              key={r.id}
+              className={`rounded-[16px] px-4 py-3 ${
+                r.isPrimary ? "bg-[#E2F6D5] shadow-[inset_0_0_0_2px_#163300]" : "bg-[#F3F5F1]"
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate text-[11.5px] font-medium text-[#F3F5F8]">
-                      {row.displayLabel}
-                    </span>
-                    <span
-                      className={`rounded-[3px] px-1.5 py-0.2 font-num text-[10px] font-medium ${
-                        row.isPrimary || (!isDegraded && row.isWsActive)
-                          ? "bg-[#2BD47D]/18 text-[#2BD47D]"
-                          : row.configured
-                            ? "bg-[#4C8DFF]/15 text-[#9BC0FF]"
-                            : "bg-[#161A23] text-[#8E96A4]"
-                      }`}
-                    >
-                      {statusBadge}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 truncate font-num text-[10.5px] text-[#8E96A4]">
-                    {row.hostLabel}
-                    {row.keySource === "env"
-                      ? " (env)"
-                      : row.keySource === "override"
-                        ? " (override)"
-                        : ""}
-                  </div>
+                  <div className="text-[15px] font-bold text-[#163300]">{r.name}</div>
+                  <div className="truncate text-[14px] text-[#454745]">{role}</div>
                 </div>
-
-                <div className="shrink-0 text-right">
-                  <div
-                    className={`font-num text-[12px] font-semibold ${
-                      row.isPrimary
-                        ? "text-[#2BD47D]"
-                        : effectiveRtt != null
-                          ? "text-[#F3F5F8]"
-                          : "text-[#8E96A4]"
-                    }`}
-                  >
-                    {effectiveRtt != null
-                      ? `${effectiveRtt}ms`
-                      : row.configured
-                        ? isProbing
-                          ? "Probing…"
-                          : "WSS ready"
-                        : "Unconfigured"}
-                  </div>
-                  {secondaryRightText && (
-                    <div className="font-num text-[10px] text-[#8E96A4]">
-                      {secondaryRightText}
-                    </div>
-                  )}
+                <div className="shrink-0 font-display text-[18px] font-extrabold text-[#0E0F0C]">
+                  {r.latencyMs != null ? `${r.latencyMs} ms` : r.configured ? (isProbing ? "…" : "Ready") : "--"}
                 </div>
               </div>
-
-              {effectiveRtt != null && (
-                <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[#161A23]">
+              {r.latencyMs != null && (
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white">
                   <div
-                    className={`h-full rounded-full ${
-                      row.isPrimary || row.isWsActive ? "bg-[#2BD47D]" : "bg-[#4C8DFF]"
-                    }`}
-                    style={{ width: `${barPct}%` }}
+                    className={`h-full rounded-full ${r.isPrimary ? "bg-[#163300]" : "bg-[#868A84]"}`}
+                    style={{ width: `${pct}%` }}
                   />
                 </div>
               )}
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
 
-      {/* WebSocket Stream & On-Chain Pyth PriceUpdateV2 Oracles */}
-      <div className="mt-2.5 border-t border-[#1D222D] pt-2.5">
-        <div className="flex items-center justify-between text-[11.5px]">
-          <span className="text-[#8E96A4]">WebSocket stream</span>
-          <span
-            className={`inline-flex items-center gap-1.5 font-num font-medium ${
-              wsConnected ? "text-[#2BD47D]" : "text-[#9BC0FF]"
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                wsConnected ? "bg-[#2BD47D]" : "bg-[#4C8DFF]"
-              }`}
+      {/* Live prices */}
+      <h3 className="mt-4 text-[15px] font-bold text-[#163300]">
+        Live prices <span className="font-semibold text-[#454745]">(Pyth, {wsConnected ? "streaming" : "every 20s"})</span>
+      </h3>
+      <ul className="mt-2 divide-y divide-[#D5D8D2] rounded-[16px] bg-[#F3F5F1] px-4">
+        {(["SOL", "BTC", "ETH"] as const).map((asset) => {
+          const feed = pythPrices[asset];
+          return (
+            <li key={asset} className="flex items-center justify-between py-2.5">
+              <span className="text-[15px] font-semibold text-[#163300]">{ASSET_NAMES[asset]}</span>
+              <span className="flex items-baseline gap-3">
+                <span className="font-display text-[16px] font-extrabold text-[#0E0F0C]">
+                  {fmtPrice(feed?.price ?? null, asset)}
+                </span>
+                <span className="w-[64px] text-right text-[14px] text-[#454745]">
+                  {ageLabel(feed?.publishTime, nowSec)}
+                </span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="sr-only">
+        Price accounts: {(["SOL", "BTC", "ETH"] as const).map((a) => PYTH_DEVNET_FEEDS[a].symbol).join(", ")}
+      </p>
+
+      {/* Custom RPC */}
+      <details className="group mt-4 rounded-[16px] bg-[#F3F5F1] px-4 py-1">
+        <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between text-[15px] font-bold text-[#163300] [&::-webkit-details-marker]:hidden">
+          Custom RPC
+          <ChevronDown className="h-4 w-4 transition-transform duration-150 group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <form onSubmit={(e) => void handleSave(e)} className="space-y-3 pb-4 pt-1">
+          <div>
+            <label htmlFor="telemetry-orbitflare-key" className="text-[14px] font-semibold text-[#454745]">
+              OrbitFlare key
+            </label>
+            <input
+              id="telemetry-orbitflare-key"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={orbitflareKey}
+              onChange={(e) => setOrbitflareKey(e.target.value)}
+              placeholder={keyPlaceholder(orbit?.keySource, "OrbitFlare")}
+              className={inputClass}
             />
-            {wsConnected ? `Streaming (${wsProviderName})` : "HTTP batch polling (20s)"}
-          </span>
-        </div>
-
-        <div className="mt-2 flex items-center justify-between">
-          <h3 className="text-[11px] font-medium text-[#8E96A4]">
-            Pyth PriceUpdateV2 oracles
-          </h3>
-          <a
-            href={solscanAccount(DEVNET_PROGRAM_ID)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-[26px] items-center gap-1 rounded-[4px] px-1.5 font-num text-[10.5px] text-[#4C8DFF] hover:underline"
-          >
-            pm-AMM {shortenAddr(DEVNET_PROGRAM_ID.toBase58(), 4)}
-            <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
-          </a>
-        </div>
-
-        <div className="mt-1 divide-y divide-[#1D222D] rounded-[6px] border border-[#1D222D] bg-[#0B0D11]">
-          {(["SOL", "BTC", "ETH"] as const).map((asset) => {
-            const feed = pythPrices[asset];
-            const cfg = PYTH_DEVNET_FEEDS[asset];
-            const ageLabel = formatAgeSec(feed?.publishTime, nowSec);
-            return (
-              <div
-                key={asset}
-                className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px]"
-              >
-                <a
-                  href={solscanAccount(cfg.account)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[26px] items-center gap-1 font-medium text-[#D6DBE5] transition-colors hover:text-[#4C8DFF]"
-                >
-                  <span>{cfg.symbol}</span>
-                  <ExternalLink className="h-2.5 w-2.5 text-[#8E96A4]" aria-hidden="true" />
-                </a>
-
-                <div className="flex items-center gap-2 font-num">
-                  <span className="font-medium text-[#F3F5F8]">
-                    {fmtPrice(feed?.price ?? null, asset)}
-                  </span>
-                  {feed?.slot ? (
-                    <span className="text-[10.5px] text-[#8E96A4]">
-                      #{feed.slot.toLocaleString("en-US")}
-                    </span>
-                  ) : null}
-                  <span className="text-[10.5px] text-[#8E96A4]">
-                    {ageLabel === "--" ? "awaiting" : `${ageLabel} age`}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Action Strip & Collapsible Key-Safe Runtime Overrides */}
-      <div className="mt-2.5 border-t border-[#1D222D] pt-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setOverridesOpen((v) => !v)}
-            aria-expanded={overridesOpen}
-            className="inline-flex min-h-[28px] items-center gap-1 rounded-[5px] px-2 text-[11.5px] font-medium text-[#D6DBE5] transition-colors hover:bg-[#161A23] hover:text-[#F3F5F8]"
-          >
-            <span>Runtime RPC overrides</span>
-            <ChevronDown
-              className={`h-3.5 w-3.5 text-[#8E96A4] transition-transform ${
-                overridesOpen ? "rotate-180" : ""
-              }`}
-              aria-hidden="true"
+          </div>
+          <div>
+            <label htmlFor="telemetry-helius-key" className="text-[14px] font-semibold text-[#454745]">
+              Helius key
+            </label>
+            <input
+              id="telemetry-helius-key"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={heliusKey}
+              onChange={(e) => setHeliusKey(e.target.value)}
+              placeholder={keyPlaceholder(helius?.keySource, "Helius")}
+              className={inputClass}
             />
-          </button>
-
-          <button
-            type="button"
-            disabled={isProbing}
-            onClick={() => void handleReprobe()}
-            className="surface-pill inline-flex min-h-[28px] items-center gap-1.5 rounded-[5px] px-2.5 text-[11px] font-medium text-[#F3F5F8] disabled:opacity-60"
-          >
-            <RefreshCw
-              className={`h-3 w-3 ${isProbing ? "animate-spin text-[#4C8DFF]" : "text-[#8E96A4]"}`}
-              aria-hidden="true"
+          </div>
+          <div>
+            <label htmlFor="telemetry-custom-rpc" className="text-[14px] font-semibold text-[#454745]">
+              Your own RPC URL
+            </label>
+            <input
+              id="telemetry-custom-rpc"
+              type="url"
+              autoComplete="off"
+              spellCheck={false}
+              value={customUrl}
+              onChange={(e) => setCustomUrl(e.target.value)}
+              placeholder="https://"
+              className={inputClass}
             />
-            <span>{isProbing ? "Probing…" : "Re-probe"}</span>
-          </button>
-        </div>
-
-        {savedNotice && (
-          <p role="status" className="mt-1.5 px-2 text-[11px] text-[#2BD47D]">
-            {savedNotice}
-          </p>
-        )}
-
-        {overridesOpen && (
-          <form onSubmit={(e) => void handleApplyOverrides(e)} className="mt-2.5 space-y-2">
-            <div>
-              <label
-                htmlFor="telemetry-orbitflare-key"
-                className="block text-[11px] font-medium text-[#8E96A4]"
-              >
-                OrbitFlare API key
-              </label>
-              <input
-                id="telemetry-orbitflare-key"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={orbitflareKeyInput}
-                onChange={(e) => setOrbitflareKeyInput(e.target.value)}
-                placeholder={
-                  orbitflareRow?.keySource === "env"
-                    ? "Configured via environment"
-                    : orbitflareRow?.keySource === "override"
-                      ? "Override active (enter to replace)"
-                      : "Enter OrbitFlare Devnet key"
-                }
-                className="mt-1 min-h-[32px] w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1 font-num text-[16px] text-[#F3F5F8] placeholder:text-[#8E96A4] lg:text-[11.5px]"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="telemetry-helius-key"
-                className="block text-[11px] font-medium text-[#8E96A4]"
-              >
-                Helius API key
-              </label>
-              <input
-                id="telemetry-helius-key"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={heliusKeyInput}
-                onChange={(e) => setHeliusKeyInput(e.target.value)}
-                placeholder={
-                  heliusRow?.keySource === "env"
-                    ? "Configured via environment"
-                    : heliusRow?.keySource === "override"
-                      ? "Override active (enter to replace)"
-                      : "Enter Helius Devnet key"
-                }
-                className="mt-1 min-h-[32px] w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1 font-num text-[16px] text-[#F3F5F8] placeholder:text-[#8E96A4] lg:text-[11.5px]"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="telemetry-custom-rpc"
-                className="block text-[11px] font-medium text-[#8E96A4]"
-              >
-                Custom Devnet RPC URL
-              </label>
-              <input
-                id="telemetry-custom-rpc"
-                type="url"
-                autoComplete="off"
-                spellCheck={false}
-                value={customUrlInput}
-                onChange={(e) => setCustomUrlInput(e.target.value)}
-                placeholder={
-                  customConfigured
-                    ? "Custom endpoint active (enter to replace)"
-                    : "https://api.devnet.solana.com"
-                }
-                className="mt-1 min-h-[32px] w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1 font-num text-[16px] text-[#F3F5F8] placeholder:text-[#8E96A4] lg:text-[11.5px]"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => void handleReset()}
-                className="inline-flex min-h-[30px] items-center gap-1 rounded-[5px] border border-[#252C3A] bg-[#161A23] px-2.5 text-[11.5px] font-medium text-[#D6DBE5] transition-colors hover:bg-[#1C212D]"
-              >
-                <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                <span>Reset</span>
-              </button>
-
-              <button
-                type="submit"
-                className="min-h-[30px] rounded-[5px] bg-[#F3F5F8] px-3 text-[11.5px] font-semibold text-[#0B0D11] transition-colors hover:bg-white"
-              >
-                Save overrides
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => void handleReset()}
+              className="h-10 rounded-full px-4 text-[14px] font-semibold text-[#163300] hover:bg-white"
+            >
+              Reset
+            </button>
+            <span aria-live="polite" className="text-[14px] font-semibold text-[#054D28]">
+              {notice}
+            </span>
+            <button type="submit" className="wise-cta h-10 px-5 text-[15px]">
+              Save
+            </button>
+          </div>
+        </form>
+      </details>
     </div>
   );
 }

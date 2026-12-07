@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import type { LpPositionAccount } from "@pm-amm/sdk";
 import { BN } from "@anchor-lang/core";
@@ -12,11 +12,34 @@ import {
 } from "@pm-amm/sdk/math";
 import { useUnifiedWallet } from "../context/WalletContext";
 import { USDC_MICRO, solscanTx } from "../lib/constants";
-import type { ContourStrip } from "../lib/contour-strips";
+import type { ContourStrip, StripLegDescriptor } from "../lib/contour-strips";
 
-interface QuantLabPanelProps {
+export interface QuantLabPanelProps {
   strip: ContourStrip | null;
   onAfterLpChange: () => Promise<void>;
+}
+
+const DEPOSIT_CHIPS = [10, 25, 50, 100] as const;
+
+function fmtStrikeClean(n: number): string {
+  if (n >= 1000) {
+    return n.toLocaleString("en-US", { maximumFractionDigits: 0 });
+  }
+  return n % 1 === 0 ? n.toFixed(0) : n.toFixed(2);
+}
+
+function friendlyLegPillLabel(leg: StripLegDescriptor): string {
+  const rule = leg.rule;
+  if (rule.op === "lt" && rule.high != null) {
+    return `Under $${fmtStrikeClean(rule.high)}`;
+  }
+  if (rule.op === "gt" && rule.low != null) {
+    return `Above $${fmtStrikeClean(rule.low)}`;
+  }
+  if (rule.op === "range" && rule.low != null && rule.high != null) {
+    return `$${fmtStrikeClean(rule.low)} to $${fmtStrikeClean(rule.high)}`;
+  }
+  return leg.shortLabel.replace(/[\u00B7\u2014]/g, " ").trim();
 }
 
 export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
@@ -28,6 +51,8 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
   const [lpAccount, setLpAccount] = useState<LpPositionAccount | null>(null);
   const [depositing, setDepositing] = useState(false);
   const [claimingResiduals, setClaimingResiduals] = useState(false);
+  const [showMath, setShowMath] = useState(false);
+
   const uid = useId();
   const depositTabRef = useRef<HTMLButtonElement | null>(null);
   const withdrawTabRef = useRef<HTMLButtonElement | null>(null);
@@ -144,15 +169,15 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
     if (!mintClient) return;
     setDepositing(true);
     try {
-      const sym = wallet.activeCollateralSymbol;
+      const zoneName = friendlyLegPillLabel(leg);
       if ((wallet.balances?.usdc ?? 0) < lpDepositUsdc) {
         toast.error(
-          `Requires ${lpDepositUsdc} ${sym} (wallet has ${(wallet.balances?.usdc ?? 0).toFixed(2)} ${sym}).`,
+          `Needs $${lpDepositUsdc} (your balance is $${(wallet.balances?.usdc ?? 0).toFixed(2)}).`,
         );
         return;
       }
       const sig = await mintClient.send.depositLiquidity(leg.marketPda, lpDepositUsdc);
-      toast.success(`Deposited $${lpDepositUsdc} ${sym} LP into ${leg.label}`, {
+      toast.success(`Added $${lpDepositUsdc} to ${zoneName} pool`, {
         action: {
           label: "Solscan",
           onClick: () => window.open(solscanTx(sig), "_blank", "noopener,noreferrer"),
@@ -176,17 +201,18 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
     if (!mintClient) return;
     setDepositing(true);
     try {
+      const zoneName = friendlyLegPillLabel(leg);
       const rawShares = lpAccount.shares;
       const sharesToBurn =
         withdrawPct >= 100
           ? rawShares
           : rawShares.mul(new BN(withdrawPct)).div(new BN(100));
       if (sharesToBurn.lte(new BN(0))) {
-        toast.error("No LP shares available to withdraw.");
+        toast.error("No pool shares available to withdraw.");
         return;
       }
       const sig = await mintClient.send.withdrawLiquidity(leg.marketPda, sharesToBurn);
-      toast.success(`Withdrew ${withdrawPct}% LP from ${leg.label} (received Yes+No shares)`, {
+      toast.success(`Withdrew ${withdrawPct}% from ${zoneName} pool`, {
         action: {
           label: "Solscan",
           onClick: () => window.open(solscanTx(sig), "_blank", "noopener,noreferrer"),
@@ -210,8 +236,9 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
     if (!mintClient) return;
     setClaimingResiduals(true);
     try {
+      const zoneName = friendlyLegPillLabel(leg);
       const sig = await mintClient.send.claimLpResiduals(leg.marketPda);
-      toast.success(`Claimed LP time-decay residuals for ${leg.label}`, {
+      toast.success(`Collected pool fee rewards for ${zoneName}`, {
         action: {
           label: "Solscan",
           onClick: () => window.open(solscanTx(sig), "_blank", "noopener,noreferrer"),
@@ -225,12 +252,12 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
     }
   };
 
-  const W = 540;
-  const H = 174;
-  const padL = 44;
-  const padR = 14;
-  const padT = 14;
-  const padB = 22;
+  const W = 520;
+  const H = 184;
+  const padL = 48;
+  const padR = 16;
+  const padT = 16;
+  const padB = 30;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
@@ -263,331 +290,432 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
   const depositTabId = `${uid}-lp-tab-deposit`;
   const withdrawTabId = `${uid}-lp-tab-withdraw`;
   const lpPanelId = `${uid}-lp-tabpanel`;
+  const depositInputId = `${uid}-lp-deposit-input`;
+  const mathPanelId = `${uid}-lp-math-panel`;
 
   return (
-    <div className="@container w-full min-w-0">
-      <div className="grid grid-cols-1 divide-y divide-[#1D222D] @[820px]:grid-cols-12 @[820px]:divide-x @[820px]:divide-y-0">
-        {/* Left 7 Cols: Dynamic L_eff & Uniform LVR Trajectory */}
-        <div className="p-4 @[820px]:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-[13px] font-semibold text-[#F3F5F8]">
-                  Dynamic liquidity decay and LVR profile
-                </h2>
-              {lpAccount && quantData && quantData.userShares > 0 && quantData.lpPnl && (
-                <button
-                  type="button"
-                  data-testid="live-lp-position-badge"
-                  onClick={() => setLpMode("withdraw")}
-                  className="inline-flex min-h-[26px] items-center gap-1.5 rounded-[4px] border border-[#2BD47D]/35 bg-[#2BD47D]/14 px-2.5 py-0.5 font-num text-[11px] font-medium text-[#2BD47D] transition-colors hover:bg-[#2BD47D]/24"
-                >
-                  <span
-                    className="inline-block h-1.5 w-1.5 rounded-full bg-[#2BD47D]"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    Live LP position: ${quantData.lpPnl.currentValue.toFixed(2)} (
-                    {quantData.lpPnl.poolSharePct.toFixed(1)}% share)
-                  </span>
-                  {lpMode !== "withdraw" && (
-                    <span className="font-sans font-semibold underline">Withdraw</span>
-                  )}
-                </button>
-              )}
-            </div>
-            <p className="mt-0.5 text-[11.5px] text-[#8E96A4]">
-              Gaussian pm-AMM scales effective depth by √(T−t) to hold LVR flat into expiry.
-            </p>
+    <section className="@container wise-card w-full min-w-0 p-6" aria-label="Earn pool fees">
+      {/* Header Row */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="font-display text-[24px] font-extrabold tracking-[-0.02em] text-[#163300]">
+              Earn pool fees
+            </h2>
+
+            {lpAccount && quantData && quantData.userShares > 0 && quantData.lpPnl && (
+              <button
+                type="button"
+                data-testid="live-lp-position-badge"
+                onClick={() => selectAndFocusLpTab("withdraw")}
+                className="inline-flex min-h-[36px] items-center gap-2 rounded-full border border-[#8AD6A6] bg-[#DCF5E4] px-3.5 py-1 font-num text-[14px] font-semibold text-[#054D28] transition-colors hover:bg-[#CBEED7]"
+              >
+                <span
+                  className="inline-block h-2 w-2 rounded-full bg-[#054D28]"
+                  aria-hidden="true"
+                />
+                <span>
+                  Your pool share: ${quantData.lpPnl.currentValue.toFixed(2)} (
+                  {quantData.lpPnl.poolSharePct.toFixed(1)}%)
+                </span>
+                {lpMode !== "withdraw" && <span className="underline">Withdraw</span>}
+              </button>
+            )}
           </div>
-          <div className="flex flex-wrap gap-1">
-            {strip?.legs.map((l) => (
+          <p className="mt-1 text-[15px] font-medium text-[#454745]">
+            Add funds to a price zone and earn a share of every trade.
+          </p>
+        </div>
+
+        {/* Zone Selector Pills */}
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Select price zone">
+          {strip?.legs.map((l) => {
+            const active = leg?.index === l.index;
+            return (
               <button
                 key={l.index}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setSelectedLegIdx(l.index)}
-                className={`min-h-[26px] rounded-[4px] px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                  leg?.index === l.index
-                    ? "bg-[#1C2230] text-[#F3F5F8]"
-                    : "text-[#8E96A4] hover:bg-[#141821]"
+                className={`min-h-[38px] rounded-full px-4 text-[14px] font-semibold transition-colors ${
+                  active
+                    ? "bg-[#163300] text-[#FFFFFF]"
+                    : "border border-[#D5D8D2] bg-[#F3F5F1] text-[#163300] hover:bg-[#E2F6D5]"
                 }`}
               >
-                {l.shortLabel}
+                {friendlyLegPillLabel(l)}
               </button>
-            ))}
-          </div>
+            );
+          })}
         </div>
-
-        <div className="mt-3">
-          <div className="mb-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
-            <span className="inline-flex items-center gap-1.5 text-[#FF5C70]">
-              <span className="inline-block h-0.5 w-3 border-t border-dashed border-[#FF5C70]" />
-              CPMM LVR (diverges near expiry)
-            </span>
-            <span className="inline-flex items-center gap-1.5 text-[#2BD47D]">
-              <span className="inline-block h-0.5 w-3 bg-[#2BD47D]" />
-              pm-AMM LVR (uniform)
-            </span>
-            <span className="inline-flex items-center gap-1.5 text-[#EAB308]">
-              <span className="inline-block h-0.5 w-3 bg-[#EAB308]" />
-              Effective liquidity L(t)
-            </span>
-          </div>
-          <svg
-            viewBox={`0 0 ${W} ${H}`}
-            role="img"
-            aria-label="Chart comparing uniform pm-AMM LVR against diverging CPMM LVR and square-root liquidity decay"
-            className="h-[156px] w-full select-none"
-          >
-            <line x1={padL} x2={W - padR} y1={H - padB} y2={H - padB} stroke="#1D222D" />
-            <line x1={padL} x2={padL} y1={padT} y2={H - padB} stroke="#1D222D" />
-
-            <text x={padL - 6} y={padT + 8} textAnchor="end" fill="#FF5C70" fontSize={9.5} fontFamily="JetBrains Mono, monospace">
-              6x
-            </text>
-            <text x={padL - 6} y={yLvr(1) + 3} textAnchor="end" fill="#2BD47D" fontSize={9.5} fontFamily="JetBrains Mono, monospace">
-              1x
-            </text>
-            <text x={padL} y={H - 6} fill="#7A8394" fontSize={9.5} fontFamily="Inter, sans-serif">
-              Launch
-            </text>
-            <text x={W - padR} y={H - 6} textAnchor="end" fill="#7A8394" fontSize={9.5} fontFamily="Inter, sans-serif">
-              Expiry
-            </text>
-
-            <path d={cpmmPath} fill="none" stroke="#F0445A" strokeWidth={1.75} strokeDasharray="4 3" />
-            <path d={decayPath} fill="none" stroke="#EAB308" strokeWidth={1.5} />
-            <path d={pmAmmLvrPath} fill="none" stroke="#2BD47D" strokeWidth={2} />
-          </svg>
-        </div>
-
-        {quantData && leg && (
-          <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3 border-t border-[#1D222D] pt-3 font-num text-[12px]">
-            <div>
-              <div className="font-sans text-[11px] text-[#7A8394]">Effective L</div>
-              <div className="mt-0.5 font-semibold text-[#F3F5F8]">
-                ${quantData.lEffUsdc.toFixed(1)}
-              </div>
-            </div>
-            <div>
-              <div className="font-sans text-[11px] text-[#7A8394]">Pool value</div>
-              <div className="mt-0.5 font-semibold text-[#F3F5F8]">
-                ${quantData.currentPoolVal.toFixed(2)}
-              </div>
-            </div>
-            <div>
-              <div className="font-sans text-[11px] text-[#7A8394]">Daily LVR</div>
-              <div className="mt-0.5 font-semibold text-[#2BD47D]">
-                ${quantData.dailyLvr.toFixed(3)}/d
-              </div>
-            </div>
-            <div>
-              <div className="font-sans text-[11px] text-[#7A8394]">Implied odds</div>
-              <div className="mt-0.5 font-semibold text-[#4C8DFF]">
-                {(leg.state.price * 100).toFixed(2)}%
-              </div>
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* Right 5 Cols: Passive LP Deposit, Withdraw & Residual Yield Claim */}
-      <div className="flex flex-col justify-between p-4 @[820px]:col-span-5">
-        <div>
-          <h3 className="sr-only">Liquidity provider position and actions</h3>
-          <div className="flex items-center justify-between gap-2">
-            <div
-              role="tablist"
-              aria-label="Liquidity action"
-              onKeyDown={handleLpTabKeyDown}
-              className="flex items-center rounded-[5px] border border-[#1D222D] bg-[#0B0D11] p-0.5"
-            >
-              <button
-                ref={depositTabRef}
-                id={depositTabId}
-                type="button"
-                role="tab"
-                tabIndex={lpMode === "deposit" ? 0 : -1}
-                aria-selected={lpMode === "deposit"}
-                aria-controls={lpMode === "deposit" ? lpPanelId : undefined}
-                onClick={() => setLpMode("deposit")}
-                className={`min-h-[26px] rounded-[4px] border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
-                  lpMode === "deposit"
-                    ? "border-[#353F54] bg-[#1C2230] text-[#F3F5F8]"
-                    : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
-                }`}
+      {/* Main 2-Column Body */}
+      <div className="mt-6 grid grid-cols-1 gap-5 @[840px]:grid-cols-12">
+        {/* Left 7 Cols: Add Funds / Withdraw Controls */}
+        <div className="flex flex-col justify-between @[840px]:col-span-7">
+          <div>
+            <h3 className="sr-only">Manage your pool funds</h3>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div
+                role="tablist"
+                aria-label="Pool action"
+                onKeyDown={handleLpTabKeyDown}
+                className="inline-flex items-center rounded-full border border-[#D5D8D2] bg-[#F3F5F1] p-1"
               >
-                Deposit
-              </button>
-              <button
-                ref={withdrawTabRef}
-                id={withdrawTabId}
-                type="button"
-                role="tab"
-                tabIndex={lpMode === "withdraw" ? 0 : -1}
-                aria-selected={lpMode === "withdraw"}
-                aria-controls={lpMode === "withdraw" ? lpPanelId : undefined}
-                onClick={() => setLpMode("withdraw")}
-                className={`min-h-[26px] rounded-[4px] border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
-                  lpMode === "withdraw"
-                    ? "border-[#353F54] bg-[#1C2230] text-[#F3F5F8]"
-                    : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
-                }`}
-              >
-                Withdraw
-              </button>
+                <button
+                  ref={depositTabRef}
+                  id={depositTabId}
+                  type="button"
+                  role="tab"
+                  tabIndex={lpMode === "deposit" ? 0 : -1}
+                  aria-selected={lpMode === "deposit"}
+                  aria-controls={lpMode === "deposit" ? lpPanelId : undefined}
+                  onClick={() => setLpMode("deposit")}
+                  className={`min-h-[38px] rounded-full px-4 text-[14px] font-semibold transition-colors ${
+                    lpMode === "deposit"
+                      ? "bg-[#FFFFFF] text-[#163300] shadow-sm"
+                      : "text-[#454745] hover:text-[#163300]"
+                  }`}
+                >
+                  Add funds
+                </button>
+                <button
+                  ref={withdrawTabRef}
+                  id={withdrawTabId}
+                  type="button"
+                  role="tab"
+                  tabIndex={lpMode === "withdraw" ? 0 : -1}
+                  aria-selected={lpMode === "withdraw"}
+                  aria-controls={lpMode === "withdraw" ? lpPanelId : undefined}
+                  onClick={() => setLpMode("withdraw")}
+                  className={`min-h-[38px] rounded-full px-4 text-[14px] font-semibold transition-colors ${
+                    lpMode === "withdraw"
+                      ? "bg-[#FFFFFF] text-[#163300] shadow-sm"
+                      : "text-[#454745] hover:text-[#163300]"
+                  }`}
+                >
+                  Withdraw
+                </button>
+              </div>
+
+              {leg && (
+                <span className="text-[14px] font-semibold text-[#454745]">
+                  Zone: {friendlyLegPillLabel(leg)}
+                </span>
+              )}
             </div>
-            <span className="truncate text-[11.5px] text-[#8E96A4]">{leg?.label ?? "--"}</span>
+
+            <div
+              id={lpPanelId}
+              role="tabpanel"
+              aria-labelledby={lpMode === "deposit" ? depositTabId : withdrawTabId}
+              className="mt-4"
+            >
+              {lpMode === "deposit" ? (
+                <div>
+                  <label
+                    htmlFor={depositInputId}
+                    className="block text-[14px] font-semibold text-[#163300]"
+                  >
+                    Amount (USD)
+                  </label>
+                  <div className="mt-1.5 flex min-h-[52px] items-center rounded-[16px] border border-[#B9BDB5] bg-[#FFFFFF] px-4 focus-within:border-[#163300] focus-within:ring-2 focus-within:ring-[#163300]/15">
+                    <span className="mr-1.5 font-display text-[22px] font-extrabold text-[#163300]">
+                      $
+                    </span>
+                    <input
+                      id={depositInputId}
+                      type="number"
+                      min={1}
+                      max={1000}
+                      value={lpDepositUsdc}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        if (Number.isFinite(v)) setLpDepositUsdc(Math.min(1000, Math.max(1, v)));
+                      }}
+                      className="w-full bg-transparent font-display text-[22px] font-extrabold text-[#0E0F0C] focus:outline-none"
+                    />
+                    <span className="font-num text-[14px] font-semibold text-[#454745]">USD</span>
+                  </div>
+
+                  {/* Quick Amount Pills */}
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                    {DEPOSIT_CHIPS.map((amt) => {
+                      const active = lpDepositUsdc === amt;
+                      return (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setLpDepositUsdc(amt)}
+                          className={`min-h-[36px] rounded-full px-3.5 font-num text-[14px] font-semibold transition-colors ${
+                            active
+                              ? "border border-[#163300] bg-[#E2F6D5] text-[#163300]"
+                              : "border border-[#D5D8D2] bg-[#F3F5F1] text-[#163300] hover:bg-[#E2F6D5]"
+                          }`}
+                        >
+                          ${amt}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {quantData && (
+                    <div className="mt-4 space-y-2.5 rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] p-4 text-[14px]">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-[#454745]">Your pool share</span>
+                        <span className="font-num font-bold text-[#0E0F0C]">
+                          {quantData.sim.poolSharePct.toFixed(2)}%
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-[#454745]">Estimated daily fees</span>
+                        <span className="font-num font-bold text-[#054D28]">
+                          +${quantData.sim.estDailyYield.toFixed(3)}/day
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {quantData?.lpPnl ? (
+                    <>
+                      <div className="space-y-2.5 rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] p-4 text-[14px]">
+                        <div className="flex items-center justify-between">
+                          <span className="font-medium text-[#454745]">Your pool share</span>
+                          <span className="font-num font-bold text-[#0E0F0C]">
+                            {quantData.lpPnl.poolSharePct.toFixed(2)}%
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="font-medium text-[#454745]">Current value</span>
+                          <span className="font-num font-bold text-[#054D28]">
+                            ${quantData.lpPnl.currentValue.toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="font-medium text-[#454745]">Unclaimed fee rewards</span>
+                          <span className="font-num font-bold text-[#0E0F0C]">
+                            ${quantData.lpPnl.residualsValue.toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        {[25, 50, 100].map((pct) => {
+                          const active = withdrawPct === pct;
+                          return (
+                            <button
+                              key={pct}
+                              type="button"
+                              onClick={() => setWithdrawPct(pct)}
+                              className={`min-h-[40px] rounded-full font-num text-[14px] font-semibold transition-colors ${
+                                active
+                                  ? "bg-[#163300] text-[#FFFFFF]"
+                                  : "border border-[#D5D8D2] bg-[#F3F5F1] text-[#163300] hover:bg-[#E2F6D5]"
+                              }`}
+                            >
+                              {pct}%
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] p-4 text-[15px] font-medium text-[#454745]">
+                      No active pool funds in this zone yet. Switch to Add funds to start earning
+                      trading fees.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
-          <div
-            id={lpPanelId}
-            role="tabpanel"
-            aria-labelledby={lpMode === "deposit" ? depositTabId : withdrawTabId}
-          >
+          {/* Primary & Secondary Action Pills */}
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            {lpMode === "deposit" ? (
+              <button
+                type="button"
+                disabled={depositing || !leg}
+                onClick={() => void handleDepositLp()}
+                className="wise-cta inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 px-6 text-[16px] disabled:opacity-45"
+              >
+                {depositing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  `Add funds ($${lpDepositUsdc})`
+                )}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={depositing || !lpAccount || leg?.state.resolved}
+                onClick={() => void handleWithdrawLp()}
+                className="wise-cta inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 px-6 text-[16px] disabled:opacity-45"
+              >
+                {depositing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  `Withdraw ${withdrawPct}%`
+                )}
+              </button>
+            )}
 
-          {lpMode === "deposit" ? (
-            <>
-              <div className="mt-3">
-                <label htmlFor="lp-deposit-input" className="text-[11.5px] text-[#8E96A4]">
-                  Deposit amount ({wallet.activeCollateralSymbol})
-                </label>
-                <div className="mt-1 flex items-center rounded-[6px] border border-[#252C3A] bg-[#0B0D11] px-3 py-2 focus-within:border-[#4C8DFF] focus-within:ring-1 focus-within:ring-[#4C8DFF]">
-                  <input
-                    id="lp-deposit-input"
-                    type="number"
-                    min={5}
-                    max={1000}
-                    value={lpDepositUsdc}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v)) setLpDepositUsdc(Math.min(1000, Math.max(1, v)));
-                    }}
-                    className="w-full bg-transparent font-num text-[15px] font-semibold text-[#F3F5F8] focus:outline-none"
-                  />
-                  <span className="font-num text-[11.5px] text-[#8E96A4]">
-                    {wallet.activeCollateralSymbol}
+            <button
+              type="button"
+              disabled={claimingResiduals || !leg}
+              onClick={() => void handleClaimResiduals()}
+              className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-5 text-[14px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5] disabled:opacity-45"
+            >
+              {claimingResiduals ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                "Collect fee rewards"
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Right 5 Cols: Clean Pool Snapshot + Optional Pool Math Disclosure */}
+        <div className="flex flex-col justify-between rounded-[20px] border border-[#D5D8D2] bg-[#F3F5F1] p-5 @[840px]:col-span-5">
+          <div>
+            <h3 className="font-display text-[18px] font-bold tracking-[-0.015em] text-[#163300]">
+              Zone pool snapshot
+            </h3>
+
+            {quantData && leg && (
+              <div className="mt-4 grid grid-cols-3 gap-2.5">
+                <div className="rounded-[14px] border border-[#D5D8D2] bg-[#FFFFFF] p-3">
+                  <div className="text-[14px] font-medium text-[#454745]">Pool size</div>
+                  <div className="mt-1 font-display text-[18px] font-extrabold text-[#0E0F0C]">
+                    ${quantData.currentPoolVal.toFixed(0)}
+                  </div>
+                </div>
+                <div className="rounded-[14px] border border-[#D5D8D2] bg-[#FFFFFF] p-3">
+                  <div className="text-[14px] font-medium text-[#454745]">Zone odds</div>
+                  <div className="mt-1 font-display text-[18px] font-extrabold text-[#163300]">
+                    {(leg.state.price * 100).toFixed(0)}%
+                  </div>
+                </div>
+                <div className="rounded-[14px] border border-[#D5D8D2] bg-[#FFFFFF] p-3">
+                  <div className="text-[14px] font-medium text-[#454745]">Active depth</div>
+                  <div className="mt-1 font-display text-[18px] font-extrabold text-[#054D28]">
+                    ${quantData.lEffUsdc.toFixed(0)}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <p className="mt-4 text-[14px] leading-relaxed text-[#454745]">
+              Contour automatically tapers pool exposure near Friday close so late price swings do
+              not drain liquidity providers.
+            </p>
+          </div>
+
+          {/* Progressive Disclosure: Pool Protection Curve */}
+          <div className="mt-4 border-t border-[#D5D8D2] pt-3">
+            <button
+              type="button"
+              aria-expanded={showMath}
+              aria-controls={showMath ? mathPanelId : undefined}
+              onClick={() => setShowMath((s) => !s)}
+              className="inline-flex min-h-[38px] w-full items-center justify-between rounded-[12px] px-2 text-[14px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5]"
+            >
+              <span>Pool protection curve</span>
+              {showMath ? (
+                <ChevronUp className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+
+            {showMath && (
+              <div id={mathPanelId} className="mt-3 rounded-[14px] border border-[#D5D8D2] bg-[#FFFFFF] p-3">
+                <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px]">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[#A72027]">
+                    <span className="inline-block h-0.5 w-3.5 border-t-2 border-dashed border-[#A72027]" />
+                    Standard pool risk
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[#054D28]">
+                    <span className="inline-block h-0.5 w-3.5 bg-[#054D28]" />
+                    Contour steady risk
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[#684D07]">
+                    <span className="inline-block h-0.5 w-3.5 bg-[#684D07]" />
+                    Active depth
                   </span>
                 </div>
-              </div>
 
-              {quantData && (
-                <div className="mt-3 divide-y divide-[#1D222D] border-y border-[#1D222D] text-[12px]">
-                  <div className="flex justify-between py-2">
-                    <span className="text-[#8E96A4]">Projected pool share</span>
-                    <span className="font-num font-medium text-[#F3F5F8]">
-                      {quantData.sim.poolSharePct.toFixed(2)}%
-                    </span>
-                  </div>
-                  <div className="flex justify-between py-2">
-                    <span className="text-[#8E96A4]">Post-deposit pool value</span>
-                    <span className="font-num text-[#D6DBE5]">
-                      ${quantData.sim.newPoolValue.toFixed(2)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between py-2">
-                    <span className="text-[#8E96A4]">Est. daily LP yield</span>
-                    <span className="font-num font-medium text-[#2BD47D]">
-                      +${quantData.sim.estDailyYield.toFixed(3)}/d
-                    </span>
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="mt-3 space-y-3">
-              {quantData?.lpPnl ? (
-                <>
-                  <div className="divide-y divide-[#1D222D] border-y border-[#1D222D] text-[12px]">
-                    <div className="flex justify-between py-2">
-                      <span className="text-[#8E96A4]">Your LP share</span>
-                      <span className="font-num font-medium text-[#F3F5F8]">
-                        {quantData.lpPnl.poolSharePct.toFixed(2)}%
-                      </span>
-                    </div>
-                    <div className="flex justify-between py-2">
-                      <span className="text-[#8E96A4]">Position value</span>
-                      <span className="font-num font-medium text-[#2BD47D]">
-                        ${quantData.lpPnl.currentValue.toFixed(2)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between py-2">
-                      <span className="text-[#8E96A4]">Pending residuals</span>
-                      <span className="font-num text-[#D6DBE5]">
-                        ${quantData.lpPnl.residualsValue.toFixed(2)}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {[25, 50, 100].map((pct) => (
-                      <button
-                        key={pct}
-                        type="button"
-                        onClick={() => setWithdrawPct(pct)}
-                        className={`rounded-[5px] py-1.5 font-num text-[11.5px] font-medium ${
-                          withdrawPct === pct
-                            ? "bg-[#4C8DFF] text-[#070D19] font-semibold"
-                            : "bg-[#161A23] text-[#8E96A4] hover:text-[#F3F5F8]"
-                        }`}
-                      >
-                        {pct}%
-                      </button>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <div className="rounded-[6px] border border-[#1D222D] bg-[#0B0D11] p-3 text-[12px] text-[#8E96A4]">
-                  No active LP shares on {leg?.shortLabel ?? "this leg"}. Deposit collateral first to earn dynamic time-decay residuals.
-                </div>
-              )}
-            </div>
-          )}
+                <svg
+                  viewBox={`0 0 ${W} ${H}`}
+                  role="img"
+                  aria-label="Chart comparing Contour steady pool risk against diverging standard pool risk into expiry"
+                  className="h-[156px] w-full select-none"
+                >
+                  <line x1={padL} x2={W - padR} y1={H - padB} y2={H - padB} stroke="#D5D8D2" />
+                  <line x1={padL} x2={padL} y1={padT} y2={H - padB} stroke="#D5D8D2" />
+
+                  <text
+                    x={padL - 8}
+                    y={padT + 12}
+                    textAnchor="end"
+                    fill="#A72027"
+                    fontSize={14}
+                    fontWeight={600}
+                    fontFamily="Inter, sans-serif"
+                  >
+                    6x
+                  </text>
+                  <text
+                    x={padL - 8}
+                    y={yLvr(1) + 4}
+                    textAnchor="end"
+                    fill="#054D28"
+                    fontSize={14}
+                    fontWeight={600}
+                    fontFamily="Inter, sans-serif"
+                  >
+                    1x
+                  </text>
+                  <text
+                    x={padL}
+                    y={H - 8}
+                    fill="#454745"
+                    fontSize={14}
+                    fontWeight={500}
+                    fontFamily="Inter, sans-serif"
+                  >
+                    Start
+                  </text>
+                  <text
+                    x={W - padR}
+                    y={H - 8}
+                    textAnchor="end"
+                    fill="#454745"
+                    fontSize={14}
+                    fontWeight={500}
+                    fontFamily="Inter, sans-serif"
+                  >
+                    Close
+                  </text>
+
+                  <path
+                    d={cpmmPath}
+                    fill="none"
+                    stroke="#A72027"
+                    strokeWidth={2}
+                    strokeDasharray="5 4"
+                  />
+                  <path d={decayPath} fill="none" stroke="#684D07" strokeWidth={1.75} />
+                  <path d={pmAmmLvrPath} fill="none" stroke="#054D28" strokeWidth={2.25} />
+                </svg>
+              </div>
+            )}
           </div>
         </div>
-
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          {lpMode === "deposit" ? (
-            <button
-              type="button"
-              disabled={depositing || !leg}
-              onClick={() => void handleDepositLp()}
-              className="flex items-center justify-center gap-1.5 rounded-[6px] bg-[#4C8DFF] py-2 text-[12px] font-semibold text-[#070D19] hover:bg-[#5e99ff] disabled:opacity-40"
-            >
-              {depositing ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                `Deposit $${lpDepositUsdc}`
-              )}
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={depositing || !lpAccount || leg?.state.resolved}
-              onClick={() => void handleWithdrawLp()}
-              className="flex items-center justify-center gap-1.5 rounded-[6px] bg-[#F0445A] py-2 text-[12px] font-semibold text-[#0B0D11] hover:bg-[#ff5c70] disabled:opacity-40"
-            >
-              {depositing ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                `Withdraw ${withdrawPct}%`
-              )}
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={claimingResiduals || !leg}
-            onClick={() => void handleClaimResiduals()}
-            className="flex items-center justify-center gap-1.5 rounded-[6px] border border-[#252C3A] bg-[#161A23] py-2 text-[12px] font-medium text-[#D6DBE5] hover:bg-[#1D2330] disabled:opacity-40"
-          >
-            {claimingResiduals ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            ) : (
-              "Claim residuals"
-            )}
-          </button>
-        </div>
       </div>
-      </div>
-    </div>
+    </section>
   );
 }

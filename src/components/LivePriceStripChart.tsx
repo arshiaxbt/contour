@@ -78,7 +78,7 @@ function ExpiryCountdown({ endTs }: { endTs: number }) {
   }, [endTs, isUrgent]);
 
   return (
-    <span className="font-num text-[11px] text-[#8E96A4]">
+    <span className="font-num text-[14px] font-medium text-[#454745]">
       Expires in {formatCountdown(endTs, nowTs)}
     </span>
   );
@@ -163,37 +163,37 @@ export function LivePriceStripChart({
       width: initialWidth,
       height: initialHeight,
       layout: {
-        background: { type: ColorType.Solid, color: "#0B0D11" },
-        textColor: "#8E96A4",
-        fontFamily: "JetBrains Mono, ui-monospace, monospace",
+        background: { type: ColorType.Solid, color: "#FFFFFF" },
+        textColor: "#454745",
+        fontFamily: "Inter, -apple-system, BlinkMacSystemFont, sans-serif",
         fontSize: 11,
         attributionLogo: false,
       },
       grid: {
-        vertLines: { color: "#141821" },
-        horzLines: { color: "#141821" },
+        vertLines: { color: "#EEF0EC" },
+        horzLines: { color: "#EEF0EC" },
       },
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: {
-          color: "#343D4F",
+          color: "#8D9389",
           width: 1,
           style: LineStyle.Dashed,
-          labelBackgroundColor: "#1D222D",
+          labelBackgroundColor: "#163300",
         },
         horzLine: {
-          color: "#343D4F",
+          color: "#8D9389",
           width: 1,
           style: LineStyle.Dashed,
-          labelBackgroundColor: "#1D222D",
+          labelBackgroundColor: "#163300",
         },
       },
       rightPriceScale: {
-        borderColor: "#1D222D",
+        borderColor: "#D5D8D2",
         scaleMargins: { top: 0.08, bottom: 0.2 },
       },
       timeScale: {
-        borderColor: "#1D222D",
+        borderColor: "#D5D8D2",
         timeVisible: true,
         secondsVisible: false,
         rightOffset: initialCompact ? 5 : 12,
@@ -202,10 +202,10 @@ export function LivePriceStripChart({
     });
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: "#2BD47D",
-      downColor: "#F0445A",
-      wickUpColor: "#2BD47D",
-      wickDownColor: "#F0445A",
+      upColor: "#1F7A34",
+      downColor: "#A72027",
+      wickUpColor: "#1F7A34",
+      wickDownColor: "#A72027",
       borderVisible: false,
       priceFormat: {
         type: "price",
@@ -315,7 +315,7 @@ export function LivePriceStripChart({
     const volBars: HistogramData<UTCTimestamp>[] = sorted.map((c) => ({
       time: c.time as UTCTimestamp,
       value: c.volume,
-      color: c.close >= c.open ? "rgba(43, 212, 125, 0.18)" : "rgba(240, 68, 90, 0.18)",
+      color: c.close >= c.open ? "rgba(31, 122, 52, 0.20)" : "rgba(167, 32, 39, 0.18)",
     }));
     vSeries.setData(volBars);
 
@@ -351,7 +351,7 @@ export function LivePriceStripChart({
       priceLinesRef.current.push(
         series.createPriceLine({
           price: spot,
-          color: "#4C8DFF",
+          color: "#1D4ED8",
           lineWidth: 1,
           lineStyle: LineStyle.Solid,
           axisLabelVisible: true,
@@ -365,7 +365,7 @@ export function LivePriceStripChart({
       priceLinesRef.current.push(
         series.createPriceLine({
           price: th,
-          color: "#343D4F",
+          color: "#8D9389",
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
@@ -391,8 +391,8 @@ export function LivePriceStripChart({
               minPrice: minP,
               maxPrice: maxP,
               fillColor: runProfit
-                ? "rgba(43, 212, 125, 0.075)"
-                : "rgba(240, 68, 90, 0.04)",
+                ? "rgba(159, 232, 112, 0.22)"
+                : "rgba(252, 232, 233, 0.42)",
             });
           }
           runStart = i;
@@ -406,7 +406,7 @@ export function LivePriceStripChart({
           maxPrice: be,
           fillColor: "transparent",
           borderPrice: be,
-          borderColor: "#2BD47D",
+          borderColor: "#1F7A34",
           borderStyle: LineStyle.Dotted,
           axisLabel: "BE",
         });
@@ -458,29 +458,29 @@ export function LivePriceStripChart({
   const safeIvPct = Math.max(0, Math.round(clampNegZero(impliedVol * 100)));
 
   return (
-    <div className="pane-container-fill flex h-full min-h-[240px] flex-col border-b border-[#1D222D] bg-[#0B0D11]">
+    <div className="pane-container-fill flex h-full min-h-[240px] flex-col bg-[#FFFFFF] text-[#0E0F0C]">
       {/* Compact Chart Header Bar with Semantic H2 */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#1D222D] px-4 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#D5D8D2] bg-[#FFFFFF] px-4 py-2">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <h2 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[#F3F5F8]">
+          <h2 className="truncate font-display text-[14px] font-bold tracking-[-0.015em] text-[#163300]">
             {strip ? strip.title : "Loading market…"}
           </h2>
           {strip && <ExpiryCountdown endTs={strip.endTs} />}
           <span
-            className="hidden sm:inline-flex items-center rounded-[4px] border border-[#1D222D] bg-[#0F1218] px-1.5 py-0.5 font-num text-[10.5px] text-[#8E96A4]"
+            className="hidden sm:inline-flex items-center rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-2.5 py-0.5 font-num text-[14px] font-semibold text-[#454745]"
             title="Closed-form implied volatility derived from on-chain pm-AMM Gaussian reserves"
           >
             IV {safeIvPct}%
           </span>
           {displayOhlc && (
-            <div className="chart-ohlc-readout items-center gap-2 font-num text-[11px] text-[#8E96A4]">
+            <div className="chart-ohlc-readout items-center gap-2 font-num text-[14px] text-[#454745]">
               <span>O {clampNegZero(displayOhlc.open).toFixed(dec)}</span>
               <span>H {clampNegZero(displayOhlc.high).toFixed(dec)}</span>
               <span>L {clampNegZero(displayOhlc.low).toFixed(dec)}</span>
               <span
-                className={
-                  displayOhlc.close >= displayOhlc.open ? "text-[#2BD47D]" : "text-[#FF5C70]"
-                }
+                className={`font-semibold ${
+                  displayOhlc.close >= displayOhlc.open ? "text-[#054D28]" : "text-[#A72027]"
+                }`}
               >
                 C {clampNegZero(displayOhlc.close).toFixed(dec)}
               </span>
@@ -493,10 +493,10 @@ export function LivePriceStripChart({
             type="button"
             onClick={() => setShowCone((v) => !v)}
             aria-pressed={showCone}
-            className={`hidden sm:inline-flex min-h-[26px] items-center rounded-[5px] border px-2.5 text-[11px] font-medium transition-colors ${
+            className={`hidden sm:inline-flex min-h-[30px] items-center rounded-full border px-3 text-[14px] font-semibold transition-colors ${
               showCone
-                ? "border-[#4C8DFF]/45 bg-[#4C8DFF]/15 text-[#9BC0FF]"
-                : "border-[#1D222D] bg-[#0F1218] text-[#8E96A4] hover:text-[#D6DBE5]"
+                ? "border-[#1D4ED8]/40 bg-[#E8F0FE] text-[#1D4ED8]"
+                : "border-[#D5D8D2] bg-[#F3F5F1] text-[#454745] hover:text-[#163300]"
             }`}
             title="Toggle +-1sigma / +-2sigma volatility probability cone"
           >
@@ -508,10 +508,10 @@ export function LivePriceStripChart({
               href={solscanAccount(strip.groupPda)}
               target="_blank"
               rel="noopener noreferrer"
-              className="hidden sm:inline-flex min-h-[26px] items-center gap-1 rounded-[5px] px-2 text-[11px] text-[#8E96A4] transition-colors hover:bg-[#141821] hover:text-[#F3F5F8]"
+              className="hidden sm:inline-flex min-h-[30px] items-center gap-1 rounded-full px-2.5 text-[14px] font-semibold text-[#454745] transition-colors hover:bg-[#F3F5F1] hover:text-[#163300]"
             >
               <span>Contract</span>
-              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
             </a>
           )}
 
@@ -519,7 +519,7 @@ export function LivePriceStripChart({
             ref={tfGroupRef}
             role="group"
             aria-label="Chart timeframe"
-            className="flex items-center rounded-[5px] border border-[#1D222D] bg-[#0F1218] p-0.5"
+            className="flex items-center rounded-full border border-[#D5D8D2] bg-[#F3F5F1] p-0.5"
           >
             {TIMEFRAMES.map((tf, idx) => (
               <button
@@ -528,10 +528,10 @@ export function LivePriceStripChart({
                 aria-pressed={interval === tf}
                 onClick={() => onChangeInterval(tf)}
                 onKeyDown={(e) => handleTimeframeKeyDown(e, idx)}
-                className={`inline-flex min-h-[26px] min-w-[30px] items-center justify-center rounded-[4px] border px-2 font-num text-[11px] transition-colors ${
+                className={`inline-flex min-h-[28px] min-w-[34px] items-center justify-center rounded-full px-2.5 font-num text-[14px] font-semibold transition-colors ${
                   interval === tf
-                    ? "border-[#353F54] bg-[#1C2230] font-medium text-[#F3F5F8]"
-                    : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
+                    ? "bg-[#163300] text-[#FFFFFF]"
+                    : "text-[#163300] hover:bg-[#E4E8E1]"
                 }`}
               >
                 {tf}
@@ -543,19 +543,19 @@ export function LivePriceStripChart({
 
       {/* Size-Aware @container TradingView v5 Canvas + Interactive Probability & Virtual Depth Ladder */}
       <div className="chart-stage-grid flex-1 min-h-0">
-        <div className="chart-canvas-cell">
+        <div className="chart-canvas-cell bg-[#FFFFFF]">
           <div ref={containerRef} className="absolute inset-0 overflow-hidden" />
         </div>
 
         {/* Clickable Outcome Band Ladder (Click to sculpt weight, Shift+Click to flip Yes/No) */}
-        <div className="chart-ladder-cell flex flex-col justify-between overflow-hidden bg-[#0D1016]">
+        <div className="chart-ladder-cell flex flex-col justify-between overflow-hidden bg-[#F3F5F1]">
           <div className="flex min-h-0 flex-1 flex-col">
-            <div className="flex shrink-0 items-center justify-between border-b border-[#1D222D] px-3 py-1 text-[10.5px] leading-[1.3] text-[#8E96A4]">
-              <span>Outcome band (click to sculpt)</span>
-              <span>Implied</span>
+            <div className="flex shrink-0 items-center justify-between border-b border-[#D5D8D2] px-3 py-1.5 text-[14px] font-semibold leading-[1.3] text-[#454745]">
+              <span>Price zone</span>
+              <span>Odds</span>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain no-scrollbar">
-              <div className="chart-bands-grid divide-y divide-[#1D222D]">
+              <div className="chart-bands-grid divide-y divide-[#D5D8D2]">
                 {strip
                   ? strip.legs
                       .slice()
@@ -572,9 +572,9 @@ export function LivePriceStripChart({
                         const isFocused = effectiveFocusIdx === leg.index;
                         const activeBorderClass = active
                           ? alloc?.side === "no"
-                            ? "border-l-2 border-l-[#F0445A]"
-                            : "border-l-2 border-l-[#2BD47D]"
-                          : "border-l-2 border-l-transparent";
+                            ? "border-l-[3px] border-l-[#A72027]"
+                            : "border-l-[3px] border-l-[#1F7A34]"
+                          : "border-l-[3px] border-l-transparent";
 
                         return (
                           <button
@@ -583,34 +583,38 @@ export function LivePriceStripChart({
                             onClick={(e) => onClickBand(leg.index, e.shiftKey)}
                             onMouseEnter={() => setFocusedLegIdx(leg.index)}
                             onFocus={() => setFocusedLegIdx(leg.index)}
-                            className={`relative flex min-h-[42px] w-full items-center justify-between px-3 py-1.5 text-left transition-colors lg:min-h-[36px] lg:py-1 ${activeBorderClass} ${
-                              active ? "bg-[#161B26]" : "hover:bg-[#131722]"
-                            } ${isFocused ? "ring-1 ring-inset ring-[#4C8DFF]/40" : ""}`}
+                            className={`relative flex min-h-[42px] w-full items-center justify-between px-3 py-1.5 text-left transition-colors lg:min-h-[38px] lg:py-1 ${activeBorderClass} ${
+                              active ? "bg-[#E2F6D5]" : "bg-[#F3F5F1] hover:bg-[#E4E8E1]"
+                            } ${isFocused ? "ring-1 ring-inset ring-[#163300]/35" : ""}`}
                             title="Click to cycle allocation weight; Shift+Click to flip Yes/No"
                           >
                             <div
-                              className="pointer-events-none absolute inset-y-0 right-0 bg-[#4C8DFF]/[0.07]"
+                              className="pointer-events-none absolute inset-y-0 right-0 bg-[#163300]/[0.05]"
                               style={{ width: `${Math.min(pct, 100)}%` }}
                             />
                             <div className="relative min-w-0 pr-2">
                               <div className="flex items-center gap-1.5 leading-[1.25]">
                                 {active && (
                                   <span
-                                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                                      alloc?.side === "no" ? "bg-[#F0445A]" : "bg-[#2BD47D]"
+                                    className={`h-2 w-2 shrink-0 rounded-full ${
+                                      alloc?.side === "no" ? "bg-[#A72027]" : "bg-[#163300]"
                                     }`}
                                   />
                                 )}
-                                <span className="truncate text-[11.5px] font-medium text-[#F3F5F8]">
+                                <span className="truncate text-[14px] font-semibold text-[#0E0F0C]">
                                   {leg.label}
                                 </span>
                               </div>
-                              <div className="mt-0.5 flex items-center gap-2 font-num text-[10px] leading-[1.25] text-[#8E96A4] lg:mt-0">
+                              <div className="mt-0.5 flex items-center gap-2 font-num text-[14px] leading-[1.25] text-[#454745] lg:mt-0">
                                 <span>
                                   Depth ${Math.max(0, Math.round(leg.state.lEff / 1_000_000))}
                                 </span>
                                 {Math.abs(edge) >= 2 && (
-                                  <span className={edge > 0 ? "text-[#2BD47D]" : "text-[#FF5C70]"}>
+                                  <span
+                                    className={`font-semibold ${
+                                      edge > 0 ? "text-[#054D28]" : "text-[#A72027]"
+                                    }`}
+                                  >
                                     {edge > 0
                                       ? `+${Math.round(edge)}%`
                                       : `${Math.round(edge)}%`}{" "}
@@ -619,26 +623,26 @@ export function LivePriceStripChart({
                                 )}
                               </div>
                             </div>
-                            <span className="relative shrink-0 font-num text-[12px] font-semibold text-[#F3F5F8]">
+                            <span className="relative shrink-0 font-num text-[14px] font-bold text-[#163300]">
                               {pct.toFixed(1)}%
                             </span>
                           </button>
                         );
                       })
                   : [0, 1, 2, 3].map((idx) => (
-                      <div key={idx} aria-hidden="true" className="h-[36px] px-3 py-1" />
+                      <div key={idx} aria-hidden="true" className="h-[38px] px-3 py-1" />
                     ))}
               </div>
             </div>
           </div>
 
-          {/* Compact Virtual pm-AMM Depth Rung Strip for Focused Band (auto-hidden when vertical pane is <232px with 4+ legs) */}
+          {/* Compact Virtual pm-AMM Depth Rung Strip for Focused Band */}
           {!(chartHeight < 232 && (strip?.legs.length ?? 0) >= 4) &&
             (virtualRungs.length > 0 ? (
-              <div className="chart-depth-footer shrink-0 border-t border-[#1D222D] bg-[#0B0D11] px-2.5 py-1">
-                <div className="mb-0.5 flex items-center justify-between text-[10px] leading-[1.2] text-[#8E96A4]">
+              <div className="chart-depth-footer shrink-0 border-t border-[#D5D8D2] bg-[#FFFFFF] px-2.5 py-1.5">
+                <div className="mb-1 flex items-center justify-between text-[14px] font-medium leading-[1.2] text-[#454745]">
                   <span className="truncate pr-1">
-                    Depth ({strip?.legs[effectiveFocusIdx]?.label ?? "leg"})
+                    Depth ({strip?.legs[effectiveFocusIdx]?.shortLabel ?? "zone"})
                   </span>
                   <span className="shrink-0 font-num">Impact</span>
                 </div>
@@ -652,13 +656,15 @@ export function LivePriceStripChart({
                         onClick={() =>
                           onSelectDepthSize?.(Math.min(250, Math.max(5, Math.round(r.cumUsdc))))
                         }
-                        className="min-h-[26px] rounded-[3px] border border-[#1D222D] bg-[#0F1218] px-1 py-0.5 text-center font-num text-[10px] leading-[1.15] text-[#D6DBE5] transition-colors hover:border-[#4C8DFF]/60"
+                        className="min-h-[32px] rounded-[6px] border border-[#D5D8D2] bg-[#F3F5F1] px-1 py-0.5 text-center font-num text-[14px] font-semibold leading-[1.15] text-[#0E0F0C] transition-colors hover:border-[#163300] hover:bg-[#E2F6D5]"
                         title={`Push odds to ${(r.targetProb * 100).toFixed(1)}%: $${r.cumUsdc.toFixed(0)} for ${r.cumShares.toFixed(1)} sh`}
                       >
                         <div>
                           ${r.cumUsdc >= 100 ? Math.round(r.cumUsdc) : r.cumUsdc.toFixed(0)}
                         </div>
-                        <div className="text-[9.5px] text-[#8E96A4]">+{safeImpact.toFixed(1)}%</div>
+                        <div className="text-[14px] font-medium text-[#454745]">
+                          +{safeImpact.toFixed(1)}%
+                        </div>
                       </button>
                     );
                   })}
@@ -667,7 +673,7 @@ export function LivePriceStripChart({
             ) : (
               <div
                 aria-hidden="true"
-                className="chart-depth-footer h-[48px] shrink-0 border-t border-[#1D222D] bg-[#0B0D11] px-2.5 py-1"
+                className="chart-depth-footer h-[50px] shrink-0 border-t border-[#D5D8D2] bg-[#FFFFFF] px-2.5 py-1.5"
               />
             ))}
         </div>

@@ -1,66 +1,71 @@
 @import "tailwindcss";
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
-  /* Foundation Surfaces (DESIGN.md verified) */
-  --bg-canvas: #0b0d11;
-  --bg-pane: #0f1218;
-  --bg-elevated: #12161f;
-  --bg-surface: #161a23;
-  --bg-hover: #1c212d;
-  --bg-selection: #191f2c;
-  --rule: #1d222d;
-  --rule-strong: #252c3a;
-  --rule-hover: #353f54;
+  /* Wise Neo-Consumer Foundation Surfaces (DESIGN.md verified) */
+  --bg-canvas: #e8ebe6;
+  --bg-mist: #f3f5f1;
+  --bg-pane: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-surface: #f3f5f1;
+  --bg-hover: #e4e8e1;
+  --bg-selection: #e2f6d5;
+  --rule: #d5d8d2;
+  --rule-strong: #b9bdb5;
+  --rule-hover: #8d9389;
 
-  /* Institutional Palette (WCAG 2.1 AA >= 4.5:1 verified) */
-  --ink: #f3f5f8;
-  --ink-subtle: #d6dbe5;
-  --ink-secondary: #8e96a4;
-  --ink-tertiary: #7a8394; /* >= 4.91:1 on #0B0D11/#0F1218 and 4.56:1 on #161A23 */
-  --ink-muted: #5c6472; /* Strictly disabled controls & decorative rules */
-  --jade: #2bd47d;
-  --on-jade: #08120c;
-  --crimson: #f0445a;
-  --crimson-bright: #ff5c70;
-  --cobalt: #4c8dff;
-  --cobalt-bright: #9bc0ff;
-  --on-cobalt: #070d19;
-  --gold: #eab308;
-  --on-gold: #141004;
+  /* Wise Neo-Consumer Ink & Brand Accents (WCAG 2.1 AA/AAA verified) */
+  --forest: #163300;
+  --on-forest: #ffffff;
+  --forest-tint: #d7e2ce;
+  --lime: #9fe870;
+  --lime-hover: #8ee05a;
+  --lime-wash: #e2f6d5;
+  --on-lime: #163300;
 
-  /* Perceptually uniform semantic tints (strictly in oklab, never oklch with neutrals) */
-  --jade-tint: color-mix(in oklab, var(--jade) 13%, var(--bg-canvas));
-  --jade-border: color-mix(in oklab, var(--jade) 38%, var(--bg-canvas));
-  --crimson-tint: color-mix(in oklab, var(--crimson) 14%, var(--bg-canvas));
-  --crimson-border: color-mix(in oklab, var(--crimson) 40%, var(--bg-canvas));
-  --cobalt-tint: color-mix(in oklab, var(--cobalt) 15%, var(--bg-canvas));
-  --cobalt-border: color-mix(in oklab, var(--cobalt) 42%, var(--bg-canvas));
-  --gold-tint: color-mix(in oklab, var(--gold) 14%, var(--bg-canvas));
-  --gold-border: color-mix(in oklab, var(--gold) 38%, var(--bg-canvas));
-  --selection-tint: color-mix(in oklab, var(--cobalt) 28%, transparent);
+  --ink: #0e0f0c;
+  --ink-subtle: #1e211c;
+  --ink-secondary: #454745;
+  --ink-tertiary: #555953;
+  --ink-muted: #868a84; /* Strictly disabled controls & decorative rules */
 
-  /* Scrollbar tokens (>= 3.17:1 WCAG 1.4.11 non-text contrast against #0B0D11/#0F1218) */
-  --scrollbar-thumb: #5e6778;
-  --scrollbar-thumb-hover: #7a8394;
-  --scrollbar-track: #0b0d11;
+  /* Semantic Financial Signals (Light-surface AA verified) */
+  --jade: #054d28;
+  --on-jade: #ffffff;
+  --jade-wash: #dcf5e4;
+  --crimson: #a72027;
+  --crimson-bright: #a72027;
+  --crimson-wash: #fce8e9;
+  --cobalt: #1d4ed8;
+  --cobalt-bright: #1d4ed8;
+  --on-cobalt: #ffffff;
+  --cobalt-wash: #e8f0fe;
+  --gold: #684d07;
+  --on-gold: #ffffff;
+  --gold-wash: #fff4cc;
 
-  /* Institutional surface lighting & floating depth */
-  --surface-specular: inset 0 1px 0 rgba(255, 255, 255, 0.055);
-  --shadow-inset-top: var(--surface-specular);
-  --shadow-inset-well: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+  --selection-tint: color-mix(in oklab, var(--lime) 48%, transparent);
+
+  /* Scrollbar tokens (>= 3.2:1 non-text contrast against #E8EBE6/#FFFFFF) */
+  --scrollbar-thumb: #7b8078;
+  --scrollbar-thumb-hover: #555953;
+  --scrollbar-track: transparent;
+
+  /* Soft Neo-Consumer Card & Floating Elevation */
+  --shadow-card:
+    0 1px 2px rgba(22, 51, 0, 0.04),
+    0 6px 20px -6px rgba(22, 51, 0, 0.05);
   --shadow-floating:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 16px 40px -12px rgba(0, 0, 0, 0.72),
-    0 4px 12px -2px rgba(0, 0, 0, 0.48);
+    0 20px 48px -12px rgba(14, 15, 12, 0.18),
+    0 4px 14px -2px rgba(14, 15, 12, 0.08);
 
-  /* Custom easing curves */
+  /* Custom Emil Kowalski easing curves */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
-  accent-color: var(--cobalt);
+  accent-color: var(--forest);
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
@@ -72,18 +77,18 @@
 html,
 body,
 #root {
-  height: 100%;
+  min-height: 100%;
   background-color: var(--bg-canvas);
   color: var(--ink);
-  caret-color: var(--cobalt);
+  caret-color: var(--forest);
   overflow-x: clip;
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  font-feature-settings: "cv11", "ss01";
+  font-feature-settings: "cv11", "ss01", "tnum";
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Baseline typographic wrapping discipline (targeted, never global) */
 h1,
 h2,
 h3 {
@@ -98,31 +103,37 @@ blockquote {
 
 ::selection {
   background-color: var(--selection-tint);
-  color: var(--ink);
+  color: var(--forest);
+}
+
+.font-display {
+  font-family: "Inter Tight", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
 .font-num {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-feature-settings: "cv11", "ss01", "tnum";
   font-variant-numeric: tabular-nums;
 }
 
 /* Accessible skip-to-main navigation link */
 .skip-link {
   position: fixed;
-  top: 6px;
-  left: 8px;
+  top: 10px;
+  left: 12px;
   z-index: 100;
-  padding: 6px 12px;
-  border-radius: 6px;
-  border: 1px solid var(--cobalt);
-  background-color: var(--bg-elevated);
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 600;
+  padding: 8px 16px;
+  border-radius: 9999px;
+  border: 2px solid var(--forest);
+  background-color: var(--lime);
+  color: var(--forest);
+  font-size: 14px;
+  font-weight: 700;
   text-decoration: none;
   box-shadow: var(--shadow-floating);
-  transform: translateY(-160%);
-  transition: transform 120ms var(--ease-out);
+  transform: translateY(-180%);
+  transition: transform 140ms var(--ease-out);
 }
 
 .skip-link:focus,
@@ -130,7 +141,7 @@ blockquote {
   transform: translateY(0);
 }
 
-/* Size-aware @container wrappers for inner resizable split-pane stages (never directly on [data-panel]) */
+/* Size-aware @container wrappers */
 .pane-container {
   container-type: inline-size;
   width: 100%;
@@ -145,7 +156,176 @@ blockquote {
   min-height: 0;
 }
 
-/* LivePriceStripChart @container responsive split (side-by-side >= 780px pane width, stacked when splitter narrows) */
+/* Wise Card & Tactile Pill Primitives */
+.wise-card {
+  background-color: var(--bg-pane);
+  border-radius: 24px;
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-card);
+}
+
+.wise-ticket {
+  background-color: var(--bg-pane);
+  border-radius: 28px;
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-card);
+}
+
+.surface-pill {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--rule);
+  color: var(--forest);
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 140ms var(--ease-out),
+    border-color 140ms var(--ease-out),
+    color 140ms var(--ease-out),
+    transform 140ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .surface-pill:hover:not(:disabled) {
+    background-color: var(--bg-hover);
+    border-color: var(--rule-strong);
+  }
+}
+
+.wise-cta {
+  background-color: var(--lime);
+  color: var(--forest);
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  font-family: "Inter Tight", "Inter", sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  transition:
+    background-color 150ms var(--ease-out),
+    transform 140ms var(--ease-out),
+    box-shadow 150ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wise-cta:hover:not(:disabled) {
+    background-color: var(--lime-hover);
+    box-shadow: 0 8px 20px -6px rgba(22, 51, 0, 0.22);
+  }
+}
+
+/* Top-layer floating dialog / popover surface with Baseline @starting-style entry */
+.surface-floating {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--rule);
+  box-shadow: var(--shadow-floating);
+  overscroll-behavior: contain;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 170ms var(--ease-out),
+    transform 170ms var(--ease-out);
+}
+
+@starting-style {
+  .surface-floating {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+
+.dialog-backdrop {
+  opacity: 1;
+  transition: opacity 170ms var(--ease-out);
+}
+
+@starting-style {
+  .dialog-backdrop {
+    opacity: 0;
+  }
+}
+
+/* Stable scrollbar gutter */
+.scroll-pane {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  overscroll-behavior: contain;
+}
+
+@supports not (scrollbar-color: auto) {
+  :root,
+  .scroll-pane {
+    scrollbar-width: auto;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+button,
+a,
+input,
+select {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* High-contrast Forest focus ring (>= 3:1 non-text contrast across both sage & white & lime) */
+:where(button, a, input, select, [tabindex="0"], [role="tab"], [role="switch"], [role="slider"]):focus-visible {
+  outline: 2px solid var(--forest);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--bg-pane);
+}
+
+/* Tactile press feedback (Emil Kowalski 0.97 scale on press) */
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled):active {
+    transform: scale(0.97);
+    transition: transform 120ms var(--ease-out);
+  }
+}
+
+/* Live spot beacon gentle pulse (opt-in motion only) */
+@keyframes wisePulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+.wise-beacon-ping {
+  opacity: 0;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: wisePulse 2.4s var(--ease-out) infinite;
+  }
+}
+
+/* LivePriceStripChart @container responsive split (for optional Pro drawer) */
 .chart-stage-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -153,7 +333,7 @@ blockquote {
 
 .chart-canvas-cell {
   position: relative;
-  height: 288px;
+  height: 240px;
 }
 
 .chart-ladder-cell {
@@ -181,14 +361,12 @@ blockquote {
 
   .chart-canvas-cell {
     grid-column: span 9 / span 9;
-    height: 100%;
-    min-height: 200px;
+    height: 240px;
   }
 
   .chart-ladder-cell {
     grid-column: span 3 / span 3;
-    height: 100%;
-    min-height: 200px;
+    height: 240px;
     border-top: 0;
     border-left: 1px solid var(--rule);
   }
@@ -208,182 +386,29 @@ blockquote {
   }
 }
 
-/* Stable scrollbar gutter for scrollable panes & tables */
-.scroll-pane {
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
-  overscroll-behavior: contain;
-}
-
-/* Legacy WebKit scrollbar fallback strictly isolated for browsers without scrollbar-color */
-@supports not (scrollbar-color: auto) {
-  :root,
-  .scroll-pane {
-    scrollbar-width: auto;
-  }
-
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  ::-webkit-scrollbar-track {
-    background: var(--scrollbar-track);
-  }
-
-  ::-webkit-scrollbar-thumb {
-    background: var(--scrollbar-thumb);
-    border-radius: 3px;
-  }
-
-  ::-webkit-scrollbar-thumb:hover {
-    background: var(--scrollbar-thumb-hover);
-  }
-}
-
-.no-scrollbar {
-  scrollbar-width: none;
-}
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-
-/* Tactile raised control surface */
-.surface-pill {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--rule-strong);
-  box-shadow: var(--surface-specular);
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    background-color 120ms var(--ease-out),
-    border-color 120ms var(--ease-out),
-    color 120ms var(--ease-out);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .surface-pill:hover:not(:disabled) {
-    background-color: var(--bg-hover);
-    border-color: var(--rule-hover);
-  }
-}
-
-/* Top-layer floating dialog / popover surface with Baseline @starting-style entry */
-.surface-floating {
-  background-color: var(--bg-elevated);
-  border: 1px solid var(--rule-strong);
-  box-shadow: var(--shadow-floating);
-  overscroll-behavior: contain;
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  transition:
-    opacity 130ms var(--ease-out),
-    transform 130ms var(--ease-out);
-}
-
-@starting-style {
-  .surface-floating {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.985);
-  }
-}
-
-.dialog-backdrop {
-  opacity: 1;
-  transition: opacity 130ms var(--ease-out);
-}
-
-@starting-style {
-  .dialog-backdrop {
-    opacity: 0;
-  }
-}
-
-button,
-a,
-input,
-select {
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-
-/* High-contrast dual focus ring visible even on filled Cobalt/Jade/Gold buttons (>= 3:1 non-text contrast) */
-:where(button, a, input, select, [tabindex="0"], [role="tab"], [role="slider"]):focus-visible {
-  outline: 2px solid var(--cobalt);
-  outline-offset: 2px;
-  box-shadow: 0 0 0 1px var(--bg-canvas);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  button:not(:disabled):active {
-    transform: scale(0.985);
-    transition: transform 110ms var(--ease-out);
-  }
-}
-
-/* react-resizable-panels v4 structural 1px hairline separator */
-[data-separator],
-.workbench-separator {
-  position: relative;
-  flex-shrink: 0;
-  background-color: var(--rule);
-  user-select: none;
-  outline: none;
-  transition: background-color 120ms var(--ease-out);
-}
-
-[data-separator][aria-orientation="vertical"],
-.workbench-separator[aria-orientation="vertical"] {
-  width: 1px;
-}
-
-[data-separator][aria-orientation="horizontal"],
-.workbench-separator[aria-orientation="horizontal"] {
-  height: 1px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  [data-separator="hover"],
-  .workbench-separator[data-separator="hover"] {
-    background-color: var(--rule-hover);
-  }
-}
-
-[data-separator="focus"],
-.workbench-separator[data-separator="focus"] {
-  background-color: var(--rule-hover);
-}
-
-[data-separator="active"],
-.workbench-separator[data-separator="active"] {
-  background-color: var(--cobalt);
-}
-
-[data-group]:not([data-resizing]) > [data-panel] {
-  transition: flex-grow 180ms var(--ease-out);
-}
-
-/* Vaul mobile drawer dark chrome handle override */
+/* Vaul mobile drawer Wise light handle */
 [data-vaul-handle] {
-  background: #2b3242 !important;
-  opacity: 0.85;
+  background: #b9bdb5 !important;
+  opacity: 0.9;
 }
 
-/* Same-document View Transitions for Pro <-> Express mode & Blotter switches */
+/* Same-document View Transitions for top-level route switches */
 ::view-transition-old(root),
 ::view-transition-new(root),
 ::view-transition-old(workbench-stage),
 ::view-transition-new(workbench-stage),
 ::view-transition-old(blotter-panel),
 ::view-transition-new(blotter-panel) {
-  animation-duration: 140ms;
+  animation-duration: 160ms;
   animation-timing-function: var(--ease-out);
 }
 
-/* Forced Colors / Windows High Contrast Mode structural & state preservation */
 @media (forced-colors: active) {
+  .wise-card,
+  .wise-ticket,
   .surface-pill,
-  .surface-floating {
+  .surface-floating,
+  .wise-cta {
     border: 1px solid ButtonBorder;
   }
 
@@ -392,22 +417,18 @@ select {
     outline-offset: -2px;
   }
 
-  :where(button, a, input, select, [tabindex="0"], [role="tab"], [role="slider"]):focus-visible {
+  :where(button, a, input, select, [tabindex="0"], [role="tab"], [role="switch"], [role="slider"]):focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }
 }
 
+/* Case-by-case reduced motion (preserves non-spatial color/opacity transitions per modern-web-guidance) */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
-
-  .surface-floating {
+  .surface-floating,
+  .skip-link {
     transform: none !important;
+    transition: opacity 120ms ease !important;
   }
 
   ::view-transition-group(*),
@@ -418,19 +439,19 @@ select {
 }
 
 select {
-  background-color: var(--bg-canvas);
+  background-color: var(--bg-pane);
   color: var(--ink);
 }
 
-/* Command Palette (cmdk) institutional dark styling */
+/* Command Palette (cmdk) Wise Neo-Consumer styling */
 [cmdk-group-heading] {
-  padding: 6px 10px 4px;
-  font-size: 11px;
-  font-weight: 500;
+  padding: 8px 12px 4px;
+  font-size: 13px;
+  font-weight: 700;
   color: var(--ink-tertiary);
 }
 
 [cmdk-item][data-selected="true"] {
-  background-color: var(--bg-selection);
-  color: var(--ink);
+  background-color: var(--lime-wash);
+  color: var(--forest);
 }

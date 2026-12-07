@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { WalletReadyState, type WalletName } from "@solana/wallet-adapter-base";
 import { useWallet, type Wallet as AdapterWalletEntry } from "@solana/wallet-adapter-react";
-import { Check, Copy, ExternalLink, LogOut, X } from "lucide-react";
+import { Check, ChevronDown, Copy, ExternalLink, LogOut, X } from "lucide-react";
 import { useUnifiedWallet } from "../context/WalletContext";
-import { shortenAddr, solscanAccount } from "../lib/constants";
+import { DEVNET_USDC_MINT, shortenAddr, solscanAccount } from "../lib/constants";
 import { clampNegZero } from "../lib/number-format";
 
 export interface HeadlessWalletModalProps {
@@ -12,26 +13,27 @@ export interface HeadlessWalletModalProps {
   triggerRef?: React.RefObject<HTMLElement | null>;
 }
 
-type ModalSection = "devnet" | "browser";
+type ModalSection = "demo" | "browser";
 
 const FUNDED_DEMO_PUBKEY = "HqaBodJpCgBEAUAZngpsZiBHfa3q5ZfXfL5HypdHmMfR";
 
-const FALLBACK_WALLET_LINKS: ReadonlyArray<{ name: string; url: string; tag: string }> = [
-  { name: "Phantom", url: "https://phantom.app/download", tag: "P" },
-  { name: "Solflare", url: "https://solflare.com/download", tag: "S" },
+const FALLBACK_WALLET_LINKS: ReadonlyArray<{ name: string; url: string }> = [
+  { name: "Phantom", url: "https://phantom.app/download" },
+  { name: "Solflare", url: "https://solflare.com/download" },
 ];
 
 const FOCUSABLE_SELECTOR =
-  'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
 
 function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
   if (!container) return [];
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-    (el) =>
-      !el.hasAttribute("disabled") &&
-      el.getAttribute("aria-hidden") !== "true" &&
-      (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0),
-  );
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
+    if (el.hasAttribute("disabled") || el.tabIndex < 0) return false;
+    if (el.closest('[aria-hidden="true"], [inert]')) return false;
+    const closedDetails = el.closest("details:not([open])");
+    if (closedDetails && el.tagName !== "SUMMARY") return false;
+    return el.getClientRects().length > 0;
+  });
 }
 
 function isSafeIconUrl(icon: unknown): icon is string {
@@ -41,26 +43,22 @@ function isSafeIconUrl(icon: unknown): icon is string {
   );
 }
 
-function fmtTokenBalance(val: number | null | undefined, decimals = 2): string {
+function fmtDollars(val: number | null | undefined, decimals = 0): string {
   if (val == null || !Number.isFinite(val)) return "--";
   const clean = Math.max(0, clampNegZero(val));
-  return clean.toLocaleString("en-US", {
+  return `$${clean.toLocaleString("en-US", {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
-  });
+  })}`;
 }
 
-export function HeadlessWalletModal({
-  open,
-  onClose,
-  triggerRef,
-}: HeadlessWalletModalProps) {
+export function HeadlessWalletModal({ open, onClose, triggerRef }: HeadlessWalletModalProps) {
   const unified = useUnifiedWallet();
   const { wallets, wallet, select, connect, disconnect, connected, connecting, publicKey } =
     useWallet();
 
   const [section, setSection] = useState<ModalSection>(() =>
-    unified.mode === "adapter" && connected ? "browser" : "devnet",
+    unified.mode === "adapter" && connected ? "browser" : "demo",
   );
   const [copiedKey, setCopiedKey] = useState(false);
   const [faucetStatus, setFaucetStatus] = useState<string | null>(null);
@@ -70,7 +68,7 @@ export function HeadlessWalletModal({
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
-  const devnetTabRef = useRef<HTMLButtonElement>(null);
+  const demoTabRef = useRef<HTMLButtonElement>(null);
   const browserTabRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
@@ -90,8 +88,8 @@ export function HeadlessWalletModal({
     };
   }, []);
 
-  // Deterministic focus capture, initial focus placement, Tab/Shift+Tab trap, Escape dismiss, and focus restoration.
-  // Depends strictly on [open] so live Pyth WebSocket re-renders never reset focus mid-dialog.
+  // Focus capture, initial focus, cyclic Tab trap, Escape close, and focus restoration.
+  // Depends only on [open] so live balance/price re-renders never steal focus.
   useEffect(() => {
     if (!open) {
       if (wasOpenRef.current) {
@@ -107,7 +105,6 @@ export function HeadlessWalletModal({
       triggerRefLatest.current?.current ??
       (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setConnectError(null);
-
     closeBtnRef.current?.focus({ preventScroll: true });
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -117,27 +114,24 @@ export function HeadlessWalletModal({
         onCloseRef.current();
         return;
       }
-
-      if (e.key === "Tab") {
-        const focusables = getFocusableElements(dialogRef.current);
-        if (focusables.length === 0) {
+      if (e.key !== "Tab") return;
+      const focusables = getFocusableElements(dialogRef.current);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      const inside = Boolean(active && dialogRef.current?.contains(active));
+      if (e.shiftKey) {
+        if (!inside || active === first) {
           e.preventDefault();
-          return;
+          last.focus({ preventScroll: true });
         }
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        const active = document.activeElement as HTMLElement | null;
-        const inside = Boolean(active && dialogRef.current?.contains(active));
-
-        if (e.shiftKey) {
-          if (!inside || active === first) {
-            e.preventDefault();
-            last.focus({ preventScroll: true });
-          }
-        } else if (!inside || active === last) {
-          e.preventDefault();
-          first.focus({ preventScroll: true });
-        }
+      } else if (!inside || active === last) {
+        e.preventDefault();
+        first.focus({ preventScroll: true });
       }
     };
 
@@ -145,8 +139,8 @@ export function HeadlessWalletModal({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [open]);
 
-  // Race-free Wallet Standard connection when autoConnect={false}:
-  // Waits until WalletProvider commits the selected adapter before invoking connect().
+  // Race-free Wallet Standard connect when autoConnect={false}: wait until the
+  // provider commits the selected adapter before calling connect().
   useEffect(() => {
     const target = pendingWalletNameRef.current;
     if (!target || wallet?.adapter.name !== target) return;
@@ -169,8 +163,7 @@ export function HeadlessWalletModal({
       })
       .catch((err: unknown) => {
         setConnectingTarget(null);
-        const msg = err instanceof Error && err.message ? err.message : "Wallet connection declined";
-        setConnectError(msg);
+        setConnectError(err instanceof Error && err.message ? err.message : "Connection declined");
       });
   }, [wallet, connected, connecting, connect, unified, onClose]);
 
@@ -187,38 +180,21 @@ export function HeadlessWalletModal({
       .sort((a, b) => rank(a.readyState) - rank(b.readyState));
   }, [wallets]);
 
-  const detectedCount = useMemo(
-    () =>
-      orderedWallets.filter(
-        (w) =>
-          w.readyState === WalletReadyState.Installed ||
-          w.readyState === WalletReadyState.Loadable,
-      ).length,
-    [orderedWallets],
-  );
-
   const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, current: ModalSection) => {
     let next: ModalSection | null = null;
-    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-      next = current === "devnet" ? "browser" : "devnet";
-    } else if (e.key === "Home") {
-      next = "devnet";
-    } else if (e.key === "End") {
-      next = "browser";
-    }
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") next = current === "demo" ? "browser" : "demo";
+    else if (e.key === "Home") next = "demo";
+    else if (e.key === "End") next = "browser";
     if (!next) return;
     e.preventDefault();
     setSection(next);
-    const btn = next === "devnet" ? devnetTabRef.current : browserTabRef.current;
-    btn?.focus({ preventScroll: true });
+    (next === "demo" ? demoTabRef.current : browserTabRef.current)?.focus({ preventScroll: true });
   };
 
   const handleWalletClick = (entry: AdapterWalletEntry) => {
     setConnectError(null);
     if (entry.readyState === WalletReadyState.NotDetected) {
-      if (entry.adapter.url) {
-        window.open(entry.adapter.url, "_blank", "noopener,noreferrer");
-      }
+      if (entry.adapter.url) window.open(entry.adapter.url, "_blank", "noopener,noreferrer");
       return;
     }
 
@@ -239,9 +215,7 @@ export function HeadlessWalletModal({
           })
           .catch((err: unknown) => {
             setConnectingTarget(null);
-            const msg =
-              err instanceof Error && err.message ? err.message : "Wallet connection declined";
-            setConnectError(msg);
+            setConnectError(err instanceof Error && err.message ? err.message : "Connection declined");
           });
       }
       return;
@@ -267,12 +241,12 @@ export function HeadlessWalletModal({
   const handleFaucet = async () => {
     if (faucetPending) return;
     setFaucetPending(true);
-    setFaucetStatus("Requesting…");
+    setFaucetStatus("Sending…");
     try {
       const res = await unified.requestFaucetTopup();
-      setFaucetStatus(res.funded ? "+1,000 mUSDC funded" : res.reason || "Rate limited");
+      setFaucetStatus(res.funded ? "+$1,000 added" : "Try again later");
     } catch {
-      setFaucetStatus("Faucet unavailable");
+      setFaucetStatus("Try again later");
     } finally {
       setFaucetPending(false);
       if (faucetTimerRef.current !== null) window.clearTimeout(faucetTimerRef.current);
@@ -283,17 +257,25 @@ export function HeadlessWalletModal({
     }
   };
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
   const isAdapterActive = unified.mode === "adapter" && connected && Boolean(publicKey);
   const activePubkeyStr = unified.publicKey?.toBase58() ?? null;
   const burnerPubkeyStr = unified.burnerPubkey?.toBase58() ?? null;
-  const isFundedDemoActive =
-    unified.mode === "burner" && burnerPubkeyStr === FUNDED_DEMO_PUBKEY;
+  const isDemoActive = unified.mode === "burner" && burnerPubkeyStr === FUNDED_DEMO_PUBKEY;
+  const mainActive = unified.activeCollateralSymbol !== "mUSDC";
+  const canToggleMain = Boolean(unified.cusdcMint);
 
-  return (
+  const tabClass = (active: boolean) =>
+    `relative h-10 rounded-full px-4 text-[15px] transition-colors duration-150 ${
+      active
+        ? "bg-white font-bold text-[#163300] shadow-[0_1px_3px_rgba(22,51,0,0.12)]"
+        : "font-semibold text-[#454745] hover:text-[#163300]"
+    }`;
+
+  return createPortal(
     <div
-      className="dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4"
+      className="dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F0C]/40 p-4 backdrop-blur-[2px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -304,111 +286,97 @@ export function HeadlessWalletModal({
         aria-modal="true"
         aria-labelledby="headless-wallet-modal-title"
         data-testid="headless-wallet-modal"
-        className="surface-floating w-full max-w-[420px] rounded-[10px] p-4 text-[#F3F5F8]"
+        className="surface-floating max-h-[calc(100dvh-32px)] w-full max-w-[440px] overflow-y-auto rounded-[24px] bg-white p-6 text-[#0E0F0C]"
       >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#1D222D] pb-3">
-          <div>
-            <h2
-              id="headless-wallet-modal-title"
-              className="text-[15px] font-semibold tracking-[-0.015em] text-[#F3F5F8]"
-            >
-              Wallet and collateral
-            </h2>
-            <p className="mt-0.5 text-[12px] text-[#8E96A4]">
-              {isAdapterActive
-                ? `Signing with ${wallet?.adapter.name ?? "browser wallet"} on Solana Devnet`
-                : "Instant non-custodial Devnet trading account active"}
-            </p>
-          </div>
+        <div className="flex items-center justify-between">
+          <h2
+            id="headless-wallet-modal-title"
+            className="font-display text-[22px] font-extrabold tracking-[-0.02em] text-[#163300]"
+          >
+            Your wallet
+          </h2>
           <button
             ref={closeBtnRef}
             type="button"
             onClick={onClose}
-            aria-label="Close wallet dialog"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-[#8E96A4] transition-colors hover:bg-[#161A23] hover:text-[#F3F5F8]"
+            aria-label="Close wallet"
+            className="grid h-10 w-10 place-items-center rounded-full bg-[#F3F5F1] text-[#163300] transition-colors hover:bg-[#E4E8E1]"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Active Signer & Collateral Summary */}
-        <div className="mt-3 rounded-[6px] border border-[#1D222D] bg-[#0B0D11] p-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <span
-                className={`h-2 w-2 shrink-0 rounded-full ${
-                  isAdapterActive || unified.burnerStatus === "ready"
-                    ? "bg-[#2BD47D]"
-                    : "bg-[#EAB308]"
-                }`}
-              />
-              <span className="truncate text-[12px] font-medium text-[#F3F5F8]">
-                {isAdapterActive
-                  ? wallet?.adapter.name ?? "Browser wallet"
-                  : isFundedDemoActive
-                    ? "Funded Devnet demo account"
-                    : "Devnet trading account"}
-              </span>
-            </div>
+        {/* Balance */}
+        <div className="mt-5 rounded-[20px] bg-[#F3F5F1] p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-[14px] font-semibold text-[#454745]">Balance</span>
             {activePubkeyStr && (
               <a
                 href={solscanAccount(activePubkeyStr)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-[4px] px-1.5 font-num text-[11.5px] text-[#4C8DFF] transition-colors hover:bg-[#161A23] hover:underline"
+                className="inline-flex min-h-[28px] items-center gap-1 rounded-full px-2 text-[14px] font-semibold text-[#163300] hover:underline"
               >
                 {shortenAddr(activePubkeyStr, 4)}
-                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="sr-only">(opens Solscan)</span>
               </a>
             )}
           </div>
+          <div className="mt-1 font-display text-[40px] font-extrabold leading-none tracking-[-0.03em] text-[#0E0F0C]">
+            {fmtDollars(unified.balances?.usdc)}
+          </div>
 
-          <div className="mt-2.5 grid grid-cols-3 gap-2 border-t border-[#1D222D] pt-2.5">
-            <div>
-              <div className="text-[11px] text-[#8E96A4]">cUSDC</div>
-              <div className="mt-0.5 font-num text-[12.5px] font-semibold text-[#F3F5F8]">
-                {fmtTokenBalance(unified.balances?.cusdc, 0)}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-[#8E96A4]">mUSDC</div>
-              <div className="mt-0.5 font-num text-[12.5px] font-semibold text-[#F3F5F8]">
-                {fmtTokenBalance(unified.balances?.musdc, 0)}
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-[#8E96A4]">Devnet SOL</div>
-              <div className="mt-0.5 font-num text-[12.5px] font-medium text-[#D6DBE5]">
-                {fmtTokenBalance(unified.balances?.sol, 3)}
-              </div>
-            </div>
+          <div
+            className="mt-4 grid grid-cols-2 gap-1 rounded-full bg-white p-1"
+            role="group"
+            aria-label="Which dollars to use"
+          >
+            <button
+              type="button"
+              aria-pressed={mainActive}
+              disabled={!canToggleMain}
+              onClick={() =>
+                unified.cusdcMint && unified.setActiveCollateral(unified.cusdcMint, "cUSDC")
+              }
+              className={`h-9 rounded-full text-[14px] font-semibold transition-colors ${
+                mainActive ? "bg-[#163300] text-white" : "text-[#454745] hover:text-[#163300]"
+              }`}
+            >
+              Main {fmtDollars(unified.balances?.cusdc)}
+            </button>
+            <button
+              type="button"
+              aria-pressed={!mainActive}
+              onClick={() => unified.setActiveCollateral(DEVNET_USDC_MINT, "mUSDC")}
+              className={`h-9 rounded-full text-[14px] font-semibold transition-colors ${
+                !mainActive ? "bg-[#163300] text-white" : "text-[#454745] hover:text-[#163300]"
+              }`}
+            >
+              Test {fmtDollars(unified.balances?.musdc)}
+            </button>
           </div>
         </div>
 
-        {/* WAI-ARIA Roving Segmented Mode Tabs */}
+        {/* Tabs */}
         <div
           role="tablist"
-          aria-label="Account connection method"
-          className="mt-3 grid grid-cols-2 gap-1 rounded-[6px] border border-[#1D222D] bg-[#0B0D11] p-1"
+          aria-label="How to connect"
+          className="mt-5 inline-flex rounded-full bg-[#F3F5F1] p-1"
         >
           <button
-            ref={devnetTabRef}
-            id="wallet-tab-devnet"
+            ref={demoTabRef}
+            id="wallet-tab-demo"
             type="button"
             role="tab"
-            aria-selected={section === "devnet"}
-            aria-controls={section === "devnet" ? "wallet-tabpanel-devnet" : undefined}
-            tabIndex={section === "devnet" ? 0 : -1}
-            onClick={() => setSection("devnet")}
-            onKeyDown={(e) => handleTabKeyDown(e, "devnet")}
-            className={`relative min-h-[30px] rounded-[4px] border px-2.5 text-[12px] font-medium transition-colors ${
-              section === "devnet"
-                ? "border-[#353F54] bg-[#191F2C] text-[#F3F5F8] after:absolute after:inset-x-3 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[#4C8DFF]"
-                : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
-            }`}
+            aria-selected={section === "demo"}
+            aria-controls={section === "demo" ? "wallet-tabpanel-demo" : undefined}
+            tabIndex={section === "demo" ? 0 : -1}
+            onClick={() => setSection("demo")}
+            onKeyDown={(e) => handleTabKeyDown(e, "demo")}
+            className={tabClass(section === "demo")}
           >
-            Devnet account
+            Demo
           </button>
           <button
             ref={browserTabRef}
@@ -420,243 +388,193 @@ export function HeadlessWalletModal({
             tabIndex={section === "browser" ? 0 : -1}
             onClick={() => setSection("browser")}
             onKeyDown={(e) => handleTabKeyDown(e, "browser")}
-            className={`relative min-h-[30px] rounded-[4px] border px-2.5 text-[12px] font-medium transition-colors ${
-              section === "browser"
-                ? "border-[#353F54] bg-[#191F2C] text-[#F3F5F8] after:absolute after:inset-x-3 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[#4C8DFF]"
-                : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
-            }`}
+            className={tabClass(section === "browser")}
           >
-            {detectedCount > 0 ? `Browser wallets (${detectedCount})` : "Browser wallets"}
+            Browser wallet
           </button>
         </div>
 
-        {/* Tab A: Instant Devnet Trading Account */}
-        {section === "devnet" && (
+        {section === "demo" && (
           <div
-            id="wallet-tabpanel-devnet"
+            id="wallet-tabpanel-demo"
             role="tabpanel"
-            aria-labelledby="wallet-tab-devnet"
-            className="mt-3 space-y-2.5"
+            aria-labelledby="wallet-tab-demo"
+            className="mt-4 space-y-2.5"
           >
-            {unified.mode !== "burner" && (
+            {isDemoActive && unified.mode === "burner" ? (
+              <div className="flex h-[52px] items-center justify-center gap-2 rounded-full bg-[#E2F6D5] text-[16px] font-bold text-[#163300]">
+                <Check className="h-5 w-5" aria-hidden="true" />
+                Demo wallet active
+              </div>
+            ) : (
               <button
                 type="button"
                 onClick={() => {
-                  unified.setMode("burner");
+                  unified.loadFundedDemoWallet();
                   onClose();
                 }}
-                className="min-h-[34px] w-full rounded-[6px] border border-[#4C8DFF]/45 bg-[#4C8DFF]/15 px-3 text-[12px] font-medium text-[#9BC0FF] transition-colors hover:bg-[#4C8DFF]/22"
+                className="wise-cta h-[52px] w-full text-[17px]"
               >
-                Switch active signer to Devnet account
+                Try demo wallet ($24,979)
               </button>
             )}
 
             <button
               type="button"
-              onClick={() => {
-                unified.loadFundedDemoWallet();
-                onClose();
-              }}
-              className={`min-h-[36px] w-full rounded-[6px] px-3 text-[12px] font-semibold transition-colors ${
-                isFundedDemoActive
-                  ? "border border-[#2BD47D]/40 bg-[#2BD47D]/15 text-[#2BD47D] hover:bg-[#2BD47D]/22"
-                  : "bg-[#2BD47D] text-[#08120C] hover:bg-[#35DF88]"
-              }`}
+              disabled={faucetPending}
+              onClick={() => void handleFaucet()}
+              className="h-12 w-full rounded-full bg-white text-[15px] font-bold text-[#163300] shadow-[inset_0_0_0_2px_#163300] transition-colors hover:bg-[#F3F5F1] disabled:opacity-60"
             >
-              {isFundedDemoActive
-                ? "Funded 24,980 cUSDC demo account active"
-                : "Use funded 24,980 cUSDC demo account"}
+              <span aria-live="polite">{faucetStatus ?? "Get free test funds"}</span>
             </button>
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={faucetPending}
-                onClick={() => void handleFaucet()}
-                className="surface-pill min-h-[34px] rounded-[6px] px-2.5 text-[11.5px] font-medium text-[#D6DBE5] disabled:opacity-60"
-              >
-                {faucetStatus || "Top up mUSDC faucet"}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCopyKey}
-                className="surface-pill flex min-h-[34px] items-center justify-center gap-1.5 rounded-[6px] px-2.5 text-[11.5px] font-medium text-[#D6DBE5]"
-              >
-                {copiedKey ? (
-                  <Check className="h-3.5 w-3.5 text-[#2BD47D]" aria-hidden="true" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-                <span>{copiedKey ? "Key copied" : "Export private key"}</span>
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between border-t border-[#1D222D] pt-2.5">
-              {burnerPubkeyStr ? (
-                <a
-                  href={solscanAccount(burnerPubkeyStr)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[28px] items-center gap-1 rounded-[4px] px-1.5 text-[11.5px] text-[#8E96A4] transition-colors hover:text-[#F3F5F8]"
+            <details className="group rounded-[16px] bg-[#F3F5F1] px-4 py-1">
+              <summary className="flex min-h-[40px] cursor-pointer list-none items-center justify-between text-[14px] font-semibold text-[#454745] [&::-webkit-details-marker]:hidden">
+                More options
+                <ChevronDown
+                  className="h-4 w-4 transition-transform duration-150 group-open:rotate-180"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div className="flex flex-wrap gap-2 pb-3 pt-1">
+                <button
+                  type="button"
+                  onClick={handleCopyKey}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-3.5 text-[14px] font-semibold text-[#163300]"
                 >
-                  <span>View Devnet account on Solscan</span>
-                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                </a>
-              ) : (
-                <span className="text-[11.5px] text-[#8E96A4]">Initializing keypair…</span>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  unified.resetBurnerKey();
-                }}
-                className="min-h-[28px] rounded-[4px] px-2 text-[11.5px] text-[#8E96A4] transition-colors hover:bg-[#161A23] hover:text-[#FF5C70]"
-              >
-                Reset keypair
-              </button>
-            </div>
+                  {copiedKey ? (
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  {copiedKey ? "Key copied" : "Copy secret key"}
+                </button>
+                {unified.mode !== "burner" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      unified.setMode("burner");
+                      onClose();
+                    }}
+                    className="inline-flex h-9 items-center rounded-full bg-white px-3.5 text-[14px] font-semibold text-[#163300]"
+                  >
+                    Use demo instead
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => unified.resetBurnerKey()}
+                  className="inline-flex h-9 items-center rounded-full bg-white px-3.5 text-[14px] font-semibold text-[#A72027]"
+                >
+                  New demo account
+                </button>
+              </div>
+            </details>
           </div>
         )}
 
-        {/* Tab B: Headless Wallet Standard Browser Wallets */}
         {section === "browser" && (
           <div
             id="wallet-tabpanel-browser"
             role="tabpanel"
             aria-labelledby="wallet-tab-browser"
-            className="mt-3 space-y-2"
+            className="mt-4 space-y-2"
           >
             {connectError && (
-              <div
-                role="alert"
-                className="rounded-[6px] border border-[#F0445A]/40 bg-[#F0445A]/10 px-3 py-2 text-[11.5px] text-[#FF5C70]"
-              >
+              <p role="alert" className="rounded-[14px] bg-[#FCE8E9] px-4 py-2.5 text-[14px] font-semibold text-[#A72027]">
                 {connectError}
-              </div>
+              </p>
             )}
 
             {orderedWallets.length > 0 ? (
-              <div className="scroll-pane max-h-[220px] space-y-1.5 overflow-y-auto pr-0.5">
+              <div className="scroll-pane max-h-[240px] space-y-2 overflow-y-auto">
                 {orderedWallets.map((entry) => {
                   const name = entry.adapter.name;
-                  const isDetected =
+                  const detected =
                     entry.readyState === WalletReadyState.Installed ||
                     entry.readyState === WalletReadyState.Loadable;
-                  const isThisConnected = connected && wallet?.adapter.name === name;
-                  const isThisConnecting =
-                    connectingTarget === name ||
-                    (connecting && wallet?.adapter.name === name);
+                  const isConnected = connected && wallet?.adapter.name === name;
+                  const isConnecting =
+                    connectingTarget === name || (connecting && wallet?.adapter.name === name);
                   const iconUrl = isSafeIconUrl(entry.adapter.icon) ? entry.adapter.icon : null;
-
                   return (
                     <button
                       key={name}
                       type="button"
                       onClick={() => handleWalletClick(entry)}
-                      className={`flex min-h-[38px] w-full items-center justify-between rounded-[6px] border px-3 py-1.5 text-left text-[12px] transition-colors ${
-                        isThisConnected && unified.mode === "adapter"
-                          ? "border-[#2BD47D]/45 bg-[#2BD47D]/[0.07] text-[#F3F5F8]"
-                          : "border-[#252C3A] bg-[#161A23] text-[#F3F5F8] hover:border-[#353F54] hover:bg-[#1C212D]"
+                      className={`flex h-14 w-full items-center justify-between rounded-[16px] px-4 text-left transition-colors ${
+                        isConnected && unified.mode === "adapter"
+                          ? "bg-[#E2F6D5] shadow-[inset_0_0_0_2px_#163300]"
+                          : "bg-[#F3F5F1] hover:bg-[#E4E8E1]"
                       }`}
                     >
-                      <span className="flex items-center gap-2.5 font-medium">
+                      <span className="flex items-center gap-3 text-[16px] font-bold text-[#163300]">
                         {iconUrl ? (
-                          <img
-                            src={iconUrl}
-                            alt=""
-                            className="h-4 w-4 shrink-0 rounded-[3px] outline outline-1 -outline-offset-1 outline-white/10"
-                          />
+                          <img src={iconUrl} alt="" className="h-7 w-7 rounded-[8px]" />
                         ) : (
                           <span
                             aria-hidden="true"
-                            className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] bg-[#252C3A] font-num text-[10px] font-semibold text-[#D6DBE5]"
+                            className="grid h-7 w-7 place-items-center rounded-[8px] bg-white font-display text-[14px] font-black"
                           >
-                            {name.slice(0, 1).toUpperCase()}
+                            {name.slice(0, 1)}
                           </span>
                         )}
-                        <span>{name}</span>
+                        {name}
                       </span>
-
-                      <span
-                        className={`font-num text-[11px] ${
-                          isThisConnected
-                            ? "font-medium text-[#2BD47D]"
-                            : isThisConnecting
-                              ? "text-[#9BC0FF]"
-                              : isDetected
-                                ? "text-[#D6DBE5]"
-                                : "text-[#8E96A4]"
-                        }`}
-                      >
-                        {isThisConnected
+                      <span className="text-[14px] font-semibold text-[#454745]">
+                        {isConnected
                           ? unified.mode === "adapter"
                             ? "Connected"
-                            : "Use wallet"
-                          : isThisConnecting
+                            : "Use"
+                          : isConnecting
                             ? "Connecting…"
-                            : isDetected
-                              ? "Detected"
-                              : "Install ↗"}
+                            : detected
+                              ? "Connect"
+                              : "Install"}
                       </span>
                     </button>
                   );
                 })}
               </div>
             ) : (
-              <div className="space-y-2">
-                <p className="rounded-[6px] border border-[#1D222D] bg-[#0B0D11] px-3 py-2 text-[11.5px] leading-relaxed text-[#8E96A4]">
-                  No Wallet Standard browser extension was detected. Install Phantom or Solflare, or
-                  trade immediately with the funded Devnet account.
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {FALLBACK_WALLET_LINKS.map((item) => (
-                    <a
-                      key={item.name}
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="surface-pill flex min-h-[36px] items-center justify-between rounded-[6px] px-2.5 text-[12px] font-medium text-[#F3F5F8]"
-                    >
-                      <span className="flex items-center gap-2">
-                        <span
-                          aria-hidden="true"
-                          className="flex h-4 w-4 items-center justify-center rounded-[3px] bg-[#252C3A] font-num text-[10px] font-semibold text-[#D6DBE5]"
-                        >
-                          {item.tag}
-                        </span>
-                        <span>{item.name}</span>
-                      </span>
-                      <ExternalLink className="h-3 w-3 text-[#8E96A4]" aria-hidden="true" />
-                    </a>
-                  ))}
-                </div>
+              <div className="grid grid-cols-2 gap-2">
+                {FALLBACK_WALLET_LINKS.map((item) => (
+                  <a
+                    key={item.name}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex h-14 items-center justify-between rounded-[16px] bg-[#F3F5F1] px-4 text-[16px] font-bold text-[#163300] hover:bg-[#E4E8E1]"
+                  >
+                    Get {item.name}
+                    <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  </a>
+                ))}
               </div>
             )}
 
             {connected && (
-              <div className="flex items-center justify-between border-t border-[#1D222D] pt-2.5">
-                <span className="font-num text-[11px] text-[#8E96A4]">
-                  {publicKey ? shortenAddr(publicKey.toBase58(), 6) : "Connected"}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void disconnect().finally(() => {
-                      unified.setMode("burner");
-                    });
-                  }}
-                  className="inline-flex min-h-[28px] items-center gap-1.5 rounded-[5px] px-2 text-[11.5px] font-medium text-[#8E96A4] transition-colors hover:bg-[#161A23] hover:text-[#FF5C70]"
-                >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Disconnect</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  void disconnect().finally(() => unified.setMode("burner"));
+                }}
+                className="mt-1 inline-flex h-10 items-center gap-2 rounded-full px-3 text-[14px] font-semibold text-[#A72027] hover:bg-[#FCE8E9]"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                Disconnect
+              </button>
             )}
           </div>
         )}
+
+        {isAdapterActive && (
+          <p className="mt-4 text-[14px] text-[#555953]">
+            Signing with {wallet?.adapter.name ?? "your wallet"}
+          </p>
+        )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

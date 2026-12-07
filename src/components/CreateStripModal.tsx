@@ -6,12 +6,29 @@ import { DEVNET_USDC_MINT, type SupportedAsset } from "../lib/constants";
 import { buildContourStripNames } from "../lib/contour-strips";
 import type { PythOnChainPrice } from "../lib/pyth-onchain";
 
-interface CreateStripModalProps {
+export interface CreateStripModalProps {
   open: boolean;
   onClose: () => void;
   pythPrices: Record<SupportedAsset, PythOnChainPrice | null>;
   onCreatedGroup: (groupPda: string) => Promise<void>;
 }
+
+const COINS: ReadonlyArray<{ id: SupportedAsset; name: string }> = [
+  { id: "SOL", name: "Solana" },
+  { id: "BTC", name: "Bitcoin" },
+  { id: "ETH", name: "Ethereum" },
+];
+
+const FALLBACK_SPOT: Record<SupportedAsset, number> = { SOL: 61.0, BTC: 46650, ETH: 1456 };
+
+function fmtUsd(n: number, asset: SupportedAsset): string {
+  const digits = asset === "BTC" || n >= 1000 ? 0 : 2;
+  return `$${n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+}
+
+const FIELD_LABEL = "block text-[14px] font-semibold text-[#454745]";
+const FIELD_INPUT =
+  "mt-1.5 h-12 w-full rounded-[14px] border border-[#D5D8D2] bg-[#F3F5F1] px-3.5 text-[16px] font-semibold text-[#0E0F0C] tabular-nums transition-[border-color,background-color] duration-150 hover:border-[#B9BDB5] focus:border-[#163300] focus:bg-white focus:outline-none";
 
 export function CreateStripModal({
   open,
@@ -28,7 +45,7 @@ export function CreateStripModal({
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const assetSelectRef = useRef<HTMLSelectElement | null>(null);
+  const firstFieldRef = useRef<HTMLInputElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const creatingRef = useRef(creating);
@@ -40,11 +57,12 @@ export function CreateStripModal({
       typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
 
     const focusFrame = window.requestAnimationFrame(() => {
-      if (assetSelectRef.current) {
-        assetSelectRef.current.focus();
-      } else {
-        dialogRef.current?.focus();
-      }
+      const checked = dialogRef.current?.querySelector<HTMLInputElement>(
+        'input[name="strip-asset"]:checked',
+      );
+      if (checked) checked.focus();
+      else if (firstFieldRef.current) firstFieldRef.current.focus();
+      else dialogRef.current?.focus();
     });
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -59,7 +77,12 @@ export function CreateStripModal({
           dialog.querySelectorAll<HTMLElement>(
             'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
           ),
-        ).filter((el) => el.offsetParent !== null || el.getClientRects().length > 0);
+        ).filter((el) => {
+          if (el.getClientRects().length === 0) return false;
+          // Only the checked radio in a group is a tab stop.
+          if (el instanceof HTMLInputElement && el.type === "radio" && !el.checked) return false;
+          return true;
+        });
 
         if (focusables.length === 0) {
           e.preventDefault();
@@ -74,11 +97,9 @@ export function CreateStripModal({
             e.preventDefault();
             last.focus();
           }
-        } else {
-          if (!active || active === last || !dialog.contains(active)) {
-            e.preventDefault();
-            first.focus();
-          }
+        } else if (!active || active === last || !dialog.contains(active)) {
+          e.preventDefault();
+          first.focus();
         }
       }
     };
@@ -99,24 +120,34 @@ export function CreateStripModal({
 
   if (!open) return null;
 
-  const spot = pythPrices[asset]?.price ?? (asset === "SOL" ? 61.0 : asset === "BTC" ? 46650 : 1456);
+  const spot = pythPrices[asset]?.price ?? FALLBACK_SPOT[asset];
   const preview = buildContourStripNames(asset, spot, spanPct, `${durationHours}H`);
+  const [t1, t2, t3] = preview.thresholds;
+  const zones = [
+    { label: "Under", range: fmtUsd(t1, asset) },
+    { label: "Between", range: `${fmtUsd(t1, asset)} to ${fmtUsd(t2, asset)}` },
+    { label: "Between", range: `${fmtUsd(t2, asset)} to ${fmtUsd(t3, asset)}` },
+    { label: "Over", range: fmtUsd(t3, asset) },
+  ];
+  const totalSeed = budgetPerLeg * 4;
 
   const handleLaunch = async () => {
     const targetMint = wallet.cusdcMint ?? DEVNET_USDC_MINT;
     const mintClient = wallet.clientForMint(targetMint);
-    if (!mintClient) return;
+    if (!mintClient) {
+      setError("Connect a wallet first.");
+      return;
+    }
     setError(null);
 
-    if ((wallet.balances?.sol ?? 0) < 0.16) {
-      setError(
-        `Creating a 4-leg GroupMarket requires ~0.16 Devnet SOL for rent (current: ${(wallet.balances?.sol ?? 0).toFixed(4)} SOL).`,
-      );
+    const sol = wallet.balances?.sol ?? 0;
+    if (sol < 0.16) {
+      setError(`You need about 0.16 test SOL for network fees. You have ${sol.toFixed(2)}.`);
       return;
     }
     const avail = wallet.cusdcMint ? (wallet.balances?.cusdc ?? 0) : (wallet.balances?.musdc ?? 0);
-    if (avail < budgetPerLeg * 4) {
-      setError(`Requires ${budgetPerLeg * 4} collateral total across 4 legs.`);
+    if (avail < totalSeed) {
+      setError(`You need $${totalSeed} to start this market.`);
       return;
     }
 
@@ -131,19 +162,20 @@ export function CreateStripModal({
         },
         (label, step) => setProgress(`Step ${step}: ${label}`),
       );
-      toast.success(`Deployed ${asset} 4-leg strip on Solana Devnet`);
+      toast.success(`${COINS.find((c) => c.id === asset)?.name ?? asset} market created`);
       await onCreatedGroup(res.groupPda);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setCreating(false);
+      setProgress(null);
     }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+      className="dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F0C]/40 p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !creating) onClose();
       }}
@@ -153,49 +185,60 @@ export function CreateStripModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-strip-title"
+        aria-busy={creating}
         data-testid="create-strip-modal"
         tabIndex={-1}
-        className="surface-floating w-full max-w-lg rounded-[8px] border border-[#252C3A] bg-[#12161F] p-5 shadow-2xl overscroll-contain"
+        className="surface-floating scroll-pane max-h-[calc(100dvh-32px)] w-full max-w-[480px] overflow-y-auto rounded-[24px] bg-white p-6 text-[#0E0F0C] focus:outline-none"
       >
-        <div className="flex items-center justify-between pb-3 border-b border-[#1D222D]">
-          <h2 id="create-strip-title" className="text-[15px] font-semibold text-[#F3F5F8]">
-            Deploy 4-leg outcome strip
+        <div className="flex items-start justify-between gap-4">
+          <h2
+            id="create-strip-title"
+            className="font-display text-[24px] font-extrabold leading-[1.15] tracking-[-0.02em] text-[#163300]"
+          >
+            Create a custom price market
           </h2>
           <button
             type="button"
             disabled={creating}
             onClick={onClose}
-            aria-label="Close modal"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
+            aria-label="Close"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F3F5F1] text-[#454745] transition-[background-color,transform] duration-150 hover:bg-[#E8EBE6] hover:text-[#163300] active:scale-[0.97] disabled:opacity-50"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-3">
-          <div>
-            <label htmlFor="strip-asset" className="block text-[11.5px] text-[#8E96A4]">
-              Asset
-            </label>
-            <select
-              ref={assetSelectRef}
-              id="strip-asset"
-              value={asset}
-              onChange={(e) => setAsset(e.target.value as SupportedAsset)}
-              className="mt-1 w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1.5 font-num text-[12px] text-[#F3F5F8]"
-            >
-              <option value="SOL">SOL/USD</option>
-              <option value="BTC">BTC/USD</option>
-              <option value="ETH">ETH/USD</option>
-            </select>
+        <fieldset id="strip-asset" className="mt-5">
+          <legend className={FIELD_LABEL}>Coin</legend>
+          <div className="mt-1.5 grid grid-cols-3 gap-2">
+            {COINS.map((c, i) => (
+              <label key={c.id} className="relative block">
+                <input
+                  ref={i === 0 ? firstFieldRef : undefined}
+                  type="radio"
+                  name="strip-asset"
+                  value={c.id}
+                  checked={asset === c.id}
+                  onChange={() => setAsset(c.id)}
+                  className="peer sr-only"
+                />
+                <span className="flex h-12 cursor-pointer select-none items-center justify-center rounded-full border border-[#D5D8D2] bg-white text-[15px] font-semibold text-[#454745] transition-[background-color,border-color,color,transform] duration-150 hover:border-[#B9BDB5] active:scale-[0.97] peer-checked:border-[#163300] peer-checked:bg-[#E2F6D5] peer-checked:text-[#163300] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#163300]">
+                  {c.name}
+                </span>
+              </label>
+            ))}
           </div>
+        </fieldset>
+
+        <div className="mt-4 grid grid-cols-2 gap-3">
           <div>
-            <label htmlFor="strip-span" className="block text-[11.5px] text-[#8E96A4]">
-              Band width (%)
+            <label htmlFor="strip-span" className={FIELD_LABEL}>
+              Zone width (%)
             </label>
             <input
               id="strip-span"
               type="number"
+              inputMode="decimal"
               min={1}
               max={15}
               step={0.5}
@@ -204,16 +247,17 @@ export function CreateStripModal({
                 const v = Number(e.target.value);
                 if (Number.isFinite(v)) setSpanPct(Math.min(15, Math.max(1, v)));
               }}
-              className="mt-1 w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1.5 font-num text-[12px] text-[#F3F5F8]"
+              className={FIELD_INPUT}
             />
           </div>
           <div>
-            <label htmlFor="strip-hours" className="block text-[11.5px] text-[#8E96A4]">
-              Expiry (hours)
+            <label htmlFor="strip-hours" className={FIELD_LABEL}>
+              Ends in (hours)
             </label>
             <input
               id="strip-hours"
               type="number"
+              inputMode="numeric"
               min={1}
               max={240}
               value={durationHours}
@@ -221,57 +265,83 @@ export function CreateStripModal({
                 const v = Number(e.target.value);
                 if (Number.isFinite(v)) setDurationHours(Math.min(240, Math.max(1, v)));
               }}
-              className="mt-1 w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1.5 font-num text-[12px] text-[#F3F5F8]"
+              className={FIELD_INPUT}
             />
           </div>
         </div>
 
-        <div className="mt-3">
-          <label htmlFor="strip-seed" className="block text-[11.5px] text-[#8E96A4]">
-            Seed liquidity per leg (${budgetPerLeg * 4} total)
+        <div className="mt-4">
+          <label htmlFor="strip-seed" className={FIELD_LABEL}>
+            Starting money per zone
           </label>
-          <input
-            id="strip-seed"
-            type="number"
-            min={10}
-            max={250}
-            value={budgetPerLeg}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              if (Number.isFinite(v)) setBudgetPerLeg(Math.min(250, Math.max(10, v)));
-            }}
-            className="mt-1 w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-3 py-1.5 font-num text-[12px] text-[#F3F5F8]"
-          />
+          <div className="relative">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 top-1/2 mt-[3px] -translate-y-1/2 text-[16px] font-semibold text-[#555953]"
+            >
+              $
+            </span>
+            <input
+              id="strip-seed"
+              type="number"
+              inputMode="numeric"
+              min={10}
+              max={250}
+              value={budgetPerLeg}
+              aria-describedby="strip-seed-total"
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v)) setBudgetPerLeg(Math.min(250, Math.max(10, v)));
+              }}
+              className={`${FIELD_INPUT} pl-7`}
+            />
+          </div>
+          <p id="strip-seed-total" className="mt-1.5 text-[14px] text-[#555953] tabular-nums">
+            ${totalSeed} total
+          </p>
         </div>
 
-        <div className="mt-4 rounded-[6px] border border-[#1D222D] bg-[#0B0D11] p-3 text-[11.5px]">
-          <div className="text-[#7A8394]">On-chain strike bands anchored to Pyth spot</div>
-          <div className="mt-2 grid grid-cols-2 gap-1.5 font-num text-[#D6DBE5]">
-            {preview.legNames.map((ln, idx) => (
-              <div key={idx} className="truncate">
-                {ln}
-              </div>
-            ))}
+        <div className="mt-5 rounded-[20px] bg-[#F3F5F1] p-4">
+          <div className="flex items-baseline justify-between gap-2">
+            <h3 className="text-[14px] font-semibold text-[#454745]">Your 4 price zones</h3>
+            <span className="text-[14px] text-[#555953] tabular-nums">Now {fmtUsd(spot, asset)}</span>
           </div>
+          <ul className="mt-3 grid grid-cols-2 gap-2">
+            {zones.map((z, idx) => (
+              <li key={idx} className="rounded-[14px] bg-white px-3 py-2.5">
+                <span className="block text-[14px] text-[#555953]">{z.label}</span>
+                <span className="font-display block truncate text-[16px] font-extrabold tracking-[-0.01em] text-[#163300] tabular-nums">
+                  {z.range}
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
 
         {progress && (
-          <p role="status" aria-live="polite" className="mt-3 font-num text-[11.5px] text-[#4C8DFF]">
+          <p
+            role="status"
+            aria-live="polite"
+            className="mt-4 rounded-[14px] bg-[#E2F6D5] px-3.5 py-2.5 text-[14px] font-medium text-[#163300]"
+          >
             {progress}
           </p>
         )}
         {error && (
-          <p role="alert" className="mt-3 text-[11.5px] text-[#FF5C70]">
+          <p
+            role="alert"
+            className="mt-4 rounded-[14px] bg-[#FCE8E9] px-3.5 py-2.5 text-[14px] font-medium text-[#A72027]"
+          >
             {error}
           </p>
         )}
 
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button
             type="button"
             disabled={creating}
             onClick={onClose}
-            className="min-h-[32px] rounded-[5px] border border-[#252C3A] px-3.5 py-1.5 text-[12px] text-[#8E96A4] hover:text-[#F3F5F8]"
+            className="surface-pill inline-flex min-h-[48px] items-center justify-center rounded-full px-5 text-[15px] font-semibold active:scale-[0.97] disabled:opacity-50"
           >
             Cancel
           </button>
@@ -279,10 +349,10 @@ export function CreateStripModal({
             type="button"
             disabled={creating}
             onClick={() => void handleLaunch()}
-            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[5px] bg-[#2BD47D] px-4 py-1.5 text-[12px] font-semibold text-[#08120C] hover:bg-[#35de87] disabled:opacity-50"
+            className="wise-cta inline-flex min-h-[48px] items-center justify-center gap-2 px-6 text-[16px] active:scale-[0.97] disabled:opacity-60"
           >
-            {creating && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-            Deploy strip
+            {creating && <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />}
+            {creating ? "Creating…" : "Create market"}
           </button>
         </div>
       </div>

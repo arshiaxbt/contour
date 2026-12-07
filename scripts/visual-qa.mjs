@@ -1,22 +1,35 @@
 #!/usr/bin/env node
 /**
- * CONTOUR v4 — Headless Chromium Visual QA, Core Web Vitals & WCAG 2.1 AA Benchmark Suite
+ * CONTOUR v6 (Wise Neo-Consumer Edition) — Headless Chromium Visual QA,
+ * Core Web Vitals, Motion Graphics & WCAG 2.1 AA Benchmark Suite
  *
  * Measures:
  *   1. Real Core Web Vitals (TTFB, FCP, LCP, session-windowed CLS) + JS/CSS transfer & decoded KB
- *   2. Accessibility & Invariants (lang/title/viewport/main, missing ARIA names, orphaned inputs,
- *      canvas-composited WCAG 2.1 AA contrast ratios, 0px horizontal overflow, tap targets,
- *      zero -0.00/NaN formatting bugs, zero DM Sans requests, zero leaked API keys in DOM)
- *   3. Full 15-feature / 16-view interactive E2E matrix:
- *      01-workbench-desktop, 02-payoff-hover (payoffScrub), 16-payoff-optimizers (payoffOptimizers),
- *      03-cmdk-palette (cmdKPalette), 04-payoff-heatmap (payoffHeatmap),
- *      05-preflight-xray (preflightXRay), 12-express-mode (expressMode),
- *      14-share-card-modal (shareCardModal), 15-network-telemetry (networkTelemetry + OrbitFlare ms),
- *      06-arbitrage-desktop (arbitrageScanner + non-zero mUSDC + alphaScanner),
- *      13-wick-backtester (wickBacktester + real 300-bar feed, zero stuck loading badge),
- *      07-duels-desktop (duels), 08-liquidity-lvr-desktop (liquidityLvr on SOL Dec 16),
- *      09-create-strip-modal (createStripModal), 10-mobile-workbench,
- *      11-mobile-order-drawer (mobileOrderDrawer)
+ *   2. Accessibility & Wise Neo-Consumer Invariants:
+ *      - lang/title/viewport/main, unskipped h1 -> h2 -> h3 outline, ARIA tablist/controls/labelledby integrity,
+ *        zero positive tabindex, missing ARIA names, orphaned inputs
+ *      - Light-canvas-composited WCAG 2.1 AA contrast ratios (>= 4.5:1 normal, >= 3.0:1 large)
+ *      - 0px horizontal overflow, touch/click target sizing, >= 13px anti-micro-text floor
+ *      - Zero raw monospace or banned options jargon on default Beginner Pick view
+ *      - Zero -0.00/NaN formatting bugs, zero DM Sans requests, zero hermes.pyth.network HTTP calls,
+ *        zero leaked API keys in DOM
+ *   3. Full 19-feature CONTOUR v6 E2E & Multimodal Screenshot Matrix:
+ *      - Beginner Pick stage (01-pick-beginner-desktop.png): 4 starter chips, 2x2 tappable zone cards, Wise ticket
+ *      - LiveWinMapMotion (02-live-win-map-scrub.png): interactive price-to-payout scrub + WCAG 2.2.2 Pause/Play
+ *      - Pro Mode Switch + Payoff Curve scrub (03-pro-payoff-curve.png)
+ *      - Closed-form Equalize & Best Edge optimizers (04-pro-payoff-optimizers.png)
+ *      - 2D Price x Time Heatmap (05-pro-payoff-heatmap.png)
+ *      - Solana BPF CU Preflight X-Ray (06-pro-preflight-xray.png)
+ *      - Create Custom Market Modal (07-create-strip-modal.png)
+ *      - Deals / Alpha & Full-Set Scanner + All 27 Markets (08-deals-desktop.png)
+ *      - Safety / 300-bar Dual-Track Replay Motion + WCAG 2.2.2 Pause/Replay (09-safety-replay-desktop.png)
+ *      - 1v1 Friend Challenges / BetVault v2 (10-duels-1v1-desktop.png)
+ *      - My Picks & Earn Pool Fees / Live LP Position (11-my-picks-lp-desktop.png)
+ *      - Cmd+K Command Palette (12-cmdk-palette.png)
+ *      - Wise 2x Retina Share Card Modal (13-share-card-modal.png)
+ *      - Network Telemetry Popover + Live OrbitFlare WSS ms latency (14-network-telemetry.png)
+ *      - Headless Wallet Modal + Roving Tabs & Cyclic Focus Trap (15-wallet-modal.png)
+ *      - Mobile 390x844 Beginner Pick & Vaul Checkout Drawer (16-mobile-pick.png, 17-mobile-order-drawer.png)
  */
 import { chromium } from "playwright";
 import fs from "node:fs";
@@ -24,6 +37,7 @@ import path from "node:path";
 
 const URL_TARGET = process.env.QA_URL || "http://127.0.0.1:4173/";
 const OUT_DIR = process.env.QA_OUT_DIR || path.resolve(process.cwd(), "test-results/visual-qa");
+const SHOWCASE_DIR = process.env.QA_SHOWCASE_DIR || "";
 const STRICT = process.env.QA_STRICT === "1" || process.argv.includes("--strict");
 
 const CWV_BUDGETS = {
@@ -36,25 +50,31 @@ const CWV_BUDGETS = {
 };
 
 const REQUIRED_FEATURES = [
+  "beginnerPickCards",
+  "liveWinMapMotion",
+  "proModeSwitch",
   "payoffScrub",
   "payoffOptimizers",
-  "rovingTabsAndFocusTrap",
-  "cmdKPalette",
   "payoffHeatmap",
   "preflightXRay",
-  "arbitrageScanner",
-  "alphaScanner",
-  "duels",
-  "liquidityLvr",
   "createStripModal",
-  "mobileOrderDrawer",
-  "expressMode",
+  "alphaScanner",
+  "arbitrageScanner",
   "wickBacktester",
+  "duels",
+  "portfolioMyPicks",
+  "liquidityLvr",
+  "rovingTabsAndFocusTrap",
+  "cmdKPalette",
   "shareCardModal",
   "networkTelemetry",
+  "mobileOrderDrawer",
 ];
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
+if (SHOWCASE_DIR) {
+  fs.mkdirSync(SHOWCASE_DIR, { recursive: true });
+}
 
 const CWV_INIT_SCRIPT = () => {
   window.__CONTOUR_CWV__ = {
@@ -163,9 +183,19 @@ async function runA11yAudit(page, surfaceName, isMobile = false) {
         return [r, g, b, a / 255];
       };
 
+      // Wise Neo-Consumer Sage Mist (#E8EBE6) light-canvas root fallback
+      const rootBg = (() => {
+        for (const rootEl of [document.body, document.documentElement]) {
+          if (!rootEl) continue;
+          const c = parseColor(window.getComputedStyle(rootEl).backgroundColor);
+          if (c[3] > 0) return [c[0], c[1], c[2], 1];
+        }
+        return [232, 235, 230, 1];
+      })();
+
       const compositeOver = (fg, bg) => {
         const a = fg[3] + bg[3] * (1 - fg[3]);
-        if (a <= 0) return [11, 13, 17, 1];
+        if (a <= 0) return rootBg;
         return [
           Math.round((fg[0] * fg[3] + bg[0] * bg[3] * (1 - fg[3])) / a),
           Math.round((fg[1] * fg[3] + bg[1] * bg[3] * (1 - fg[3])) / a),
@@ -183,7 +213,7 @@ async function runA11yAudit(page, surfaceName, isMobile = false) {
           if (rgba[3] >= 0.999) break;
           cur = cur.parentElement;
         }
-        let acc = [11, 13, 17, 1];
+        let acc = rootBg;
         for (let i = layers.length - 1; i >= 0; i--) {
           acc = compositeOver(layers[i], acc);
         }
@@ -213,12 +243,16 @@ async function runA11yAudit(page, surfaceName, isMobile = false) {
       }
       if (!document.querySelector("main")) globalIssues.push("Missing <main> landmark");
 
+      if (luminance(rootBg) < 0.65) {
+        globalIssues.push(`Root canvas is not Wise Light (#E8EBE6 expected, got rgb(${rootBg.slice(0, 3).join(",")}))`);
+      }
+
       const htmlDump = document.documentElement.innerHTML || "";
       if (/[?&]api[-_]key=[A-Za-z0-9_-]{6,}|\bORBIT-[A-Z0-9]{6,}\b/i.test(htmlDump)) {
         globalIssues.push("Leaked API key or api_key query param detected in DOM");
       }
 
-      // Heading hierarchy check (h1 -> h2 -> h3, no skipped levels, >=1 page h1 when background is not inert behind a portal modal)
+      // Heading hierarchy check (h1 -> h2 -> h3, no skipped levels, exactly 1 visible page h1 unless hidden behind modal portal)
       const hasPortalModalHidingBackground =
         Array.from(document.querySelectorAll("h1")).some((h) =>
           Boolean(h.closest('[aria-hidden="true"], [inert]')),
@@ -337,6 +371,9 @@ async function runA11yAudit(page, surfaceName, isMobile = false) {
 
       const lowContrast = [];
       const badNumbers = [];
+      const tinyText = [];
+      let minFontSizePx = Infinity;
+
       const candidates = document.querySelectorAll("button, a, label, th, td, h1, h2, h3, span, p, div");
       for (const el of candidates) {
         if (
@@ -362,12 +399,16 @@ async function runA11yAudit(page, surfaceName, isMobile = false) {
           badNumbers.push({ element: describeEl(el), text: joinedDirect.slice(0, 48) });
         }
 
-        // Contrast check matches text-bearing semantic elements
         if (el.tagName === "DIV" && el.children.length > 0) continue;
 
         const st = window.getComputedStyle(el);
         const fontSize = parseFloat(st.fontSize) || 12;
         const fontWeight = parseInt(st.fontWeight, 10) || 400;
+        if (fontSize < minFontSizePx) minFontSizePx = fontSize;
+        if (fontSize < 12.5 && tinyText.length < 15) {
+          tinyText.push({ element: describeEl(el), fontSizePx: fontSize });
+        }
+
         const isLarge = fontSize >= 24 || (fontSize >= 18.66 && fontWeight >= 700);
         const minRatio = isLarge ? 3.0 : 4.5;
 
@@ -382,6 +423,8 @@ async function runA11yAudit(page, surfaceName, isMobile = false) {
             ratio: Number(ratio.toFixed(2)),
             required: minRatio,
             fontSizePx: fontSize,
+            fg: `rgb(${fg.slice(0, 3).join(",")})`,
+            bg: `rgb(${bg.slice(0, 3).join(",")})`,
           });
         }
       }
@@ -409,6 +452,7 @@ async function runA11yAudit(page, surfaceName, isMobile = false) {
           0,
           Math.round(document.documentElement.scrollWidth - window.innerWidth),
         ),
+        minFontSizePx: minFontSizePx === Infinity ? null : Number(minFontSizePx.toFixed(1)),
         globalIssues,
         missingAriaCount: missingAria.length,
         missingAria,
@@ -420,6 +464,8 @@ async function runA11yAudit(page, surfaceName, isMobile = false) {
         undersizedTargets,
         badNumbersCount: badNumbers.length,
         badNumbers,
+        tinyTextCount: tinyText.length,
+        tinyText,
       };
     },
     { surface: surfaceName, mobile: isMobile },
@@ -521,9 +567,11 @@ try {
   });
 
   await page.goto(URL_TARGET, { waitUntil: "domcontentloaded", timeout: 30_000 });
-  await page.waitForSelector("canvas", { timeout: 15_000 });
+  await page.waitForSelector('main h2, [data-testid="zone-card-0"], [data-testid="live-win-map"]', {
+    timeout: 15_000,
+  });
   await page
-    .waitForFunction(() => document.querySelectorAll("nav button").length >= 2, { timeout: 12_000 })
+    .waitForFunction(() => document.querySelectorAll("nav button").length >= 3, { timeout: 12_000 })
     .catch(() => {});
   await page.waitForTimeout(2200);
 
@@ -581,165 +629,628 @@ try {
     allSessionAssets: networkAssets,
   };
 
-  const snap = async (filename) => {
+  const snap = async (filename, fullPage = false, showcaseName = "") => {
     const full = path.join(OUT_DIR, filename);
-    await page.screenshot({ path: full, fullPage: false });
+    await page.screenshot({ path: full, fullPage });
     report.screenshots.push(full);
+    if (SHOWCASE_DIR && showcaseName) {
+      await page.screenshot({ path: path.join(SHOWCASE_DIR, showcaseName), fullPage: false });
+    }
   };
 
-  // 1. Desktop Workbench (Pro Default)
-  await snap("01-workbench-desktop.png");
-  report.a11y.push(await runA11yAudit(page, "desktop-workbench", false));
+  // 1. Default Beginner `Pick` Stage (Wise Neo-Consumer Light, 2x2 Zone Cards, Wise Conversion Ticket, Zero Jargon/Monospace)
+  await snap("01-pick-beginner-desktop.png", false, "v6-01-pick-beginner.png");
+  report.a11y.push(await runA11yAudit(page, "desktop-pick-beginner", false));
 
-  // 2. Payoff Scrub + Hotkeys (scoped to payoff-svg + scrollIntoViewIfNeeded)
-  await page.keyboard.press("2");
-  await page.waitForTimeout(150);
-  await page.keyboard.press("1");
-  await page.waitForTimeout(150);
-  const payoffSvg = await firstVisible(page, [
-    page.getByTestId("payoff-svg"),
-    page.locator('svg[role="img"]'),
-  ]);
-  if (payoffSvg) {
-    await payoffSvg.scrollIntoViewIfNeeded();
-    const svgBox = await payoffSvg.boundingBox();
-    if (svgBox && svgBox.width > 0 && svgBox.height > 0) {
-      await page.mouse.move(svgBox.x + svgBox.width * 0.78, svgBox.y + svgBox.height * 0.48);
-      await page.waitForTimeout(250);
-      await snap("02-payoff-hover.png");
-      report.features.payoffScrub = { status: "passed" };
-    } else {
-      report.features.payoffScrub = { status: "failed", reason: "Payoff SVG bounding box is empty" };
-    }
-  } else {
-    report.features.payoffScrub = { status: "failed", reason: "Payoff SVG not found" };
-  }
-
-  // 2b. Closed-Form Payoff Optimizers (optimize-equalize & optimize-kelly)
-  const equalizeBtn = await firstVisible(page, [page.getByTestId("optimize-equalize")]);
-  const kellyBtn = await firstVisible(page, [page.getByTestId("optimize-kelly")]);
-  if (equalizeBtn && kellyBtn) {
-    try {
-      await equalizeBtn.scrollIntoViewIfNeeded();
-      await equalizeBtn.click();
-      await page.waitForTimeout(200);
-      report.a11y.push(await runA11yAudit(page, "desktop-payoff-equalize", false));
-
-      await kellyBtn.scrollIntoViewIfNeeded();
-      await kellyBtn.click();
-      await page.waitForTimeout(200);
-      await snap("16-payoff-optimizers.png");
-      report.a11y.push(await runA11yAudit(page, "desktop-payoff-kelly", false));
-
-      // Restore clean Straddle preset for subsequent deterministic views
-      await page.keyboard.press("1");
-      await page.waitForTimeout(150);
-      report.features.payoffOptimizers = { status: "passed" };
-    } catch (err) {
-      report.features.payoffOptimizers = {
-        status: "failed",
-        reason: `Payoff optimizer click failed: ${err.message}`,
-      };
-    }
-  } else {
-    report.features.payoffOptimizers = {
-      status: "missing",
-      reason: `Missing optimizer button(s): equalize=${Boolean(equalizeBtn)}, kelly=${Boolean(kellyBtn)}`,
-    };
-  }
-
-  // 2c. WAI-ARIA Keyboard Roving Tab Navigation (ArrowRight / Home) & Modal Focus Trap + Return-Focus
   try {
-    const blotterTablist = page.locator('[role="tablist"][aria-label*="blotter" i]').first();
-    if ((await blotterTablist.count()) === 0) {
-      throw new Error('Blotter [role="tablist"] not found');
-    }
-    const initialTab = blotterTablist.locator('[role="tab"][aria-selected="true"]').first();
-    await initialTab.scrollIntoViewIfNeeded();
-    await initialTab.focus();
-    const initialTabText = ((await initialTab.innerText()) || "").trim();
+    const beginnerDiag = await page.evaluate(() => {
+      const isVisible = (el) => {
+        if (!el || el.closest('[aria-hidden="true"]')) return false;
+        let cur = el;
+        while (cur && cur.nodeType === 1) {
+          const st = window.getComputedStyle(cur);
+          if (st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) return false;
+          cur = cur.parentElement;
+        }
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
 
-    await page.keyboard.press("ArrowRight");
-    await page.waitForTimeout(200);
-    const afterRight = await page.evaluate(() => {
-      const ae = document.activeElement;
+      const zoneCards = [0, 1, 2, 3]
+        .map((i) => document.querySelector(`[data-testid="zone-card-${i}"]`))
+        .filter((el) => isVisible(el));
+      const executeBtn = document.querySelector('[data-testid="primary-execute-btn"]');
+      const payoffChartVisibleByDefault = isVisible(document.querySelector('[data-testid="payoff-svg"]'));
+
+      const mainText = (document.querySelector("main")?.innerText || "").trim();
+      const bannedJargonMatch = mainText.match(
+        /\b(?:Volatility Strip|Dutch-Book|Breakout Straddle|Iron Condor|Bull Convexity|Intra-Horizon)\b/i,
+      );
+
+      const monospaceOffenders = [];
+      for (const el of document.querySelectorAll("main h2, main h3, main button, main label, main span, main p")) {
+        if (!isVisible(el) || el.closest(".sr-only")) continue;
+        const ff = window.getComputedStyle(el).fontFamily || "";
+        if (/JetBrains\s*Mono|Fira\s*Code|SFMono|ui-monospace/i.test(ff) && monospaceOffenders.length < 5) {
+          monospaceOffenders.push(`${el.tagName.toLowerCase()}("${(el.innerText || "").trim().slice(0, 28)}")`);
+        }
+      }
+
       return {
-        role: ae?.getAttribute("role") || "",
-        ariaSelected: ae?.getAttribute("aria-selected") || "",
-        text: (ae?.textContent || "").trim(),
-        inBlotter: Boolean(ae?.closest('[role="tablist"]')),
+        zoneCount: zoneCards.length,
+        pressedZones: zoneCards.map((el) => el.getAttribute("aria-pressed")),
+        hasExecuteBtn: isVisible(executeBtn),
+        executeText: (executeBtn?.innerText || "").trim(),
+        payoffChartVisibleByDefault,
+        bannedJargon: bannedJargonMatch ? bannedJargonMatch[0] : null,
+        monospaceOffenders,
       };
     });
 
-    // Return to first blotter tab (Positions) via Home key
-    await page.keyboard.press("Home");
-    await page.waitForTimeout(200);
-
-    if (!afterRight.inBlotter || afterRight.role !== "tab" || afterRight.text === initialTabText) {
-      throw new Error(
-        `Blotter ArrowRight roving focus failed (before="${initialTabText}", after=${JSON.stringify(afterRight)})`,
-      );
+    if (beginnerDiag.zoneCount < 4) {
+      throw new Error(`Expected 4 visible price-zone cards, found ${beginnerDiag.zoneCount}`);
+    }
+    if (!beginnerDiag.hasExecuteBtn) {
+      throw new Error('Missing visible Wise primary CTA [data-testid="primary-execute-btn"]');
+    }
+    if (beginnerDiag.payoffChartVisibleByDefault) {
+      throw new Error("Pro X/Y payoff chart should be collapsed by default in Beginner Pick mode");
+    }
+    if (beginnerDiag.bannedJargon) {
+      throw new Error(`Banned quant jargon "${beginnerDiag.bannedJargon}" visible on default Beginner Pick view`);
+    }
+    if (beginnerDiag.monospaceOffenders.length > 0) {
+      throw new Error(`Monospace font found on Beginner Pick view: ${beginnerDiag.monospaceOffenders.join(", ")}`);
     }
 
-    // Verify modal Tab focus-trap & Escape focus restoration on HeadlessWalletModal
-    const walletTrigger = await firstVisible(page, [page.getByTestId("wallet-collateral-trigger")]);
-    if (!walletTrigger) {
-      throw new Error('[data-testid="wallet-collateral-trigger"] not found for focus-trap check');
+    // Toggle zone-card-1 ON and restore starter preset
+    const zone1 = page.getByTestId("zone-card-1").first();
+    const beforePressed = await zone1.getAttribute("aria-pressed");
+    await zone1.click();
+    await page.waitForTimeout(180);
+    const afterPressed = await zone1.getAttribute("aria-pressed");
+    if (beforePressed === afterPressed) {
+      throw new Error(`Tapping zone-card-1 did not toggle aria-pressed (stayed ${afterPressed})`);
     }
-    await walletTrigger.focus();
-    await walletTrigger.click();
-    const walletDialog = page
-      .locator('[data-testid="headless-wallet-modal"], dialog[open], [role="dialog"]')
-      .first();
-    await walletDialog.waitFor({ state: "visible", timeout: 5_000 });
-    await page.waitForTimeout(200);
-    report.a11y.push(await runA11yAudit(page, "desktop-wallet-modal", false));
-
-    let escapedTrap = false;
-    for (let step = 0; step < 10; step++) {
-      await page.keyboard.press("Tab");
-      const inside = await walletDialog.evaluate((dlg) =>
-        Boolean(document.activeElement && dlg.contains(document.activeElement)),
-      );
-      if (!inside) {
-        escapedTrap = true;
-        break;
-      }
-    }
-    if (escapedTrap) {
-      await page.keyboard.press("Escape").catch(() => {});
-      throw new Error("Tab focus escaped HeadlessWalletModal focus trap");
+    // Restore default Big move / Straddle starter idea
+    const bigMoveChip = await firstVisible(page, [
+      page.getByTestId("starter-straddle"),
+      page.getByRole("button", { name: /big move/i }),
+    ]);
+    if (bigMoveChip) {
+      await bigMoveChip.click();
+      await page.waitForTimeout(180);
+    } else {
+      await zone1.click();
+      await page.waitForTimeout(180);
     }
 
-    await page.keyboard.press("Escape");
-    await walletDialog.waitFor({ state: "hidden", timeout: 5_000 });
-    await page.waitForTimeout(100);
-    const restoredTestId = await page.evaluate(
-      () => document.activeElement?.getAttribute("data-testid") || "",
-    );
-    if (restoredTestId !== "wallet-collateral-trigger") {
-      throw new Error(
-        `Focus did not restore to wallet-collateral-trigger on Escape (active testid="${restoredTestId}")`,
-      );
-    }
-
-    report.features.rovingTabsAndFocusTrap = { status: "passed" };
-  } catch (err) {
-    report.features.rovingTabsAndFocusTrap = {
-      status: "failed",
-      reason: err.message,
+    report.features.beginnerPickCards = {
+      status: "passed",
+      zoneCards: beginnerDiag.zoneCount,
+      cta: beginnerDiag.executeText,
     };
-    await page.keyboard.press("Escape").catch(() => {});
+  } catch (err) {
+    report.features.beginnerPickCards = { status: "failed", reason: err.message };
   }
 
-  // 3. Cmd+K Command Palette (wait for lazy chunk hydration before fallback; Escape + wait hidden)
+  // 2. Signature Motion Graphic #1: LiveWinMapMotion (scrub + WCAG 2.2.2 Pause/Play toggle)
+  const winMap = await firstVisible(page, [page.getByTestId("live-win-map")]);
+  if (winMap) {
+    try {
+      await winMap.scrollIntoViewIfNeeded();
+      const wmBox = await winMap.boundingBox();
+      if (!wmBox || wmBox.width <= 0 || wmBox.height <= 0) {
+        throw new Error('[data-testid="live-win-map"] has empty bounding box');
+      }
+      // Hover/scrub across right winning zone of LiveWinMapMotion bottom slider
+      const winSlider = await firstVisible(page, [winMap.locator('[role="slider"]')]);
+      const targetBox = (winSlider ? await winSlider.boundingBox() : null) || wmBox;
+      await page.mouse.move(targetBox.x + targetBox.width * 0.88, targetBox.y + targetBox.height * 0.5);
+      await page.waitForTimeout(240);
+      await snap("02-live-win-map-scrub.png");
+      report.a11y.push(await runA11yAudit(page, "desktop-live-win-map", false));
+
+      const pauseBtn = await firstVisible(page, [
+        winMap.getByTestId("win-map-pause-toggle"),
+        winMap.locator('button[aria-label*="pause" i], button[aria-label*="play" i]'),
+      ]);
+      if (!pauseBtn) {
+        throw new Error("LiveWinMapMotion missing WCAG 2.2.2 keyboard-accessible Pause/Play button");
+      }
+      const labelBefore = (await pauseBtn.getAttribute("aria-label")) || "";
+      await pauseBtn.click();
+      await page.waitForTimeout(150);
+      const labelAfter = (await pauseBtn.getAttribute("aria-label")) || "";
+      await pauseBtn.click();
+      await page.waitForTimeout(100);
+      if (labelBefore && labelAfter && labelBefore === labelAfter) {
+        const pressedAfter = await pauseBtn.getAttribute("aria-pressed");
+        if (pressedAfter === null) {
+          throw new Error(`LiveWinMapMotion Pause toggle did not update aria-label or aria-pressed ("${labelAfter}")`);
+        }
+      }
+
+      report.features.liveWinMapMotion = {
+        status: "passed",
+        size: { width: Math.round(wmBox.width), height: Math.round(wmBox.height) },
+      };
+    } catch (err) {
+      report.features.liveWinMapMotion = { status: "failed", reason: err.message };
+    }
+  } else {
+    report.features.liveWinMapMotion = {
+      status: "missing",
+      reason: '[data-testid="live-win-map"] not found on Pick view',
+    };
+  }
+
+  // 3. Optional `Pro` Mode Switch -> Expands Payoff Curve, Optimizers, 2D Heatmap, CU X-Ray & Custom Market Creator
+  const proSwitch = await firstVisible(page, [
+    page.getByTestId("pro-mode-switch"),
+    page.getByRole("switch", { name: /pro/i }),
+    page.getByTestId("toggle-pro-mode"),
+  ]);
+  if (proSwitch) {
+    try {
+      await proSwitch.click();
+      await page.getByTestId("payoff-svg").first().waitFor({ state: "visible", timeout: 5_000 });
+      await page.waitForTimeout(300);
+
+      // 3a. Payoff Curve Scrub
+      const payoffSvg = await firstVisible(page, [page.getByTestId("payoff-svg")]);
+      if (payoffSvg) {
+        await payoffSvg.scrollIntoViewIfNeeded();
+        const svgBox = await payoffSvg.boundingBox();
+        if (svgBox && svgBox.width > 0 && svgBox.height > 0) {
+          await page.mouse.move(svgBox.x + svgBox.width * 0.78, svgBox.y + svgBox.height * 0.48);
+          await page.waitForTimeout(250);
+          await snap("03-pro-payoff-curve.png");
+          report.a11y.push(await runA11yAudit(page, "desktop-pro-payoff-curve", false));
+          report.features.payoffScrub = { status: "passed" };
+        } else {
+          report.features.payoffScrub = { status: "failed", reason: "Payoff SVG bounding box is empty" };
+        }
+      } else {
+        report.features.payoffScrub = { status: "failed", reason: "Payoff SVG not visible in Pro mode" };
+      }
+
+      // 3b. Closed-Form Payoff Optimizers (Equalize & Kelly / Best Edge)
+      const equalizeBtn = await firstVisible(page, [
+        page.getByTestId("optimize-equalize"),
+        page.getByTestId("equalize-btn"),
+        page.getByRole("button", { name: /equalize/i }),
+      ]);
+      const kellyBtn = await firstVisible(page, [
+        page.getByTestId("optimize-kelly"),
+        page.getByTestId("kelly-btn"),
+        page.getByRole("button", { name: /best (?:edge|odds)|kelly/i }),
+      ]);
+      if (equalizeBtn && kellyBtn) {
+        try {
+          await equalizeBtn.scrollIntoViewIfNeeded();
+          await equalizeBtn.click();
+          await page.waitForTimeout(200);
+          report.a11y.push(await runA11yAudit(page, "desktop-pro-equalize", false));
+
+          await kellyBtn.scrollIntoViewIfNeeded();
+          await kellyBtn.click();
+          await page.waitForTimeout(200);
+          await snap("04-pro-payoff-optimizers.png");
+          report.a11y.push(await runA11yAudit(page, "desktop-pro-kelly", false));
+
+          const bigMoveChip = await firstVisible(page, [
+            page.getByTestId("starter-straddle"),
+            page.getByRole("button", { name: /big move/i }),
+          ]);
+          if (bigMoveChip) {
+            await bigMoveChip.scrollIntoViewIfNeeded();
+            await bigMoveChip.click();
+            await page.waitForTimeout(350);
+          }
+          report.features.payoffOptimizers = { status: "passed" };
+        } catch (err) {
+          report.features.payoffOptimizers = { status: "failed", reason: err.message };
+        }
+      } else {
+        report.features.payoffOptimizers = {
+          status: "missing",
+          reason: `Missing optimizer button(s): equalize=${Boolean(equalizeBtn)}, kelly=${Boolean(kellyBtn)}`,
+        };
+      }
+
+      // 3c. 2D Price x Time Heatmap
+      const heatmapToggle = await firstVisible(page, [
+        page.getByTestId("toggle-heatmap"),
+        page.getByRole("tab", { name: /heatmap/i }),
+        page.getByRole("button", { name: /heatmap/i }),
+      ]);
+      if (heatmapToggle) {
+        await heatmapToggle.scrollIntoViewIfNeeded();
+        await heatmapToggle.click();
+        await page.waitForTimeout(350);
+        const heatmapSurface = await firstVisible(page, [page.getByTestId("payoff-heatmap")]);
+        if (heatmapSurface) {
+          await heatmapSurface.scrollIntoViewIfNeeded();
+          const hmBox = await heatmapSurface.boundingBox();
+          if (hmBox && hmBox.width > 0 && hmBox.height > 0) {
+            await page.mouse.move(hmBox.x + hmBox.width * 0.65, hmBox.y + hmBox.height * 0.35);
+            await page.waitForTimeout(200);
+            await snap("05-pro-payoff-heatmap.png");
+            report.a11y.push(await runA11yAudit(page, "desktop-pro-heatmap", false));
+            report.features.payoffHeatmap = { status: "passed" };
+          } else {
+            report.features.payoffHeatmap = { status: "failed", reason: "Heatmap surface has empty bounding box" };
+          }
+        } else {
+          report.features.payoffHeatmap = { status: "failed", reason: "Heatmap surface not rendered" };
+        }
+        const curveToggle = await firstVisible(page, [
+          page.getByTestId("toggle-curve"),
+          page.getByRole("tab", { name: /curve/i }),
+          page.getByRole("button", { name: /curve/i }),
+        ]);
+        if (curveToggle) await curveToggle.click();
+        await page.waitForTimeout(150);
+      } else {
+        report.features.payoffHeatmap = { status: "missing", reason: "Heatmap toggle missing in Pro mode" };
+      }
+
+      // 3d. Solana BPF Compute Unit Preflight X-Ray
+      let xrayTrigger = await firstVisible(page, [
+        page.getByTestId("preflight-xray-trigger"),
+        page.getByTestId("xray-toggle"),
+      ]);
+      if (!xrayTrigger) {
+        const detailsToggle = await firstVisible(page, [page.getByTestId("order-details-toggle")]);
+        if (detailsToggle) {
+          await detailsToggle.scrollIntoViewIfNeeded();
+          await detailsToggle.click();
+          await page.waitForTimeout(200);
+          xrayTrigger = await firstVisible(page, [
+            page.getByTestId("preflight-xray-trigger"),
+            page.getByTestId("xray-toggle"),
+          ]);
+        }
+      }
+      if (xrayTrigger) {
+        await xrayTrigger.scrollIntoViewIfNeeded();
+        await xrayTrigger.click();
+        await page.waitForTimeout(1500);
+        const xrayPanel = await firstVisible(page, [page.getByTestId("preflight-xray")]);
+        if (xrayPanel) {
+          await xrayPanel.scrollIntoViewIfNeeded();
+          await page.waitForTimeout(180);
+        }
+        await snap("06-pro-preflight-xray.png", false, "v6-02-pick-pro-mode.png");
+        report.a11y.push(await runA11yAudit(page, "desktop-pro-preflight-xray", false));
+        report.features.preflightXRay = xrayPanel
+          ? { status: "passed" }
+          : { status: "failed", reason: "Preflight X-Ray panel did not render" };
+        await xrayTrigger.scrollIntoViewIfNeeded();
+        await xrayTrigger.click();
+        await page.waitForTimeout(150);
+      } else {
+        report.features.preflightXRay = { status: "missing", reason: "X-Ray trigger missing" };
+      }
+
+      // 3e. Create Custom Market Modal
+      const newStripBtn = await firstVisible(page, [
+        page.getByTestId("create-strip-trigger"),
+        page.getByRole("button", { name: /custom market|create.*market|new strip|create.*strip/i }),
+      ]);
+      if (newStripBtn) {
+        await newStripBtn.scrollIntoViewIfNeeded();
+        await newStripBtn.click();
+        const createDialog = page.locator('[data-testid="create-strip-modal"], [role="dialog"]').first();
+        try {
+          await createDialog.waitFor({ state: "visible", timeout: 8_000 });
+          await page.waitForTimeout(250);
+          await snap("07-create-strip-modal.png");
+          report.a11y.push(await runA11yAudit(page, "desktop-create-strip-modal", false));
+          await page.keyboard.press("Escape");
+          await createDialog.waitFor({ state: "hidden", timeout: 5_000 });
+          report.features.createStripModal = { status: "passed" };
+        } catch (err) {
+          report.features.createStripModal = {
+            status: "failed",
+            reason: `Create market modal failed: ${err.message}`,
+          };
+          await page.keyboard.press("Escape").catch(() => {});
+        }
+      } else {
+        report.features.createStripModal = { status: "missing", reason: "Create custom market trigger not found" };
+      }
+
+      // Toggle Pro switch back OFF and verify clean return to calm Beginner Pick view
+      const proSwitchBack = await firstVisible(page, [
+        page.getByTestId("pro-mode-switch"),
+        page.getByRole("switch", { name: /pro/i }),
+        page.getByTestId("toggle-pro-mode"),
+      ]);
+      if (proSwitchBack) {
+        await proSwitchBack.scrollIntoViewIfNeeded();
+        await proSwitchBack.click();
+      }
+      await page.getByTestId("payoff-svg").first().waitFor({ state: "hidden", timeout: 4_000 });
+      await page.waitForTimeout(180);
+      report.features.proModeSwitch = { status: "passed" };
+    } catch (err) {
+      report.features.proModeSwitch = { status: "failed", reason: err.message };
+    }
+  } else {
+    report.features.proModeSwitch = {
+      status: "missing",
+      reason: '[data-testid="pro-mode-switch"] not found',
+    };
+  }
+
+  // 4. `Deals` Top-Level View (AlphaScannerPanel + Full-Set / All 27 Markets + Funded Demo Balance Check)
+  const navDeals = await firstVisible(page, [
+    page.getByTestId("nav-deals"),
+    page.locator("nav").getByRole("button", { name: /^deals|best deals/i }),
+  ]);
+  if (navDeals) {
+    await navDeals.click();
+    const alphaPanel = page.getByTestId("alpha-scanner-panel").first();
+    try {
+      await alphaPanel.waitFor({ state: "visible", timeout: 6_000 });
+      await page.waitForTimeout(350);
+      await snap("08-deals-desktop.png", false, "v6-03-deals.png");
+      report.a11y.push(await runA11yAudit(page, "desktop-deals", false));
+
+      const alphaText = ((await alphaPanel.innerText()) || "").trim();
+      const hasEdgeCards = /edge|odds|deal/i.test(alphaText) && /solana|bitcoin|ethereum|sol|btc|eth/i.test(alphaText);
+      if (!hasEdgeCards) {
+        report.features.alphaScanner = {
+          status: "failed",
+          reason: "Deals view missing live edge / odds cards",
+        };
+      } else {
+        report.features.alphaScanner = { status: "passed" };
+      }
+
+      // Expand "All markets" disclosure if present and verify multi-market directory & non-zero demo balance
+      const allMarketsToggle = await firstVisible(page, [
+        alphaPanel.getByRole("button", { name: /all markets/i }),
+        alphaPanel.locator("summary", { hasText: /all markets/i }),
+      ]);
+      if (allMarketsToggle) {
+        await allMarketsToggle.scrollIntoViewIfNeeded();
+        await allMarketsToggle.click();
+        await page.waitForTimeout(250);
+        report.a11y.push(await runA11yAudit(page, "desktop-deals-all-markets", false));
+      }
+
+      const walletDiag = await page.evaluate(() => {
+        const walletBtn =
+          document.querySelector('[data-testid="wallet-connect-trigger"]') ||
+          document.querySelector('[data-testid="wallet-collateral-trigger"]');
+        const walletText = (walletBtn?.textContent || "").replace(/\s+/g, " ").trim();
+        const numMatch = walletText.replace(/,/g, "").match(/\$?\s*([0-9]+(?:\.[0-9]+)?)/);
+        const balance = numMatch ? Number(numMatch[1]) : null;
+        const bodyText = document.body.innerText || "";
+        const showsZeroWarning = /Wallet holds 0(?:\.00)?\s*mUSDC/i.test(bodyText);
+        const rowCount = document.querySelectorAll('[data-testid="alpha-scanner-panel"] tr').length;
+        return { walletText, balance, showsZeroWarning, rowCount };
+      });
+
+      if (walletDiag.showsZeroWarning || (walletDiag.balance !== null && walletDiag.balance <= 0)) {
+        report.features.arbitrageScanner = {
+          status: "failed",
+          reason: `Wallet balance appears empty or shows 0 mUSDC warning (pill="${walletDiag.walletText}")`,
+        };
+      } else {
+        report.features.arbitrageScanner = {
+          status: "passed",
+          walletPill: walletDiag.walletText,
+          tableRows: walletDiag.rowCount,
+        };
+      }
+    } catch (err) {
+      report.features.alphaScanner = { status: "failed", reason: err.message };
+      report.features.arbitrageScanner = { status: "failed", reason: err.message };
+    }
+  } else {
+    report.features.alphaScanner = { status: "missing", reason: '[data-testid="nav-deals"] not found' };
+    report.features.arbitrageScanner = { status: "missing", reason: '[data-testid="nav-deals"] not found' };
+  }
+
+  // 5. `Safety` Top-Level View — Signature Motion Graphic #2 (300-Bar Dual-Track Replay + WCAG 2.2.2 Toggle)
+  const navSafety = await firstVisible(page, [
+    page.getByTestId("nav-safety"),
+    page.getByTestId("tab-wick-backtester"),
+    page.locator("nav").getByRole("button", { name: /^safety|no liquidation/i }),
+  ]);
+  if (navSafety) {
+    await navSafety.click();
+    const wickPanel = page.getByTestId("wick-backtester").first();
+    try {
+      await wickPanel.waitFor({ state: "visible", timeout: 8_000 });
+      await page
+        .waitForFunction(
+          () => {
+            const el = document.querySelector('[data-testid="wick-backtester"]');
+            if (!el) return false;
+            const txt = el.innerText || "";
+            return !/Loading 72h feed/i.test(txt) && txt.trim().length > 40;
+          },
+          { timeout: 8_000 },
+        )
+        .catch(() => {});
+
+      const autoPresetBtn = await firstVisible(page, [page.getByTestId("wick-preset-auto")]);
+      if (autoPresetBtn) {
+        await autoPresetBtn.click();
+        await page.waitForTimeout(350);
+      }
+
+      const replayToggle = await firstVisible(page, [
+        page.getByTestId("safety-replay-toggle"),
+        wickPanel.locator('button[aria-label*="pause" i], button[aria-label*="replay" i], button[aria-label*="play" i]'),
+      ]);
+      if (!replayToggle) {
+        throw new Error('Safety view missing WCAG 2.2.2 [data-testid="safety-replay-toggle"] control');
+      }
+      await replayToggle.click();
+      await page.waitForTimeout(180);
+
+      // Advance replay scrubber to ~72% (post-flash-wick) so 10x Leverage ($0 liquidated) vs Protected Contour Pick callouts are both visible
+      const replaySlider = await firstVisible(page, [wickPanel.locator('[role="slider"]')]);
+      if (replaySlider) {
+        const rsBox = await replaySlider.boundingBox();
+        if (rsBox && rsBox.width > 0 && rsBox.height > 0) {
+          await page.mouse.click(rsBox.x + rsBox.width * 0.72, rsBox.y + rsBox.height * 0.5);
+          await page.waitForTimeout(220);
+        }
+      }
+
+      const wickText = ((await wickPanel.innerText()) || "").trim();
+      const wickSvg = wickPanel.locator("svg").first();
+      const wickSvgBox = (await wickSvg.count()) > 0 ? await wickSvg.boundingBox() : null;
+
+      await snap("09-safety-replay-desktop.png", false, "v6-04-safety-motion.png");
+      report.a11y.push(await runA11yAudit(page, "desktop-safety-replay", false));
+
+      const stillLoading = /Loading 72h feed/i.test(wickText);
+      const hasComparison = /(?:leverage|perp|10x)/i.test(wickText) && /contour/i.test(wickText);
+      const hasGraphic = Boolean(wickSvgBox && wickSvgBox.width > 0 && wickSvgBox.height > 0 && /%/.test(wickText));
+
+      if (stillLoading) {
+        report.features.wickBacktester = {
+          status: "failed",
+          reason: '"Loading 72h feed" stuck state still visible in Safety view',
+        };
+      } else if (!hasComparison || !hasGraphic) {
+        report.features.wickBacktester = {
+          status: "failed",
+          reason: "Safety replay missing dual-track SVG graphic or Leverage vs Contour comparison",
+        };
+      } else {
+        report.features.wickBacktester = { status: "passed" };
+      }
+    } catch (err) {
+      report.features.wickBacktester = { status: "failed", reason: err.message };
+    }
+  } else {
+    report.features.wickBacktester = { status: "missing", reason: '[data-testid="nav-safety"] not found' };
+  }
+
+  // 6. `1v1` Top-Level View — Challenge a Friend (BetVault v2)
+  const navDuels = await firstVisible(page, [
+    page.getByTestId("nav-duels"),
+    page.locator("nav").getByRole("button", { name: /^1v1|challenge|duels/i }),
+  ]);
+  if (navDuels) {
+    await navDuels.click();
+    await page.waitForTimeout(900);
+    await snap("10-duels-1v1-desktop.png", true, "v6-05-1v1-duels.png");
+    report.a11y.push(await runA11yAudit(page, "desktop-duels-1v1", false));
+    const duelsText = await page.evaluate(() => (document.querySelector("main")?.innerText || "").trim());
+    if (/1v1|challenge|yes|no/i.test(duelsText)) {
+      report.features.duels = { status: "passed" };
+    } else {
+      report.features.duels = { status: "failed", reason: "1v1 view rendered without BetVault challenge cards" };
+    }
+  } else {
+    report.features.duels = { status: "missing", reason: '[data-testid="nav-duels"] not found' };
+  }
+
+  // 7. `My Picks` & `Earn Pool Fees` (PortfolioPanel + QuantLabPanel + Roving Tablist Check)
+  let rovingTabPassed = false;
+  let rovingTabReason = "No visible [role='tablist'] with >=2 tabs tested yet";
+  const navPicks = await firstVisible(page, [
+    page.getByTestId("nav-picks"),
+    page.locator("nav").getByRole("button", { name: /my picks|portfolio/i }),
+  ]);
+  if (navPicks) {
+    await navPicks.click();
+    await page.waitForTimeout(900);
+    await snap("11-my-picks-lp-desktop.png", true, "v6-06-my-picks-lp.png");
+    report.a11y.push(await runA11yAudit(page, "desktop-my-picks-lp", false));
+
+    const picksDiag = await page.evaluate(() => {
+      const mainTxt = (document.querySelector("main")?.innerText || "").trim();
+      const hasTapeOrPicks =
+        Boolean(document.querySelector('[data-testid="pm-amm-global-tape"]')) ||
+        /active picks|recent solana activity|my picks/i.test(mainTxt);
+      const lpBadge = document.querySelector('[data-testid="live-lp-position-badge"]');
+      const hasEarnPool = Boolean(lpBadge) || /earn pool fees|add funds|pool snapshot/i.test(mainTxt);
+      return {
+        hasTapeOrPicks,
+        hasEarnPool,
+        lpBadgeText: (lpBadge?.textContent || "").trim(),
+      };
+    });
+
+    report.features.portfolioMyPicks = picksDiag.hasTapeOrPicks
+      ? { status: "passed" }
+      : { status: "failed", reason: "My Picks view missing Active picks / Recent Solana activity cards" };
+
+    report.features.liquidityLvr = picksDiag.hasEarnPool
+      ? { status: "passed", lpBadge: picksDiag.lpBadgeText }
+      : { status: "failed", reason: "Earn pool fees (QuantLabPanel) section not rendered in My Picks" };
+
+    // Test WAI-ARIA roving ArrowRight / Home on QuantLabPanel (or any visible >=2-tab tablist)
+    const tablists = page.locator('[role="tablist"]');
+    const tlCount = await tablists.count();
+    for (let i = 0; i < tlCount; i++) {
+      const tl = tablists.nth(i);
+      if (!(await tl.isVisible())) continue;
+      const tabs = tl.locator('[role="tab"]');
+      if ((await tabs.count()) < 2) continue;
+      const selectedTab = tl.locator('[role="tab"][aria-selected="true"]').first();
+      if ((await selectedTab.count()) === 0) continue;
+      await selectedTab.scrollIntoViewIfNeeded();
+      await selectedTab.focus();
+      const beforeText = ((await selectedTab.innerText()) || "").trim();
+      await page.keyboard.press("ArrowRight");
+      await page.waitForTimeout(180);
+      const afterRight = await page.evaluate(() => {
+        const ae = document.activeElement;
+        return {
+          role: ae?.getAttribute("role") || "",
+          text: (ae?.textContent || "").trim(),
+          inTablist: Boolean(ae?.closest('[role="tablist"]')),
+        };
+      });
+      await page.keyboard.press("Home");
+      await page.waitForTimeout(150);
+      if (afterRight.inTablist && afterRight.role === "tab" && afterRight.text !== beforeText) {
+        rovingTabPassed = true;
+        break;
+      } else {
+        rovingTabReason = `Roving ArrowRight failed (before="${beforeText}", after=${JSON.stringify(afterRight)})`;
+      }
+    }
+  } else {
+    report.features.portfolioMyPicks = { status: "missing", reason: '[data-testid="nav-picks"] not found' };
+    report.features.liquidityLvr = { status: "missing", reason: '[data-testid="nav-picks"] not found' };
+  }
+
+  // Return to `Pick` view for clean global modals & Share Card testing
+  const navPick = await firstVisible(page, [
+    page.getByTestId("nav-pick"),
+    page.locator("nav").getByRole("button", { name: /^pick|make a pick/i }),
+  ]);
+  if (navPick) {
+    await navPick.click();
+    await page.waitForTimeout(300);
+  }
+
+  // 8. Cmd+K Command Palette (0ms keyboard open -> Wise light palette audit -> Escape + wait hidden)
   await page.keyboard.press("Control+k");
   let cmdPalette = null;
   try {
     await page.getByTestId("command-palette").first().waitFor({ state: "visible", timeout: 3_500 });
     cmdPalette = await firstVisible(page, [page.getByTestId("command-palette")]);
   } catch {
-    await page.keyboard.press("Meta+k");
+    const cmdkBtn = await firstVisible(page, [page.getByTestId("cmdk-trigger")]);
+    if (cmdkBtn) {
+      await cmdkBtn.click();
+    } else {
+      await page.keyboard.press("Meta+k");
+    }
     await page
       .getByTestId("command-palette")
       .first()
@@ -752,156 +1263,67 @@ try {
       await page.waitForTimeout(150);
       const searchInput = cmdPalette.locator("input").first();
       if ((await searchInput.count()) > 0) {
-        await searchInput.fill("BTC");
-        await page.waitForTimeout(200);
+        await searchInput.fill("deal");
+        await page.waitForTimeout(180);
       }
-      await snap("03-cmdk-palette.png");
+      await snap("12-cmdk-palette.png");
       report.a11y.push(await runA11yAudit(page, "desktop-cmdk-palette", false));
       await page.keyboard.press("Escape");
       await page.getByTestId("command-palette").first().waitFor({ state: "hidden", timeout: 5_000 });
       report.features.cmdKPalette = { status: "passed" };
     } catch (err) {
-      report.features.cmdKPalette = { status: "failed", reason: `Command palette close failed: ${err.message}` };
+      report.features.cmdKPalette = { status: "failed", reason: `Command palette failed: ${err.message}` };
     }
   } else {
     report.features.cmdKPalette = { status: "missing", reason: "Command palette did not open" };
   }
 
-  // 4. 2D Price x Time Heatmap
-  const heatmapToggle = await firstVisible(page, [page.getByTestId("toggle-heatmap")]);
-  if (heatmapToggle) {
-    await heatmapToggle.scrollIntoViewIfNeeded();
-    await heatmapToggle.click();
-    await page.waitForTimeout(350);
-    const heatmapSurface = await firstVisible(page, [page.getByTestId("payoff-heatmap")]);
-    if (heatmapSurface) {
-      await heatmapSurface.scrollIntoViewIfNeeded();
-      const hmBox = await heatmapSurface.boundingBox();
-      if (hmBox && hmBox.width > 0 && hmBox.height > 0) {
-        await page.mouse.move(hmBox.x + hmBox.width * 0.65, hmBox.y + hmBox.height * 0.35);
-        await page.waitForTimeout(200);
-        await snap("04-payoff-heatmap.png");
-        report.a11y.push(await runA11yAudit(page, "desktop-payoff-heatmap", false));
-        report.features.payoffHeatmap = { status: "passed" };
-      } else {
-        report.features.payoffHeatmap = { status: "failed", reason: "Heatmap surface has empty bounding box" };
-      }
-    } else {
-      report.features.payoffHeatmap = { status: "failed", reason: "Heatmap surface not rendered" };
-    }
-    const curveToggle = await firstVisible(page, [page.getByTestId("toggle-curve")]);
-    if (curveToggle) await curveToggle.click();
-    await page.waitForTimeout(150);
-  } else {
-    report.features.payoffHeatmap = { status: "missing", reason: "Heatmap toggle missing" };
-  }
-
-  // 5. Live Devnet Transaction X-Ray Preflight
-  const xrayTrigger = await firstVisible(page, [page.getByTestId("preflight-xray-trigger")]);
-  if (xrayTrigger) {
-    await xrayTrigger.scrollIntoViewIfNeeded();
-    await xrayTrigger.click();
-    await page.waitForTimeout(1600);
-    const xrayPanel = await firstVisible(page, [page.getByTestId("preflight-xray")]);
-    if (xrayPanel) {
-      await xrayPanel.scrollIntoViewIfNeeded();
-      await page.waitForTimeout(100);
-    }
-    await snap("05-preflight-xray.png");
-    report.a11y.push(await runA11yAudit(page, "desktop-preflight-xray", false));
-    report.features.preflightXRay = xrayPanel
-      ? { status: "passed" }
-      : { status: "failed", reason: "Preflight X-Ray panel did not render" };
-    await xrayTrigger.scrollIntoViewIfNeeded();
-    await xrayTrigger.click();
-    await page.waitForTimeout(150);
-  } else {
-    report.features.preflightXRay = { status: "missing", reason: "X-Ray trigger missing" };
-  }
-
-  // 6. Express Mode Toggle (Pro -> Express -> audit/snap -> toggle back to Pro)
-  const expressToggle = await firstVisible(page, [page.getByTestId("toggle-express-mode")]);
-  if (expressToggle) {
-    await expressToggle.click();
-    const expressPanel = page.getByTestId("express-mode-panel").first();
+  // 9. Wise 2x Retina Share Card Modal
+  let shareOpened = false;
+  const directShareTrigger = await firstVisible(page, [
+    page.getByTestId("open-share-card"),
+    page.getByTestId("share-strategy-btn"),
+  ]);
+  if (directShareTrigger) {
+    await directShareTrigger.scrollIntoViewIfNeeded();
+    await directShareTrigger.click();
     try {
-      await expressPanel.waitFor({ state: "visible", timeout: 5_000 });
-      await page.waitForTimeout(250);
-      const panelText = ((await expressPanel.innerText()) || "").trim();
-      const ctaCount = await expressPanel.locator("button").count();
-      await snap("12-express-mode.png");
-      report.a11y.push(await runA11yAudit(page, "desktop-express-mode", false));
-
-      const expressToggleBack = await firstVisible(page, [page.getByTestId("toggle-express-mode")]);
-      if (expressToggleBack) {
-        await expressToggleBack.click();
-      }
-      let toggledBackCleanly = false;
-      try {
-        await expressPanel.waitFor({ state: "hidden", timeout: 2_500 });
-        toggledBackCleanly = true;
-      } catch {
-        const proFallback = await firstVisible(page, [
-          page.getByTestId("toggle-pro-mode"),
-          page.getByRole("button", { name: /^pro(\s+desk)?$/i }),
-        ]);
-        if (proFallback) {
-          await proFallback.click();
-          await expressPanel.waitFor({ state: "hidden", timeout: 3_000 }).catch(() => {});
-        }
-      }
-      await page.waitForTimeout(200);
-      const proRestored = Boolean(
-        await firstVisible(page, [page.getByTestId("payoff-svg"), page.locator('svg[role="img"]')]),
-      );
-
-      if (!panelText || ctaCount < 2) {
-        report.features.expressMode = {
-          status: "failed",
-          reason: `Express panel missing thesis cards/CTAs (buttons=${ctaCount})`,
-        };
-      } else if (!toggledBackCleanly) {
-        report.features.expressMode = {
-          status: "failed",
-          reason: 'Clicking [data-testid="toggle-express-mode"] a second time did not return to Pro mode',
-        };
-      } else if (!proRestored) {
-        report.features.expressMode = {
-          status: "failed",
-          reason: "Pro workbench panes did not restore after exiting Express mode",
-        };
-      } else {
-        report.features.expressMode = { status: "passed" };
-      }
-    } catch (err) {
-      report.features.expressMode = {
-        status: "failed",
-        reason: `Express mode test failed: ${err.message}`,
-      };
+      await page.getByTestId("share-card-modal").first().waitFor({ state: "visible", timeout: 2_500 });
+      shareOpened = true;
+    } catch {
+      shareOpened = false;
     }
-  } else {
-    report.features.expressMode = {
-      status: "missing",
-      reason: '[data-testid="toggle-express-mode"] not found',
-    };
   }
-
-  // 7. Share Card Modal (open-share-card -> share-card-modal & share-card-preview non-zero box -> Escape + wait hidden)
-  const openShareBtn = await firstVisible(page, [page.getByTestId("open-share-card")]);
-  if (openShareBtn) {
-    await openShareBtn.scrollIntoViewIfNeeded();
-    await openShareBtn.click();
+  if (!shareOpened) {
+    // Fallback: open via Cmd+K "Share" action or My Picks portfolio-open-share-card
+    if (navPicks) {
+      await navPicks.click();
+      await page.waitForTimeout(250);
+      const portShareBtn = await firstVisible(page, [page.getByTestId("portfolio-open-share-card")]);
+      if (portShareBtn) {
+        await portShareBtn.click();
+        try {
+          await page.getByTestId("share-card-modal").first().waitFor({ state: "visible", timeout: 4_000 });
+          shareOpened = true;
+        } catch {}
+      }
+    }
+  }
+  if (shareOpened) {
     const shareModal = page.getByTestId("share-card-modal").first();
     try {
-      await shareModal.waitFor({ state: "visible", timeout: 8_000 });
       await page.waitForTimeout(250);
       const sharePreview = page.getByTestId("share-card-preview").first();
       await sharePreview.waitFor({ state: "visible", timeout: 4_000 });
       const previewBox = await sharePreview.boundingBox();
-      await snap("14-share-card-modal.png");
+      await snap("13-share-card-modal.png", false, "v6-07-share-card.png");
       report.a11y.push(await runA11yAudit(page, "desktop-share-card-modal", false));
       await page.keyboard.press("Escape");
       await shareModal.waitFor({ state: "hidden", timeout: 5_000 });
+      if (navPick) {
+        await navPick.click();
+        await page.waitForTimeout(200);
+      }
       if (previewBox && previewBox.width > 0 && previewBox.height > 0) {
         report.features.shareCardModal = {
           status: "passed",
@@ -917,27 +1339,23 @@ try {
         };
       }
     } catch (err) {
-      report.features.shareCardModal = {
-        status: "failed",
-        reason: `Share card modal failed: ${err.message}`,
-      };
+      report.features.shareCardModal = { status: "failed", reason: err.message };
       await page.keyboard.press("Escape").catch(() => {});
     }
   } else {
     report.features.shareCardModal = {
       status: "missing",
-      reason: '[data-testid="open-share-card"] not found',
+      reason: "Share card modal trigger did not open [data-testid='share-card-modal']",
     };
   }
 
-  // 8. Network Telemetry Popover (asserts OrbitFlare shows numeric ms latency + Escape + wait hidden)
+  // 10. Network Telemetry Popover (Live OrbitFlare WebSocket ms latency + Helius HTTP + Escape close)
   const telemetryTrigger = await firstVisible(page, [page.getByTestId("network-telemetry-trigger")]);
   if (telemetryTrigger) {
     await telemetryTrigger.click();
     const telemetryPopover = page.getByTestId("network-telemetry-popover").first();
     try {
       await telemetryPopover.waitFor({ state: "visible", timeout: 5_000 });
-      // Wait up to 4.5s for OrbitFlare WSS slotSubscribe probe to report numeric ms latency
       await page
         .waitForFunction(
           () => {
@@ -959,8 +1377,7 @@ try {
         const fullText = (popEl.innerText || "").trim();
         const oIdx = fullText.search(/OrbitFlare/i);
         const hIdx = fullText.search(/Helius/i);
-        const orbitSlice =
-          oIdx >= 0 ? fullText.slice(oIdx, hIdx > oIdx ? hIdx : oIdx + 220) : "";
+        const orbitSlice = oIdx >= 0 ? fullText.slice(oIdx, hIdx > oIdx ? hIdx : oIdx + 220) : "";
         const msMatch = orbitSlice.match(/\b(\d+)\s*ms\b/i);
         return {
           fullText,
@@ -969,17 +1386,16 @@ try {
         };
       });
 
-      await snap("15-network-telemetry.png");
+      await snap("14-network-telemetry.png");
       report.a11y.push(await runA11yAudit(page, "desktop-network-telemetry", false));
       await page.keyboard.press("Escape");
       await telemetryPopover.waitFor({ state: "hidden", timeout: 5_000 });
 
-      const hasRpcInfo = /orbitflare|helius|devnet|rpc/i.test(orbitDiag.fullText);
-      const hasPythOrWs = /pyth|oracle|websocket|ws|slot/i.test(orbitDiag.fullText);
-      if (orbitDiag.fullText.length <= 20 || !hasRpcInfo || !hasPythOrWs) {
+      const hasRpcInfo = /orbitflare|helius|solana|rpc/i.test(orbitDiag.fullText);
+      if (orbitDiag.fullText.length <= 15 || !hasRpcInfo) {
         report.features.networkTelemetry = {
           status: "failed",
-          reason: "Network telemetry popover missing RPC / WebSocket / Pyth readout",
+          reason: "Network telemetry popover missing OrbitFlare / Helius readout",
         };
       } else if (orbitDiag.orbitLatencyMs === null) {
         report.features.networkTelemetry = {
@@ -993,10 +1409,7 @@ try {
         };
       }
     } catch (err) {
-      report.features.networkTelemetry = {
-        status: "failed",
-        reason: `Network telemetry popover failed: ${err.message}`,
-      };
+      report.features.networkTelemetry = { status: "failed", reason: err.message };
       await page.keyboard.press("Escape").catch(() => {});
     }
   } else {
@@ -1006,228 +1419,103 @@ try {
     };
   }
 
-  // 9. SOL Band Funded mUSDC Check + Arbitrage Scanner + Cross-Asset Pyth Alpha Scanner
-  const solBandBtn = await firstVisible(page, [page.getByRole("button", { name: /SOL Band/i })]);
-  if (solBandBtn) {
-    await solBandBtn.click();
-    // Wait for Devnet mUSDC balance refresh on SOL Band
-    await page
-      .waitForFunction(
-        () => {
-          const pill = document.querySelector('[data-testid="wallet-collateral-trigger"]');
-          const txt = (pill?.textContent || "").trim();
-          if (!/mUSDC/i.test(txt)) return false;
-          const m = txt.replace(/,/g, "").match(/([0-9]+(?:\.[0-9]+)?)\s*mUSDC/i);
-          return Boolean(m && Number(m[1]) > 0);
-        },
-        { timeout: 6_500 },
-      )
-      .catch(() => {});
-    await page.waitForTimeout(300);
-  }
-
-  const mUsdcCheck = await page.evaluate(() => {
-    const pill = document.querySelector('[data-testid="wallet-collateral-trigger"]');
-    const pillText = (pill?.textContent || "").replace(/\s+/g, " ").trim();
-    const numMatch = pillText.replace(/,/g, "").match(/([0-9]+(?:\.[0-9]+)?)\s*mUSDC/i);
-    const balance = numMatch ? Number(numMatch[1]) : null;
-    const bodyText = document.body.innerText || "";
-    const showsZeroHoldingWarning = /Wallet holds 0(?:\.00)?\s*mUSDC/i.test(bodyText);
-    return { pillText, balance, showsZeroHoldingWarning };
-  });
-
-  const arbTabs = page.getByRole("tab", { name: /^Arbitrage/i });
-  const arbCount = await arbTabs.count();
-  let clickedArbTabs = 0;
-  for (let i = 0; i < arbCount; i++) {
-    if (await arbTabs.nth(i).isVisible()) {
-      await arbTabs.nth(i).click();
-      clickedArbTabs += 1;
-      await page.waitForTimeout(250);
-    }
-  }
-
-  const alphaPanel = page.getByTestId("alpha-scanner-panel").first();
-  let alphaVisible = false;
+  // 11. Headless Wallet Modal Cyclic Focus Trap & Escape Focus Restoration (+ Roving Tablist verdict)
   try {
-    await alphaPanel.waitFor({ state: "visible", timeout: 6_000 });
-    alphaVisible = true;
-    await page.waitForTimeout(250);
-  } catch {
-    alphaVisible = false;
-  }
-
-  await snap("06-arbitrage-desktop.png");
-  report.a11y.push(await runA11yAudit(page, "desktop-arbitrage", false));
-
-  if (clickedArbTabs === 0) {
-    report.features.arbitrageScanner = { status: "missing", reason: "Arbitrage tab not found" };
-  } else if (
-    mUsdcCheck.balance === null ||
-    mUsdcCheck.balance <= 0 ||
-    mUsdcCheck.showsZeroHoldingWarning
-  ) {
-    report.features.arbitrageScanner = {
-      status: "failed",
-      reason: `Demo wallet still shows 0 mUSDC on SOL Band (pill="${mUsdcCheck.pillText}", zeroWarning=${mUsdcCheck.showsZeroHoldingWarning})`,
-    };
-  } else {
-    report.features.arbitrageScanner = {
-      status: "passed",
-      tabsOpened: clickedArbTabs,
-      mUsdcBalance: mUsdcCheck.balance,
-    };
-  }
-
-  if (alphaVisible) {
-    const alphaBox = await alphaPanel.boundingBox();
-    const alphaText = ((await alphaPanel.innerText()) || "").trim();
-    const hasAlphaMetrics = /pyth|edge|iv/i.test(alphaText) && /sol/i.test(alphaText);
-    if (alphaBox && alphaBox.width > 0 && alphaBox.height > 0 && hasAlphaMetrics) {
-      report.features.alphaScanner = { status: "passed" };
-    } else {
-      report.features.alphaScanner = {
-        status: "failed",
-        reason: "Alpha scanner panel rendered empty or missing IV / Pyth edge metrics",
-      };
-    }
-  } else {
-    report.features.alphaScanner = {
-      status: "missing",
-      reason: '[data-testid="alpha-scanner-panel"] not found inside Arbitrage blotter',
-    };
-  }
-
-  // Switch back to SOL Dec 16 so Wick Backtester & Liquidity/LVR showcase flagship cUSDC strip & seeded LP position
-  const solDec16Btn = await firstVisible(page, [page.getByRole("button", { name: /SOL Dec 16/i })]);
-  if (solDec16Btn) {
-    await solDec16Btn.click();
-    await page.waitForTimeout(700);
-  }
-
-  // 10. 72h Historical Wick Liquidation Backtester (assert "Loading 72h feed" NOT visible + real candle stats)
-  const wickTab = await firstVisible(page, [page.getByTestId("tab-wick-backtester")]);
-  if (wickTab) {
-    await wickTab.click();
-    const wickPanel = page.getByTestId("wick-backtester").first();
-    try {
-      await wickPanel.waitFor({ state: "visible", timeout: 8_000 });
-      await page
-        .waitForFunction(
-          () => {
-            const el = document.querySelector('[data-testid="wick-backtester"]');
-            if (!el) return false;
-            const txt = el.innerText || "";
-            return !/Loading 72h feed/i.test(txt) && txt.trim().length > 40;
-          },
-          { timeout: 8_000 },
-        )
-        .catch(() => {});
-
-      const autoPresetBtn = page.getByTestId("wick-preset-auto").first();
-      await autoPresetBtn.waitFor({ state: "visible", timeout: 5_000 });
-      await autoPresetBtn.click();
-      await page.waitForTimeout(450);
-      await wickPanel.scrollIntoViewIfNeeded();
-
-      const wickText = ((await wickPanel.innerText()) || "").trim();
-      const wickSvg = wickPanel.locator("svg").first();
-      const wickSvgBox = (await wickSvg.count()) > 0 ? await wickSvg.boundingBox() : null;
-
-      await snap("13-wick-backtester.png");
-      report.a11y.push(await runA11yAudit(page, "desktop-wick-backtester", false));
-
-      const stillLoading = /Loading 72h feed/i.test(wickText);
-      const hasComparison = /perp/i.test(wickText) && /contour/i.test(wickText);
-      const hasWindowStats = Boolean(
-        wickSvgBox &&
-          wickSvgBox.width > 0 &&
-          wickSvgBox.height > 0 &&
-          (/\b\d+h\b|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/i.test(wickText) ||
-            /%/.test(wickText)),
-      );
-
-      if (stillLoading) {
-        report.features.wickBacktester = {
-          status: "failed",
-          reason: '"Loading 72h feed" badge is still visible in Wick Backtester',
-        };
-      } else if (!hasComparison || !hasWindowStats) {
-        report.features.wickBacktester = {
-          status: "failed",
-          reason: "Wick backtester missing real candle window stats or Perp vs Contour readout",
-        };
-      } else {
-        report.features.wickBacktester = { status: "passed" };
+    // If rovingTabPassed wasn't satisfied on My Picks, also check Order details mode tablist
+    if (!rovingTabPassed) {
+      const detailsToggle = await firstVisible(page, [page.getByTestId("order-details-toggle")]);
+      if (detailsToggle) {
+        await detailsToggle.click();
+        await page.waitForTimeout(200);
       }
-    } catch (err) {
-      report.features.wickBacktester = {
-        status: "failed",
-        reason: `Wick backtester failed: ${err.message}`,
-      };
+      const tablists = page.locator('[role="tablist"]');
+      const tlCount = await tablists.count();
+      for (let i = 0; i < tlCount; i++) {
+        const tl = tablists.nth(i);
+        if (!(await tl.isVisible())) continue;
+        const tabs = tl.locator('[role="tab"]');
+        if ((await tabs.count()) < 2) continue;
+        const selectedTab = tl.locator('[role="tab"][aria-selected="true"]').first();
+        if ((await selectedTab.count()) === 0) continue;
+        await selectedTab.focus();
+        const beforeText = ((await selectedTab.innerText()) || "").trim();
+        await page.keyboard.press("ArrowRight");
+        await page.waitForTimeout(180);
+        const afterRight = await page.evaluate(() => {
+          const ae = document.activeElement;
+          return {
+            role: ae?.getAttribute("role") || "",
+            text: (ae?.textContent || "").trim(),
+            inTablist: Boolean(ae?.closest('[role="tablist"]')),
+          };
+        });
+        await page.keyboard.press("Home");
+        await page.waitForTimeout(150);
+        if (afterRight.inTablist && afterRight.role === "tab" && afterRight.text !== beforeText) {
+          rovingTabPassed = true;
+          break;
+        }
+      }
     }
-  } else {
-    report.features.wickBacktester = {
-      status: "missing",
-      reason: '[data-testid="tab-wick-backtester"] not found',
-    };
-  }
 
-  // 11. Duels (BetVault v2)
-  const duelsTab = await firstVisible(page, [page.getByRole("tab", { name: /^Duels$/i })]);
-  if (duelsTab) {
-    await duelsTab.click();
-    await page.waitForTimeout(1500);
-    const full = path.join(OUT_DIR, "07-duels-desktop.png");
-    await page.screenshot({ path: full, fullPage: true });
-    report.screenshots.push(full);
-    report.a11y.push(await runA11yAudit(page, "desktop-duels", false));
-    report.features.duels = { status: "passed" };
-  } else {
-    report.features.duels = { status: "missing", reason: "Duels tab not found" };
-  }
+    if (!rovingTabPassed) {
+      throw new Error(rovingTabReason);
+    }
 
-  // 12. Liquidity & LVR (QuantLabPanel on SOL Dec 16 with live seeded LP position)
-  const quantTab = await firstVisible(page, [page.getByRole("tab", { name: /Liquidity & LVR/i })]);
-  if (quantTab) {
-    await quantTab.click();
-    await page.waitForTimeout(1000);
-    const full = path.join(OUT_DIR, "08-liquidity-lvr-desktop.png");
-    await page.screenshot({ path: full, fullPage: true });
-    report.screenshots.push(full);
-    report.a11y.push(await runA11yAudit(page, "desktop-liquidity-lvr", false));
-    report.features.liquidityLvr = { status: "passed" };
-  } else {
-    report.features.liquidityLvr = { status: "missing", reason: "Liquidity & LVR tab not found" };
-  }
+    const walletTrigger = await firstVisible(page, [
+      page.getByTestId("wallet-connect-trigger"),
+      page.getByTestId("wallet-collateral-trigger"),
+    ]);
+    if (!walletTrigger) {
+      throw new Error("Wallet trigger button not found in header for focus-trap check");
+    }
+    const expectedTriggerTestId = (await walletTrigger.getAttribute("data-testid")) || "";
+    await walletTrigger.focus();
+    await walletTrigger.click();
 
-  // 13. Create Strip Modal (wait visible + Escape + wait hidden)
-  const newStripBtn = await firstVisible(page, [
-    page.getByTestId("create-strip-trigger"),
-    page.getByRole("button", { name: /create new strip|new strip/i }),
-  ]);
-  if (newStripBtn) {
-    await newStripBtn.click();
-    const createDialog = page
-      .locator('[data-testid="create-strip-modal"], [role="dialog"]')
+    const walletDialog = page
+      .locator('[data-testid="headless-wallet-modal"], dialog[open], [role="dialog"]')
       .first();
-    try {
-      await createDialog.waitFor({ state: "visible", timeout: 8_000 });
-      await page.waitForTimeout(250);
-      await snap("09-create-strip-modal.png");
-      report.a11y.push(await runA11yAudit(page, "desktop-create-strip-modal", false));
-      await page.keyboard.press("Escape");
-      await createDialog.waitFor({ state: "hidden", timeout: 5_000 });
-      report.features.createStripModal = { status: "passed" };
-    } catch (err) {
-      report.features.createStripModal = {
-        status: "failed",
-        reason: `Create strip modal failed: ${err.message}`,
-      };
-      await page.keyboard.press("Escape").catch(() => {});
+    await walletDialog.waitFor({ state: "visible", timeout: 5_000 });
+    await page.waitForTimeout(200);
+    await snap("15-wallet-modal.png");
+    report.a11y.push(await runA11yAudit(page, "desktop-wallet-modal", false));
+
+    let escapedTrap = false;
+    for (let step = 0; step < 10; step++) {
+      await page.keyboard.press("Tab");
+      const inside = await walletDialog.evaluate((dlg) =>
+        Boolean(document.activeElement && dlg.contains(document.activeElement)),
+      );
+      if (!inside) {
+        escapedTrap = true;
+        break;
+      }
     }
-  } else {
-    report.features.createStripModal = { status: "missing", reason: "Create strip button not found" };
+    if (escapedTrap) {
+      await page.keyboard.press("Escape").catch(() => {});
+      throw new Error("Tab focus escaped HeadlessWalletModal focus trap");
+    }
+
+    await page.keyboard.press("Escape");
+    await walletDialog.waitFor({ state: "hidden", timeout: 5_000 });
+    await page.waitForTimeout(120);
+    const restoredTestId = await page.evaluate(
+      () => document.activeElement?.getAttribute("data-testid") || "",
+    );
+    if (expectedTriggerTestId && restoredTestId !== expectedTriggerTestId) {
+      throw new Error(
+        `Focus did not restore to ${expectedTriggerTestId} on Escape (active testid="${restoredTestId}")`,
+      );
+    }
+
+    report.features.rovingTabsAndFocusTrap = { status: "passed" };
+  } catch (err) {
+    report.features.rovingTabsAndFocusTrap = {
+      status: "failed",
+      reason: err.message,
+    };
+    await page.keyboard.press("Escape").catch(() => {});
   }
 
   report.coreWebVitals.postInteractionCls = await page.evaluate(() =>
@@ -1253,13 +1541,18 @@ try {
   });
 
   await mPage.goto(URL_TARGET, { waitUntil: "domcontentloaded", timeout: 30_000 });
-  await mPage.waitForSelector("canvas", { timeout: 15_000 });
+  await mPage.waitForSelector('main h2, [data-testid="zone-card-0"], [data-testid="live-win-map"]', {
+    timeout: 15_000,
+  });
   await mPage.waitForTimeout(1800);
 
-  const mobileSnap1 = path.join(OUT_DIR, "10-mobile-workbench.png");
+  const mobileSnap1 = path.join(OUT_DIR, "16-mobile-pick.png");
   await mPage.screenshot({ path: mobileSnap1, fullPage: false });
   report.screenshots.push(mobileSnap1);
-  report.a11y.push(await runA11yAudit(mPage, "mobile-workbench", true));
+  if (SHOWCASE_DIR) {
+    await mPage.screenshot({ path: path.join(SHOWCASE_DIR, "v6-08-mobile.png"), fullPage: false });
+  }
+  report.a11y.push(await runA11yAudit(mPage, "mobile-pick", true));
 
   const mobileDrawerTrigger = await firstVisible(mPage, [
     mPage.getByTestId("mobile-order-trigger"),
@@ -1270,7 +1563,7 @@ try {
     try {
       await mobileDrawer.waitFor({ state: "visible", timeout: 5_000 });
       await mPage.waitForTimeout(550);
-      const mobileSnap2 = path.join(OUT_DIR, "11-mobile-order-drawer.png");
+      const mobileSnap2 = path.join(OUT_DIR, "17-mobile-order-drawer.png");
       await mPage.screenshot({ path: mobileSnap2, fullPage: false });
       report.screenshots.push(mobileSnap2);
       report.a11y.push(await runA11yAudit(mPage, "mobile-order-drawer", true));
@@ -1295,7 +1588,7 @@ try {
   const reportPath = path.join(OUT_DIR, "qa-report.json");
   fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
 
-  console.log("\n=== CONTOUR v5 QA, CORE WEB VITALS & WCAG 2.1 AA BENCHMARK ===");
+  console.log("\n=== CONTOUR v6 (WISE NEO-CONSUMER) QA, CWV & WCAG 2.1 AA BENCHMARK ===");
   console.table({
     "TTFB (ms)": { value: report.coreWebVitals.ttfbMs, budget: `<= ${CWV_BUDGETS.ttfbMs}` },
     "FCP (ms)": { value: report.coreWebVitals.fcpMs, budget: `<= ${CWV_BUDGETS.fcpMs}` },
@@ -1314,19 +1607,27 @@ try {
     report.a11y.map((a) => ({
       surface: a.surface,
       overflowPx: a.horizontalOverflowPx,
+      minFontPx: a.minFontSizePx,
       missingAria: a.missingAriaCount,
       orphanedInputs: a.orphanedInputsCount,
       lowContrast: a.lowContrastCount,
       undersized: a.undersizedTargetsCount,
+      tinyText: a.tinyTextCount,
       badNums: a.badNumbersCount,
     })),
   );
   for (const a of report.a11y) {
+    if (a.globalIssues.length > 0) {
+      console.log(`Global issues on ${a.surface}:`, a.globalIssues);
+    }
     if (a.lowContrastCount > 0) {
       console.log(`Low contrast on ${a.surface}:`, a.lowContrast);
     }
     if (a.undersizedTargetsCount > 0) {
       console.log(`Undersized targets on ${a.surface}:`, a.undersizedTargets);
+    }
+    if (a.tinyTextCount > 0) {
+      console.log(`Micro-text (<12.5px) on ${a.surface}:`, a.tinyText);
     }
     if (a.badNumbersCount > 0) {
       console.log(`Bad number formatting on ${a.surface}:`, a.badNumbers);
@@ -1379,6 +1680,11 @@ try {
       if (audit.undersizedTargetsCount > 0) {
         fatalReasons.push(
           `${audit.surface} undersized targets (${audit.undersizedTargetsCount}): ${JSON.stringify(audit.undersizedTargets.slice(0, 5))}`,
+        );
+      }
+      if (audit.tinyTextCount > 0) {
+        fatalReasons.push(
+          `${audit.surface} micro-text <12.5px (${audit.tinyTextCount}): ${JSON.stringify(audit.tinyText.slice(0, 5))}`,
         );
       }
       if (audit.badNumbersCount > 0) {

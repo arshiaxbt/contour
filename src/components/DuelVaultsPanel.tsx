@@ -3,7 +3,6 @@ import { PublicKey } from "@solana/web3.js";
 import { Check, Copy, ExternalLink, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import type { BetPositionAccount, BetVaultAccount } from "@pm-amm/sdk";
-import { betKeptCollateral } from "@pm-amm/sdk/math";
 import { useUnifiedWallet } from "../context/WalletContext";
 import { CURATED_BET_VAULTS } from "../config/curated-devnet-strips";
 import seededManifestRaw from "../config/seeded-markets.json";
@@ -13,11 +12,14 @@ import {
   solscanAccount,
   solscanTx,
 } from "../lib/constants";
+import { fmtUsd } from "../lib/number-format";
 import { decodeOnChainName } from "../lib/pm-amm-helpers";
 
 const seededBetVaults =
   (seededManifestRaw as { betVaults?: Array<{ betVaultPda: string; asset: string }> }).betVaults ||
   [];
+
+const POT_CHIPS = [10, 25, 50] as const;
 
 interface LoadedBetVault {
   pda: PublicKey;
@@ -31,10 +33,17 @@ export function DuelVaultsPanel() {
   const wallet = useUnifiedWallet();
   const [vaults, setVaults] = useState<LoadedBetVault[]>([]);
   const [loading, setLoading] = useState(true);
-  const [commitAmount, setCommitAmount] = useState(10);
+  const [commitAmount, setCommitAmount] = useState(25);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [copiedPda, setCopiedPda] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+
+  const [showCreate, setShowCreate] = useState(false);
+  const [newName, setNewName] = useState("Will Solana finish above $68 this week?");
+  const [newMinTotal, setNewMinTotal] = useState(20);
+  const [creating, setCreating] = useState(false);
+
+  const utf8Bytes = new TextEncoder().encode(newName).length;
 
   useEffect(() => {
     return () => {
@@ -44,21 +53,12 @@ export function DuelVaultsPanel() {
     };
   }, []);
 
-  const [showCreate, setShowCreate] = useState(false);
-  const [newName, setNewName] = useState("SOL breaks $68 before Dec 15?");
-  const [newMinTotal, setNewMinTotal] = useState(20);
-  const [newLpBps, setNewLpBps] = useState(5000);
-  const [creating, setCreating] = useState(false);
-
-  const utf8Bytes = new TextEncoder().encode(newName).length;
-
   const loadVaults = useCallback(async () => {
     setLoading(true);
     try {
       const combined: Array<{ pda: string; category: string; shared?: boolean }> = [];
       const seen = new Set<string>();
 
-      // Deep-link ?vault=<pda> support for any custom shared BetVault v2
       if (typeof window !== "undefined") {
         const sharedVault = new URLSearchParams(window.location.search).get("vault");
         if (sharedVault) {
@@ -66,7 +66,7 @@ export function DuelVaultsPanel() {
             const pk = new PublicKey(sharedVault);
             const s = pk.toBase58();
             seen.add(s);
-            combined.push({ pda: s, category: "Shared duel", shared: true });
+            combined.push({ pda: s, category: "Invited 1v1", shared: true });
           } catch {
             // ignore invalid base58 query param
           }
@@ -76,7 +76,7 @@ export function DuelVaultsPanel() {
       for (const v of seededBetVaults) {
         if (!seen.has(v.betVaultPda)) {
           seen.add(v.betVaultPda);
-          combined.push({ pda: v.betVaultPda, category: `${v.asset} duel` });
+          combined.push({ pda: v.betVaultPda, category: `${v.asset} 1v1` });
         }
       }
       for (const v of CURATED_BET_VAULTS) {
@@ -118,7 +118,7 @@ export function DuelVaultsPanel() {
     } finally {
       setLoading(false);
     }
-  }, [wallet.readClient, wallet.publicKey]);
+  }, [wallet.publicKey, wallet.readClient]);
 
   useEffect(() => {
     void loadVaults();
@@ -132,15 +132,14 @@ export function DuelVaultsPanel() {
     try {
       const isCusdc = wallet.cusdcMint ? v.account.collateralMint.equals(wallet.cusdcMint) : false;
       const avail = isCusdc ? (wallet.balances?.cusdc ?? 0) : (wallet.balances?.musdc ?? 0);
-      const sym = isCusdc ? "cUSDC" : "mUSDC";
       if (avail < commitAmount) {
-        toast.error(`Requires ${commitAmount} ${sym} (wallet has ${avail.toFixed(2)} ${sym}).`);
+        toast.error(`Needs $${commitAmount} available balance (wallet has $${avail.toFixed(2)}).`);
         return;
       }
       const sig = await mintClient.send.betCommit(v.pda, side, commitAmount);
-      toast.success(`Committed $${commitAmount} ${sym} to ${side === "yes" ? "Yes" : "No"}`, {
+      toast.success(`Locked in $${commitAmount} on ${side === "yes" ? "Yes" : "No"}`, {
         action: {
-          label: "Solscan",
+          label: "View receipt",
           onClick: () => window.open(solscanTx(sig), "_blank", "noopener,noreferrer"),
         },
       });
@@ -172,13 +171,13 @@ export function DuelVaultsPanel() {
       }
       toast.success(
         action === "launch"
-          ? "BetVault AMM launched"
+          ? "1v1 market is now live"
           : action === "claim"
-            ? "Duel payout claimed"
-            : "Duel stake refunded",
+            ? "Winnings claimed"
+            : "Stake refunded",
         {
           action: {
-            label: "Solscan",
+            label: "View receipt",
             onClick: () => window.open(solscanTx(sig), "_blank", "noopener,noreferrer"),
           },
         },
@@ -194,7 +193,7 @@ export function DuelVaultsPanel() {
   const handleCreateDuel = async (e: React.FormEvent) => {
     e.preventDefault();
     if (utf8Bytes === 0 || utf8Bytes > 64) {
-      toast.error("Duel question must be 1–64 UTF-8 bytes.");
+      toast.error("Keep your question under 64 characters.");
       return;
     }
     const targetMint = wallet.cusdcMint ?? DEVNET_USDC_MINT;
@@ -203,7 +202,7 @@ export function DuelVaultsPanel() {
     setCreating(true);
     try {
       if ((wallet.balances?.sol ?? 0) < 0.015) {
-        toast.error("Creating a BetVault requires ~0.015 Devnet SOL for rent.");
+        toast.error("Needs ~0.015 test SOL for network rent.");
         return;
       }
       const res = await mintClient.send.createBetVault({
@@ -211,17 +210,17 @@ export function DuelVaultsPanel() {
         commitDurationSecs: 86400 * 2,
         marketDurationSecs: 86400 * 5,
         minTotal: newMinTotal,
-        lpBps: newLpBps,
+        lpBps: 5000,
         collateralMint: targetMint,
       });
       const pda = new PublicKey(res.betVaultPda);
       const acct = await wallet.readClient.fetchBetVault(pda);
       if (acct) {
-        setVaults((prev) => [{ pda, account: acct, position: null, category: "Custom duel" }, ...prev]);
+        setVaults((prev) => [{ pda, account: acct, position: null, category: "Your 1v1" }, ...prev]);
       }
-      toast.success("Duel vault deployed on Devnet", {
+      toast.success("1v1 challenge created on Solana", {
         action: {
-          label: "Solscan",
+          label: "View receipt",
           onClick: () => window.open(solscanTx(res.signature), "_blank", "noopener,noreferrer"),
         },
       });
@@ -237,71 +236,85 @@ export function DuelVaultsPanel() {
     const url = `${window.location.origin}${window.location.pathname}?vault=${pdaStr}`;
     navigator.clipboard?.writeText(url);
     setCopiedPda(pdaStr);
-    toast.success("Duel link copied");
+    toast.success("Invite link copied");
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
     }
     copyTimerRef.current = window.setTimeout(() => {
       copyTimerRef.current = null;
       setCopiedPda(null);
-    }, 1600);
+    }, 1800);
   };
 
   return (
-    <div className="@container w-full min-w-0 divide-y divide-[#1D222D]">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[12.5px] font-semibold text-[#F3F5F8]">
-            Peer-to-peer BetVault duels
+    <div className="@container w-full min-w-0 space-y-5">
+      {/* Header + Pot Chips + New Challenge Pill */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-[26px] font-extrabold tracking-[-0.025em] text-[#163300]">
+            Challenge a friend 1v1
           </h2>
-          <p className="text-[12px] text-[#8E96A4]">
-            Crowd stakes set launch odds and seed dynamic pm-AMM liquidity.
+          <p className="mt-0.5 text-[15px] font-medium text-[#454745]">
+            Pick a side and share an invite link.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <label
-            htmlFor="duel-commit-stake"
-            className="flex items-center gap-1.5 text-[12px] text-[#8E96A4]"
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* $10 / $25 / $50 Pot Chips */}
+          <div
+            role="group"
+            aria-label="Challenge stake amount"
+            className="flex items-center gap-1 rounded-full border border-[#D5D8D2] bg-[#FFFFFF] p-1"
           >
-            <span>Stake</span>
-            <input
-              id="duel-commit-stake"
-              type="number"
-              min={1}
-              max={250}
-              value={commitAmount}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v)) setCommitAmount(Math.min(250, Math.max(1, v)));
-              }}
-              className="w-16 rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2 py-1 text-right font-num text-[12px] text-[#F3F5F8]"
-            />
-          </label>
+            {POT_CHIPS.map((amt) => {
+              const active = commitAmount === amt;
+              return (
+                <button
+                  key={amt}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setCommitAmount(amt)}
+                  className={`min-h-[36px] rounded-full px-3.5 font-num text-[14px] font-bold transition-colors ${
+                    active
+                      ? "bg-[#9FE870] text-[#163300]"
+                      : "text-[#454745] hover:bg-[#F3F5F1] hover:text-[#163300]"
+                  }`}
+                >
+                  ${amt}
+                </button>
+              );
+            })}
+          </div>
+
           <button
             type="button"
+            aria-expanded={showCreate}
             onClick={() => setShowCreate((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-[5px] bg-[#F3F5F8] px-3 py-1.5 text-[12px] font-semibold text-[#0B0D11] hover:bg-white"
+            className="surface-pill inline-flex min-h-[42px] items-center gap-1.5 rounded-full bg-[#FFFFFF] px-4 text-[14px] font-bold text-[#163300]"
           >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            New duel
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>New challenge</span>
           </button>
         </div>
       </div>
 
-      {/* Inline Create Form */}
+      {/* Inline Create Challenge Sheet */}
       {showCreate && (
         <form
           onSubmit={handleCreateDuel}
-          className="grid grid-cols-1 gap-3 bg-[#131720] px-4 py-3 @[720px]:grid-cols-12"
+          className="wise-card grid grid-cols-1 gap-4 p-5 @[720px]:grid-cols-12"
         >
-          <div className="@[720px]:col-span-6">
-            <div className="flex items-center justify-between text-[11px]">
-              <label htmlFor="duel-thesis" className="text-[#8E96A4]">
-                Question (max 64 UTF-8 bytes)
+          <div className="@[720px]:col-span-7">
+            <div className="flex items-center justify-between text-[14px]">
+              <label htmlFor="duel-thesis" className="font-semibold text-[#163300]">
+                Yes / No question
               </label>
-              <span className={`font-num ${utf8Bytes > 64 ? "text-[#FF5C70]" : "text-[#7A8394]"}`}>
-                {utf8Bytes}/64B
+              <span
+                className={`font-num text-[14px] ${
+                  utf8Bytes > 64 ? "font-bold text-[#A72027]" : "text-[#555953]"
+                }`}
+              >
+                {utf8Bytes}/64
               </span>
             </div>
             <input
@@ -309,12 +322,13 @@ export function DuelVaultsPanel() {
               type="text"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              className="mt-1 w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1.5 text-[12px] text-[#F3F5F8]"
+              className="mt-1.5 min-h-[44px] w-full rounded-[14px] border border-[#B9BDB5] bg-[#F3F5F1] px-3.5 text-[15px] font-medium text-[#0E0F0C] focus:border-[#163300] focus:bg-[#FFFFFF] focus:outline-none"
             />
           </div>
+
           <div className="@[720px]:col-span-2">
-            <label htmlFor="duel-min" className="block text-[11px] text-[#8E96A4]">
-              Min pot
+            <label htmlFor="duel-min" className="block text-[14px] font-semibold text-[#163300]">
+              Minimum pot ($)
             </label>
             <input
               id="duel-min"
@@ -325,46 +339,36 @@ export function DuelVaultsPanel() {
                 const v = Number(e.target.value);
                 if (Number.isFinite(v)) setNewMinTotal(Math.max(2, v));
               }}
-              className="mt-1 w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1.5 font-num text-[12px] text-[#F3F5F8]"
+              className="mt-1.5 min-h-[44px] w-full rounded-[14px] border border-[#B9BDB5] bg-[#F3F5F1] px-3.5 font-num text-[15px] font-semibold text-[#0E0F0C] focus:border-[#163300] focus:bg-[#FFFFFF] focus:outline-none"
             />
           </div>
-          <div className="@[720px]:col-span-2">
-            <label htmlFor="duel-lp" className="block text-[11px] text-[#8E96A4]">
-              AMM LP share
-            </label>
-            <select
-              id="duel-lp"
-              value={newLpBps}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v)) setNewLpBps(v);
-              }}
-              className="mt-1 w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1.5 font-num text-[12px] text-[#F3F5F8]"
-            >
-              <option value={2500}>25%</option>
-              <option value={5000}>50%</option>
-              <option value={7500}>75%</option>
-            </select>
-          </div>
-          <div className="flex items-end @[720px]:col-span-2">
+
+          <div className="flex items-end @[720px]:col-span-3">
             <button
               type="submit"
               disabled={creating || utf8Bytes > 64 || utf8Bytes === 0}
-              className="flex w-full items-center justify-center gap-1 rounded-[5px] bg-[#2BD47D] py-1.5 text-[12px] font-semibold text-[#08120C] hover:bg-[#35de87] disabled:opacity-50"
+              className="wise-cta flex min-h-[44px] w-full items-center justify-center gap-2 px-5 text-[15px] disabled:opacity-50"
             >
-              {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : "Deploy"}
+              {creating ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>Creating…</span>
+                </>
+              ) : (
+                <span>Create challenge</span>
+              )}
             </button>
           </div>
         </form>
       )}
 
-      {/* Vaults Grid */}
+      {/* 2-Column 1v1 Cards Grid */}
       {loading ? (
-        <div className="px-4 py-8 text-center text-[12px] text-[#7A8394]">
-          Loading BetVaults from Solana Devnet…
+        <div className="wise-card p-8 text-center text-[15px] font-medium text-[#454745]">
+          Loading live 1v1 challenges…
         </div>
       ) : (
-        <div className="grid grid-cols-1 divide-y divide-[#1D222D] @[680px]:grid-cols-2 @[680px]:divide-x @[680px]:divide-y-0">
+        <div className="grid grid-cols-1 gap-4 @[680px]:grid-cols-2">
           {vaults.map((v) => {
             const pdaStr = v.pda.toBase58();
             const duelTitle = decodeOnChainName(v.account.name).replace(/^DUEL\|/i, "");
@@ -374,10 +378,8 @@ export function DuelVaultsPanel() {
             const noUsdc = noRaw / USDC_MICRO;
             const totalUsdc = yesUsdc + noUsdc;
             const yesPct = totalUsdc > 0 ? (yesUsdc / totalUsdc) * 100 : 50;
-            const keptFloorUsdc =
-              totalUsdc > 0
-                ? betKeptCollateral(yesRaw, noRaw, v.account.lpBps) / USDC_MICRO
-                : 0;
+            const noPct = 100 - yesPct;
+
             const now = Math.floor(Date.now() / 1000);
             const commitOpen = !v.account.launched && v.account.commitEndTs.toNumber() > now;
             const canLaunch =
@@ -389,9 +391,11 @@ export function DuelVaultsPanel() {
               wallet.publicKey &&
               (wallet.publicKey.equals(v.account.authority) ||
                 wallet.publicKey.equals(v.account.resolver));
+
             const userYesUsdc = v.position ? v.position.yesAmount.toNumber() / USDC_MICRO : 0;
             const userNoUsdc = v.position ? v.position.noAmount.toNumber() / USDC_MICRO : 0;
             const userStakeUsdc = userYesUsdc + userNoUsdc;
+
             const canRefund = Boolean(
               !v.account.launched &&
                 (v.account.refunding || v.account.commitEndTs.toNumber() <= now) &&
@@ -404,169 +408,171 @@ export function DuelVaultsPanel() {
                     ((v.account.winningSide === 1 && userYesUsdc > 0) ||
                       (v.account.winningSide === 2 && userNoUsdc > 0)))),
             );
-            const isCusdc = wallet.cusdcMint
-              ? v.account.collateralMint.equals(wallet.cusdcMint)
-              : false;
-            const sym = isCusdc ? "cUSDC" : "mUSDC";
+
+            const statusText = v.account.settled
+              ? "Finished"
+              : v.account.launched
+                ? "Live market"
+                : commitOpen
+                  ? `Open (${fmtUsd(totalUsdc, 0)} pot)`
+                  : "Locked";
 
             return (
-              <div
+              <article
                 key={pdaStr}
-                className={`flex flex-col justify-between border-b border-[#1D222D] p-4 ${
-                  v.sharedHighlight ? "ring-1 ring-inset ring-[#4C8DFF]" : ""
+                className={`wise-card flex flex-col justify-between gap-4 p-5 ${
+                  v.sharedHighlight ? "ring-2 ring-inset ring-[#163300] bg-[#E2F6D5]/40" : ""
                 }`}
               >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#7A8394]">
-                        <span>{v.category}</span>
-                        <span>{sym}</span>
-                        <span>
-                          {v.account.settled
-                            ? "Settled"
-                            : v.account.launched
-                              ? "AMM live"
-                              : commitOpen
-                                ? "Open commits"
-                                : "Commit ended"}
+                <div className="space-y-3.5">
+                  {/* Top Pill Row + Copy Invite Link */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full bg-[#F3F5F1] px-3 py-1 font-num text-[14px] font-semibold text-[#163300]">
+                        {statusText}
+                      </span>
+                      {userStakeUsdc > 0 && (
+                        <span className="rounded-full bg-[#DCF5E4] px-3 py-1 font-num text-[14px] font-bold text-[#054D28]">
+                          Your pick: {fmtUsd(userStakeUsdc, 0)}{" "}
+                          {userYesUsdc >= userNoUsdc ? "Yes" : "No"}
                         </span>
-                        {keptFloorUsdc > 0 && (
-                          <span className="font-num text-[#8E96A4]">
-                            Floor ${keptFloorUsdc.toFixed(0)}
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="mt-1 text-[13px] font-semibold text-[#F3F5F8]">
-                        {duelTitle}
-                      </h3>
+                      )}
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
+
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => handleShare(pdaStr)}
-                        aria-label={`Copy duel link for ${duelTitle}`}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
+                        aria-label={`Copy invite link (${duelTitle})`}
+                        className="surface-pill inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 text-[14px] font-semibold text-[#163300]"
                       >
                         {copiedPda === pdaStr ? (
-                          <Check className="h-3.5 w-3.5 text-[#2BD47D]" aria-hidden="true" />
+                          <>
+                            <Check className="h-4 w-4 text-[#054D28]" aria-hidden="true" />
+                            <span>Copied</span>
+                          </>
                         ) : (
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          <>
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Copy invite link</span>
+                          </>
                         )}
                       </button>
+
                       <a
-                        href={solscanAccount(pdaStr)}
+                        href={solscanAccount(v.account.launched ? v.account.market : v.pda)}
                         target="_blank"
                         rel="noreferrer"
-                        aria-label={`View ${duelTitle} vault on Solscan`}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
+                        aria-label={`View ${duelTitle} on Solana explorer`}
+                        className="surface-pill inline-flex h-9 w-9 items-center justify-center rounded-full text-[#454745] hover:text-[#163300]"
                       >
-                        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                        <ExternalLink className="h-4 w-4" aria-hidden="true" />
                       </a>
                     </div>
                   </div>
 
-                  {/* Pot Split Bar */}
-                  <div className="mt-3">
-                    <div className="flex justify-between font-num text-[11px]">
-                      <span className="text-[#2BD47D]">
-                        Yes {yesPct.toFixed(0)}% (${yesUsdc.toFixed(0)})
+                  {/* Plain Question Title */}
+                  <h3 className="font-display text-[21px] font-extrabold leading-snug tracking-[-0.02em] text-[#163300]">
+                    {duelTitle}
+                  </h3>
+
+                  {/* Visual Yes vs No Tug-of-War Bar */}
+                  <div className="rounded-[16px] bg-[#F3F5F1] p-3.5">
+                    <div className="flex items-center justify-between font-num text-[14px] font-bold">
+                      <span className="text-[#054D28]">
+                        Yes {yesPct.toFixed(0)}% ({fmtUsd(yesUsdc, 0)})
                       </span>
-                      <span className="text-[#FF5C70]">
-                        No {(100 - yesPct).toFixed(0)}% (${noUsdc.toFixed(0)})
+                      <span className="text-[#454745]">
+                        No {noPct.toFixed(0)}% ({fmtUsd(noUsdc, 0)})
                       </span>
                     </div>
-                    <div className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-[#1C2230]">
-                      <div style={{ width: `${yesPct}%` }} className="bg-[#2BD47D]" />
-                      <div style={{ width: `${100 - yesPct}%` }} className="bg-[#F0445A]" />
+
+                    <div className="mt-2 flex h-3 overflow-hidden rounded-full bg-[#E8EBE6]">
+                      <div
+                        className="h-full bg-[#9FE870] transition-[width] duration-200"
+                        style={{ width: `${Math.max(6, Math.min(94, yesPct))}%` }}
+                      />
+                      <div
+                        className="h-full bg-[#B9BDB5] transition-[width] duration-200"
+                        style={{ width: `${Math.max(6, Math.min(94, noPct))}%` }}
+                      />
                     </div>
                   </div>
                 </div>
 
-                <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 pt-2">
-                  <span className="font-num text-[11px] text-[#7A8394]">
-                    {v.account.commitCount} {v.account.commitCount === 1 ? "commit" : "commits"},{" "}
-                    {(v.account.lpBps / 100).toFixed(0)}% LP
-                    {userStakeUsdc > 0 && (
-                      <span className="ml-2 text-[#D6DBE5]">Your stake ${userStakeUsdc.toFixed(0)}</span>
-                    )}
-                  </span>
+                {/* Action Row */}
+                {commitOpen ? (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={busyKey !== null}
+                      aria-label={`Pick Yes $${commitAmount} (${duelTitle})`}
+                      onClick={() => void handleCommit(v, "yes")}
+                      className="wise-cta inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 text-[15px] disabled:opacity-50"
+                    >
+                      {busyKey === `${pdaStr}-yes` ? (
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <span>Pick Yes (${commitAmount})</span>
+                      )}
+                    </button>
 
-                  <div className="flex items-center gap-1.5">
-                    {commitOpen ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busyKey !== null}
-                          onClick={() => void handleCommit(v, "yes")}
-                          className="rounded-[5px] bg-[#2BD47D]/15 px-3 py-1 text-[11.5px] font-medium text-[#2BD47D] hover:bg-[#2BD47D]/24"
-                        >
-                          {busyKey === `${pdaStr}-yes` ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                          ) : (
-                            `Yes $${commitAmount}`
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyKey !== null}
-                          onClick={() => void handleCommit(v, "no")}
-                          className="rounded-[5px] bg-[#F0445A]/15 px-3 py-1 text-[11.5px] font-medium text-[#FF5C70] hover:bg-[#F0445A]/24"
-                        >
-                          {busyKey === `${pdaStr}-no` ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                          ) : (
-                            `No $${commitAmount}`
-                          )}
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        {canClaim && (
-                          <button
-                            type="button"
-                            disabled={busyKey !== null}
-                            onClick={() => void handleLifecycleAction(v, "claim")}
-                            className="rounded-[5px] bg-[#2BD47D] px-2.5 py-1 text-[11px] font-semibold text-[#08120C]"
-                          >
-                            Claim payout
-                          </button>
-                        )}
-                        {canLaunch && (
-                          <button
-                            type="button"
-                            disabled={busyKey !== null}
-                            onClick={() => void handleLifecycleAction(v, "launch")}
-                            className="rounded-[5px] bg-[#4C8DFF] px-2.5 py-1 text-[11px] font-semibold text-[#070D19]"
-                          >
-                            Launch AMM
-                          </button>
-                        )}
-                        {canRefund && (
-                          <button
-                            type="button"
-                            disabled={busyKey !== null}
-                            onClick={() => void handleLifecycleAction(v, "refund")}
-                            className="rounded-[5px] border border-[#252C3A] bg-[#161A23] px-2.5 py-1 text-[11px] text-[#D6DBE5]"
-                          >
-                            Refund stake
-                          </button>
-                        )}
-                        <a
-                          href={solscanAccount(v.account.launched ? v.account.market : v.pda)}
-                          target="_blank"
-                          rel="noreferrer"
-                          aria-label={`Inspect pool for ${duelTitle}`}
-                          className="inline-flex min-h-[24px] items-center gap-1 text-[11.5px] text-[#4C8DFF] hover:underline"
-                        >
-                          Inspect pool
-                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        </a>
-                      </>
-                    )}
+                    <button
+                      type="button"
+                      disabled={busyKey !== null}
+                      aria-label={`Pick No $${commitAmount} (${duelTitle})`}
+                      onClick={() => void handleCommit(v, "no")}
+                      className="surface-pill inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-[#F3F5F1] px-4 text-[15px] font-extrabold text-[#163300] disabled:opacity-50"
+                    >
+                      {busyKey === `${pdaStr}-no` ? (
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <span>Pick No (${commitAmount})</span>
+                      )}
+                    </button>
                   </div>
-                </div>
-              </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="font-num text-[14px] font-medium text-[#555953]">
+                      {v.account.commitCount}{" "}
+                      {v.account.commitCount === 1 ? "player joined" : "players joined"}
+                    </span>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canClaim && (
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() => void handleLifecycleAction(v, "claim")}
+                          className="wise-cta inline-flex min-h-[40px] items-center justify-center px-4 text-[14px]"
+                        >
+                          Claim winnings
+                        </button>
+                      )}
+                      {canLaunch && (
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() => void handleLifecycleAction(v, "launch")}
+                          className="wise-cta inline-flex min-h-[40px] items-center justify-center px-4 text-[14px]"
+                        >
+                          Start market
+                        </button>
+                      )}
+                      {canRefund && (
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() => void handleLifecycleAction(v, "refund")}
+                          className="surface-pill inline-flex min-h-[40px] items-center justify-center rounded-full px-4 text-[14px] font-semibold"
+                        >
+                          Refund stake
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </article>
             );
           })}
         </div>
@@ -574,3 +580,5 @@ export function DuelVaultsPanel() {
     </div>
   );
 }
+
+export default DuelVaultsPanel;
