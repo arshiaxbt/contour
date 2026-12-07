@@ -1,11 +1,11 @@
-import React from "react";
-import { ShieldCheck, Sliders, TrendingUp, Zap, Target } from "lucide-react";
+import React, { useMemo, useRef, useState } from "react";
 import { PYTH_DEVNET_FEEDS } from "../lib/constants";
 import type { ContourStrip } from "../lib/contour-strips";
 import {
   STRATEGY_PRESETS,
   type ContourSolution,
   type LegAllocationInput,
+  type PayoffCurvePoint,
   type StrategyPresetId,
 } from "../lib/payoff-solver";
 
@@ -21,18 +21,15 @@ interface PayoffContourCanvasProps {
   onTogglePerpComparison: () => void;
 }
 
-const PRESET_META: Array<{
-  id: StrategyPresetId;
-  label: string;
-  hotkey: string;
-  icon: React.ComponentType<{ className?: string }>;
-}> = [
-  { id: "straddle", label: "Breakout Straddle", hotkey: "1", icon: Zap },
-  { id: "condor", label: "Range Condor", hotkey: "2", icon: Target },
-  { id: "bull_turbo", label: "Zero-Liq Bull Turbo", hotkey: "3", icon: TrendingUp },
-  { id: "crash_shield", label: "Tail Crash Shield", hotkey: "4", icon: ShieldCheck },
-  { id: "custom", label: "Custom Sculpt", hotkey: "5", icon: Sliders },
+const PRESET_TABS: Array<{ id: StrategyPresetId; label: string }> = [
+  { id: "straddle", label: "Straddle" },
+  { id: "condor", label: "Condor" },
+  { id: "bull_turbo", label: "Bull turbo" },
+  { id: "crash_shield", label: "Crash shield" },
+  { id: "custom", label: "Custom" },
 ];
+
+const WEIGHT_STEPS = [0, 25, 50, 100];
 
 export function PayoffContourCanvas({
   strip,
@@ -45,36 +42,41 @@ export function PayoffContourCanvas({
   showPerpComparison,
   onTogglePerpComparison,
 }: PayoffContourCanvasProps) {
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
   const asset = strip?.asset ?? "SOL";
   const dec = PYTH_DEVNET_FEEDS[asset].decimals;
   const legCount = strip?.legs.length ?? 4;
+  const curve = solution?.curve ?? [];
 
-  const W = 760;
-  const H = 182;
-  const padL = 52;
-  const padR = 16;
-  const padT = 14;
-  const padB = 22;
+  const W = 820;
+  const H = 196;
+  const padL = 56;
+  const padR = 18;
+  const padT = 18;
+  const padB = 24;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
-  const curve = solution?.curve ?? [];
-  const minP = curve.length > 0 ? curve[0].price : spotPrice * 0.85;
-  const maxP = curve.length > 0 ? curve[curve.length - 1].price : spotPrice * 1.15;
-
-  const allY = curve.flatMap((pt) =>
-    showPerpComparison ? [pt.contourPnlUsdc, pt.perp10xPnlUsdc, 0] : [pt.contourPnlUsdc, 0],
-  );
-  const minY = Math.min(...allY, -(solution?.totalSpendUsdc || 20));
-  const maxY = Math.max(...allY, (solution?.totalSpendUsdc || 20) * 1.2);
-  const ySpan = Math.max(maxY - minY, 1);
+  const { minP, maxP, minY, maxY, zeroY, spotX } = useMemo(() => {
+    const mp = curve.length > 0 ? curve[0].price : spotPrice * 0.88;
+    const xp = curve.length > 0 ? curve[curve.length - 1].price : spotPrice * 1.12;
+    const ys = curve.flatMap((pt) =>
+      showPerpComparison ? [pt.contourPnlUsdc, pt.perp10xPnlUsdc, 0] : [pt.contourPnlUsdc, 0],
+    );
+    const loY = Math.min(...ys, -(solution?.totalSpendUsdc || 25));
+    const hiY = Math.max(...ys, (solution?.totalSpendUsdc || 25) * 1.15);
+    const span = Math.max(hiY - loY, 1);
+    const zY = padT + plotH * (1 - (0 - loY) / span);
+    const sX = padL + ((spotPrice - mp) / Math.max(xp - mp, 1e-6)) * plotW;
+    return { minP: mp, maxP: xp, minY: loY, maxY: hiY, zeroY: zY, spotX: sX };
+  }, [curve, spotPrice, showPerpComparison, solution?.totalSpendUsdc, plotH, plotW]);
 
   const xOf = (price: number) =>
     padL + ((price - minP) / Math.max(maxP - minP, 1e-6)) * plotW;
-  const yOf = (pnl: number) => padT + plotH * (1 - (pnl - minY) / ySpan);
-
-  const zeroY = yOf(0);
-  const spotX = xOf(spotPrice);
+  const yOf = (pnl: number) =>
+    padT + plotH * (1 - (pnl - minY) / Math.max(maxY - minY, 1));
 
   const contourPath = curve
     .map(
@@ -89,8 +91,6 @@ export function PayoffContourCanvas({
         `${i === 0 ? "M" : "L"} ${xOf(pt.price).toFixed(1)} ${yOf(pt.perp10xPnlUsdc).toFixed(1)}`,
     )
     .join(" ");
-
-  const liqPoint = curve.find((pt) => pt.perpLiquidated);
 
   const profitAreaPath =
     curve.length > 1
@@ -116,95 +116,148 @@ export function PayoffContourCanvas({
         ` L ${xOf(curve[curve.length - 1].price).toFixed(1)} ${zeroY.toFixed(1)} Z`
       : "";
 
-  const activePresetInfo = preset !== "custom" ? STRATEGY_PRESETS[preset] : null;
+  const liqPoint = curve.find((pt) => pt.perpLiquidated);
+  const hoveredPt: PayoffCurvePoint | null =
+    hoverIdx != null && curve[hoverIdx] ? curve[hoverIdx] : null;
+
+  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    const svg = svgRef.current;
+    if (!svg || curve.length === 0) return;
+    const rect = svg.getBoundingClientRect();
+    const relX = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * W;
+    const norm = Math.max(0, Math.min(1, (relX - padL) / plotW));
+    const idx = Math.round(norm * (curve.length - 1));
+    setHoverIdx(idx);
+  };
+
+  const presetDescription =
+    preset !== "custom"
+      ? STRATEGY_PRESETS[preset].tagline
+      : "Adjust weights and Yes/No polarity on each outcome band below.";
 
   return (
-    <div className="flex flex-col rounded-[4px] border border-[#1C212B] bg-[#0E1116]">
-      {/* Strategy Presets Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-[#1C212B] px-3 py-2">
-        <div className="flex flex-wrap items-center gap-1">
-          {PRESET_META.map((item) => {
-            const Icon = item.icon;
-            const active = preset === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => onSelectPreset(item.id)}
-                className={`flex items-center gap-1.5 rounded-[3px] border px-2 py-1 text-[11px] font-semibold transition-colors ${
-                  active
-                    ? "border-[#00E599]/70 bg-[#00E599]/12 text-[#00E599]"
-                    : "border-[#1C212B] bg-[#08090C] text-[#8A94A6] hover:border-[#2C3545] hover:text-[#E6EAF2]"
-                }`}
-              >
-                <Icon className="h-3 w-3" />
-                <span>{item.label}</span>
-                <span className="hidden sm:inline font-mono-num text-[9px] opacity-60">
-                  [{item.hotkey}]
-                </span>
-              </button>
-            );
-          })}
+    <div className="flex flex-col bg-[#0F1218]">
+      {/* Header Row: Strategy Presets + 10x Perp Comparison Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1D222D] px-4 py-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-[13px] font-semibold text-[#F3F5F8]">Payoff profile</span>
+          <div className="flex items-center rounded-[5px] border border-[#1D222D] bg-[#0B0D11] p-0.5">
+            {PRESET_TABS.map((tab) => {
+              const active = preset === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => onSelectPreset(tab.id)}
+                  className={`rounded-[4px] px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                    active
+                      ? "bg-[#1C2230] text-[#F3F5F8]"
+                      : "text-[#8E96A4] hover:text-[#D6DBE5]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <button
-          onClick={onTogglePerpComparison}
-          className={`rounded-[3px] border px-2 py-1 font-mono-num text-[10px] font-semibold ${
-            showPerpComparison
-              ? "border-[#FF4D6A]/50 bg-[#FF4D6A]/10 text-[#FF4D6A]"
-              : "border-[#1C212B] bg-[#08090C] text-[#5A6475]"
-          }`}
+        <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-[#8E96A4] select-none">
+          <input
+            type="checkbox"
+            checked={showPerpComparison}
+            onChange={onTogglePerpComparison}
+            className="h-3.5 w-3.5 rounded border-[#2B3242] bg-[#0B0D11] accent-[#F0445A]"
+          />
+          <span>Compare 10x linear perp</span>
+        </label>
+      </div>
+
+      {/* Live Interactive Scrub Readout Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1D222D]/60 bg-[#0B0D11]/60 px-4 py-1.5 text-[11.5px]">
+        {hoveredPt ? (
+          <div className="flex flex-wrap items-center gap-4 font-num">
+            <span className="text-[#8E96A4]">
+              At expiry{" "}
+              <strong className="text-[#F3F5F8]">
+                ${hoveredPt.price.toLocaleString("en-US", { maximumFractionDigits: dec })} (
+                {hoveredPt.pctFromSpot >= 0 ? "+" : ""}
+                {hoveredPt.pctFromSpot.toFixed(1)}%)
+              </strong>
+            </span>
+            <span className={hoveredPt.contourPnlUsdc >= 0 ? "text-[#2BD47D]" : "text-[#F0445A]"}>
+              Contour {hoveredPt.contourPnlUsdc >= 0 ? "+" : ""}$
+              {hoveredPt.contourPnlUsdc.toFixed(2)}
+            </span>
+            {showPerpComparison && (
+              <span className="text-[#8E96A4]">
+                10x Perp{" "}
+                <strong
+                  className={
+                    hoveredPt.perpLiquidated
+                      ? "text-[#F0445A]"
+                      : hoveredPt.perp10xPnlUsdc >= 0
+                        ? "text-[#D6DBE5]"
+                        : "text-[#F0445A]"
+                  }
+                >
+                  {hoveredPt.perpLiquidated
+                    ? `Liquidated (-$${(solution?.totalSpendUsdc ?? 0).toFixed(0)})`
+                    : `${hoveredPt.perp10xPnlUsdc >= 0 ? "+" : ""}$${hoveredPt.perp10xPnlUsdc.toFixed(2)}`}
+                </strong>
+              </span>
+            )}
+          </div>
+        ) : (
+          <span className="text-[#8E96A4]">{presetDescription}</span>
+        )}
+        <span className="font-num text-[11px] text-[#2BD47D]">Wick liquidation $0</span>
+      </div>
+
+      {/* Cursor-Scrubbing Payoff SVG */}
+      <div className="px-3 pt-2 pb-1">
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${W} ${H}`}
+          onMouseMove={handleMouseMove}
+          onMouseLeave={() => setHoverIdx(null)}
+          className="h-[188px] w-full cursor-crosshair select-none"
+          role="img"
+          aria-label="Settlement payoff curve comparing structured position against 10x linear perp"
         >
-          {showPerpComparison ? "VS 10x PERP LIQ: ON" : "VS 10x PERP LIQ: OFF"}
-        </button>
-      </div>
-
-      {/* Strategy Telemetry Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1C212B]/60 bg-[#08090C]/50 px-3 py-1.5 text-[11px]">
-        <span className="text-[#8A94A6]">
-          {activePresetInfo
-            ? activePresetInfo.tagline
-            : "Sculpt any non-linear payoff by adjusting bucket weights & YES/NO polarity below."}
-        </span>
-        <span className="font-mono-num text-[10px] font-semibold text-[#00E599]">
-          WICK LIQUIDATION RISK: $0.00
-        </span>
-      </div>
-
-      {/* Interactive Payoff Curve SVG */}
-      <div className="px-2 pt-1">
-        <svg viewBox={`0 0 ${W} ${H}`} className="h-[172px] w-full select-none">
-          <line x1={padL} x2={W - padR} y1={zeroY} y2={zeroY} stroke="#2C3545" strokeWidth={1} />
+          {/* Horizontal Zero Breakeven Line */}
+          <line x1={padL} x2={W - padR} y1={zeroY} y2={zeroY} stroke="#283040" strokeWidth={1} />
           <text
-            x={padL - 6}
-            y={zeroY + 3}
+            x={padL - 8}
+            y={zeroY + 3.5}
             textAnchor="end"
-            fill="#8A94A6"
-            fontSize={9}
+            fill="#8E96A4"
+            fontSize={10}
             fontFamily="JetBrains Mono, monospace"
           >
             $0
           </text>
           <text
-            x={padL - 6}
+            x={padL - 8}
             y={padT + 8}
             textAnchor="end"
-            fill="#00E599"
-            fontSize={9}
+            fill="#2BD47D"
+            fontSize={10}
             fontFamily="JetBrains Mono, monospace"
           >
             +${maxY.toFixed(0)}
           </text>
           <text
-            x={padL - 6}
+            x={padL - 8}
             y={H - padB}
             textAnchor="end"
-            fill="#FF4D6A"
-            fontSize={9}
+            fill="#F0445A"
+            fontSize={10}
             fontFamily="JetBrains Mono, monospace"
           >
             -${Math.abs(minY).toFixed(0)}
           </text>
 
+          {/* Strike Gridlines */}
           {strip?.thresholds.map((th, i) => {
             const x = xOf(th);
             return (
@@ -214,15 +267,15 @@ export function PayoffContourCanvas({
                   x2={x}
                   y1={padT}
                   y2={H - padB}
-                  stroke="#1C212B"
+                  stroke="#1B202B"
                   strokeDasharray="2 3"
                 />
                 <text
                   x={x}
                   y={H - 6}
                   textAnchor="middle"
-                  fill="#5A6475"
-                  fontSize={9}
+                  fill="#5C6472"
+                  fontSize={10}
                   fontFamily="JetBrains Mono, monospace"
                 >
                   ${th.toLocaleString("en-US", { maximumFractionDigits: dec })}
@@ -231,89 +284,86 @@ export function PayoffContourCanvas({
             );
           })}
 
-          {profitAreaPath && <path d={profitAreaPath} fill="#00E599" fillOpacity={0.16} />}
-          {lossAreaPath && <path d={lossAreaPath} fill="#FF4D6A" fillOpacity={0.14} />}
+          {profitAreaPath && <path d={profitAreaPath} fill="#2BD47D" fillOpacity={0.13} />}
+          {lossAreaPath && <path d={lossAreaPath} fill="#F0445A" fillOpacity={0.11} />}
 
+          {/* Equivalent 10x Linear Perp Comparison */}
           {showPerpComparison && perpPath && (
             <>
               <path
                 d={perpPath}
                 fill="none"
-                stroke="#FF4D6A"
+                stroke="#F0445A"
                 strokeOpacity={0.55}
                 strokeWidth={1.3}
                 strokeDasharray="4 4"
               />
               {liqPoint && (
-                <g
-                  transform={`translate(${Math.min(
-                    Math.max(xOf(liqPoint.price), padL + 48),
-                    W - padR - 50,
-                  )}, ${Math.max(yOf(liqPoint.perp10xPnlUsdc) - 8, padT + 14)})`}
+                <text
+                  x={Math.min(Math.max(xOf(liqPoint.price), padL + 42), W - padR - 42)}
+                  y={Math.max(yOf(liqPoint.perp10xPnlUsdc) - 7, padT + 14)}
+                  textAnchor="middle"
+                  fill="#F0445A"
+                  fontSize={9.5}
+                  fontWeight={500}
+                  fontFamily="Inter, sans-serif"
                 >
-                  <rect
-                    x={-44}
-                    y={-10}
-                    width={88}
-                    height={14}
-                    rx={2}
-                    fill="#FF4D6A"
-                    fillOpacity={0.22}
-                    stroke="#FF4D6A"
-                    strokeOpacity={0.6}
-                  />
-                  <text
-                    x={0}
-                    y={0}
-                    textAnchor="middle"
-                    fill="#FF4D6A"
-                    fontSize={8}
-                    fontWeight={700}
-                    fontFamily="JetBrains Mono, monospace"
-                  >
-                    10x PERP LIQ
-                  </text>
-                </g>
+                  10x perp liquidated
+                </text>
               )}
             </>
           )}
 
+          {/* Contour Payoff Curve */}
           {contourPath && (
             <path
               d={contourPath}
               fill="none"
-              stroke="#00E599"
-              strokeWidth={2.2}
+              stroke="#2BD47D"
+              strokeWidth={2}
               strokeLinejoin="round"
             />
           )}
 
+          {/* Current Pyth Spot Reference */}
           <line
             x1={spotX}
             x2={spotX}
             y1={padT}
             y2={H - padB}
-            stroke="#38BDF8"
-            strokeWidth={1.25}
-            strokeDasharray="3 2"
+            stroke="#4C8DFF"
+            strokeOpacity={0.75}
+            strokeWidth={1}
+            strokeDasharray="3 3"
           />
-          <text
-            x={Math.min(Math.max(spotX, padL + 38), W - padR - 38)}
-            y={padT + 8}
-            textAnchor="middle"
-            fill="#38BDF8"
-            fontSize={8.5}
-            fontWeight={700}
-            fontFamily="JetBrains Mono, monospace"
-          >
-            SPOT ${spotPrice.toLocaleString("en-US", { maximumFractionDigits: dec })}
-          </text>
+
+          {/* Interactive Mouse Scrub Crosshair */}
+          {hoveredPt && (
+            <g>
+              <line
+                x1={xOf(hoveredPt.price)}
+                x2={xOf(hoveredPt.price)}
+                y1={padT}
+                y2={H - padB}
+                stroke="#8E96A4"
+                strokeWidth={1}
+              />
+              <circle
+                cx={xOf(hoveredPt.price)}
+                cy={yOf(hoveredPt.contourPnlUsdc)}
+                r={4}
+                fill={hoveredPt.contourPnlUsdc >= 0 ? "#2BD47D" : "#F0445A"}
+                stroke="#0B0D11"
+                strokeWidth={1.5}
+              />
+            </g>
+          )}
         </svg>
       </div>
 
-      {/* Per-Leg Interactive Sculpt Sliders (adapts to 3-leg or 4-leg strips) */}
+      {/* Tactile Border-Collapse Leg Allocation Strip (No Raw HTML Range Sliders) */}
       <div
-        className={`grid gap-1.5 border-t border-[#1C212B] p-2.5 ${
+        className={`grid border-t border-[#1D222D] divide-y sm:divide-y-0 sm:divide-x divide-[#1D222D] ${
           legCount === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2 sm:grid-cols-4"
         }`}
       >
@@ -325,19 +375,18 @@ export function PayoffContourCanvas({
           };
           const outcome = solution?.bucketOutcomes[leg.index];
           const isPositive = (outcome?.netPnlUsdc ?? 0) > 0;
+          const isActive = alloc.weight > 0;
 
           return (
             <div
               key={leg.index}
-              className={`rounded-[3px] border p-2 transition-colors ${
-                alloc.weight > 0
-                  ? "border-[#2C3545] bg-[#141820]"
-                  : "border-[#1C212B] bg-[#08090C]/70"
+              className={`px-3 py-2.5 transition-colors ${
+                isActive ? "bg-[#141822]" : "bg-[#0F1218]"
               }`}
             >
-              <div className="flex items-center justify-between gap-1">
-                <span className="truncate text-[10px] font-bold text-[#E6EAF2]">
-                  {leg.shortLabel}
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-[12px] font-medium text-[#F3F5F8]">
+                  {leg.label}
                 </span>
                 <button
                   onClick={() =>
@@ -345,43 +394,43 @@ export function PayoffContourCanvas({
                       side: alloc.side === "yes" ? "no" : "yes",
                     })
                   }
-                  className={`rounded-[2px] px-1.5 py-0.5 font-mono-num text-[9px] font-bold ${
+                  className={`rounded-[4px] px-1.5 py-0.5 text-[10.5px] font-medium ${
                     alloc.side === "yes"
-                      ? "bg-[#00E599]/15 text-[#00E599]"
-                      : "bg-[#FF4D6A]/15 text-[#FF4D6A]"
+                      ? "bg-[#2BD47D]/15 text-[#2BD47D]"
+                      : "bg-[#F0445A]/15 text-[#F0445A]"
                   }`}
                 >
-                  {alloc.side.toUpperCase()}
+                  {alloc.side === "yes" ? "Yes" : "No"}
                 </button>
               </div>
-              <div className="mt-0.5 truncate font-mono-num text-[9.5px] text-[#5A6475]">
-                {leg.label}
-              </div>
 
-              <div className="mt-2 flex items-center gap-1.5">
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={alloc.weight}
-                  onChange={(e) =>
-                    onChangeAllocation(leg.index, { weight: Number(e.target.value) })
-                  }
-                  className="contour-slider w-full"
-                />
-                <span className="w-7 text-right font-mono-num text-[10px] text-[#E6EAF2]">
-                  {alloc.weight}
-                </span>
-              </div>
-
-              <div className="mt-1.5 flex items-center justify-between font-mono-num text-[10px]">
-                <span className="text-[#8A94A6]">{(leg.state.price * 100).toFixed(1)}%</span>
-                <span className={isPositive ? "font-semibold text-[#00E599]" : "text-[#FF4D6A]"}>
+              <div className="mt-1.5 flex items-center justify-between font-num text-[11px]">
+                <span className="text-[#8E96A4]">{(leg.state.price * 100).toFixed(1)}%</span>
+                <span className={isPositive ? "font-medium text-[#2BD47D]" : "text-[#F0445A]"}>
                   {outcome
                     ? `${outcome.netPnlUsdc >= 0 ? "+" : ""}$${outcome.netPnlUsdc.toFixed(1)}`
                     : "—"}
                 </span>
+              </div>
+
+              {/* Clean Segmented Allocation Buttons */}
+              <div className="mt-2 grid grid-cols-4 gap-1">
+                {WEIGHT_STEPS.map((step) => {
+                  const selected = alloc.weight === step;
+                  return (
+                    <button
+                      key={step}
+                      onClick={() => onChangeAllocation(leg.index, { weight: step })}
+                      className={`rounded-[4px] py-0.5 font-num text-[10.5px] transition-colors ${
+                        selected
+                          ? "bg-[#4C8DFF] font-medium text-white"
+                          : "bg-[#1A1F2B] text-[#8E96A4] hover:bg-[#232A39] hover:text-[#F3F5F8]"
+                      }`}
+                    >
+                      {step}%
+                    </button>
+                  );
+                })}
               </div>
             </div>
           );

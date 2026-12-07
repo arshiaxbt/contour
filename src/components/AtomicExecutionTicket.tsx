@@ -1,14 +1,5 @@
 import React, { useState } from "react";
-import {
-  ArrowRight,
-  CheckCircle2,
-  Cpu,
-  ExternalLink,
-  Layers,
-  Loader2,
-  Scale,
-  Zap,
-} from "lucide-react";
+import { ChevronDown, ChevronUp, ExternalLink, Loader2 } from "lucide-react";
 import { solscanTx } from "../lib/constants";
 import type { CoherenceArbAnalysis, ContourSolution } from "../lib/payoff-solver";
 import type { BundleExecutionResult } from "../lib/atomic-bundler";
@@ -18,6 +9,7 @@ export type TicketMode = "strategy" | "coherence";
 interface AtomicExecutionTicketProps {
   ticketMode: TicketMode;
   onChangeTicketMode: (m: TicketMode) => void;
+  strategyName: string;
   stakeUsdc: number;
   onChangeStake: (v: number) => void;
   slippageBps: number;
@@ -39,12 +31,13 @@ interface AtomicExecutionTicketProps {
   onExecuteCoherence: (preflightOnly: boolean) => Promise<void>;
 }
 
-const STAKE_CHIPS = [5, 10, 25, 50, 100];
+const STAKE_CHIPS = [10, 25, 50, 100];
 const SLIPPAGE_OPTIONS = [50, 100, 200];
 
 export function AtomicExecutionTicket({
   ticketMode,
   onChangeTicketMode,
+  strategyName,
   stakeUsdc,
   onChangeStake,
   slippageBps,
@@ -61,7 +54,7 @@ export function AtomicExecutionTicket({
   onExecuteStrategy,
   onExecuteCoherence,
 }: AtomicExecutionTicketProps) {
-  const [showIxPreview, setShowIxPreview] = useState(true);
+  const [showLegs, setShowLegs] = useState(true);
 
   const insufficientBalance = stakeUsdc > usdcBalance + 0.001;
   const preflightMode = insufficientBalance;
@@ -69,97 +62,108 @@ export function AtomicExecutionTicket({
   const hasCoherenceLegs = (coherence?.legs.length ?? 0) > 0 && stakeUsdc > 0;
 
   return (
-    <div className="flex h-full flex-col rounded-[4px] border border-[#1C212B] bg-[#0E1116]">
-      {/* Mode Switcher */}
-      <div className="grid grid-cols-2 border-b border-[#1C212B]">
+    <aside className="flex h-full flex-col bg-[#0F1218]">
+      {/* Segmented Ticket Mode Header */}
+      <div className="grid grid-cols-2 border-b border-[#1D222D]">
         <button
           onClick={() => onChangeTicketMode("strategy")}
-          className={`flex items-center justify-center gap-1.5 py-2.5 text-[11px] font-bold tracking-wider transition-colors ${
+          className={`py-2.5 text-[12px] font-medium transition-colors ${
             ticketMode === "strategy"
-              ? "border-b-2 border-[#00E599] bg-[#141820] text-[#E6EAF2]"
-              : "text-[#8A94A6] hover:text-[#E6EAF2]"
+              ? "border-b-2 border-[#F3F5F8] text-[#F3F5F8]"
+              : "text-[#8E96A4] hover:text-[#D6DBE5]"
           }`}
         >
-          <Layers className="h-3.5 w-3.5 text-[#00E599]" />
-          ATOMIC CONTOUR
+          Trade
         </button>
         <button
           onClick={() => onChangeTicketMode("coherence")}
-          className={`flex items-center justify-center gap-1.5 py-2.5 text-[11px] font-bold tracking-wider transition-colors ${
+          className={`flex items-center justify-center gap-1.5 py-2.5 text-[12px] font-medium transition-colors ${
             ticketMode === "coherence"
-              ? "border-b-2 border-[#F5A623] bg-[#141820] text-[#E6EAF2]"
-              : "text-[#8A94A6] hover:text-[#E6EAF2]"
+              ? "border-b-2 border-[#EAB308] text-[#F3F5F8]"
+              : "text-[#8E96A4] hover:text-[#D6DBE5]"
           }`}
         >
-          <Scale className="h-3.5 w-3.5 text-[#F5A623]" />
-          COHERENCE ARB
+          <span>Arbitrage</span>
           {coherence?.isRiskFreeDutchBook && (
-            <span className="rounded-[2px] bg-[#F5A623] px-1 text-[9px] font-bold text-[#08090C]">
+            <span className="rounded-[4px] bg-[#EAB308]/18 px-1.5 py-0.5 font-num text-[10px] font-semibold text-[#EAB308]">
               +{coherence.netRoiPct.toFixed(1)}%
             </span>
           )}
         </button>
       </div>
 
-      {/* Body */}
-      <div className="flex flex-1 flex-col gap-2.5 p-3">
-        {/* Stake Input */}
+      {/* Order Form Body */}
+      <div className="flex flex-1 flex-col gap-4 p-4">
+        {/* Order Size Input */}
         <div>
-          <div className="flex items-center justify-between text-[10px]">
-            <span className="font-semibold tracking-wider text-[#8A94A6]">
-              TOTAL STAKE (MAX RISK)
-            </span>
-            <span className="font-mono-num text-[#8A94A6]">
-              WALLET:{" "}
-              <strong className="text-[#E6EAF2]">
-                {usdcBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{" "}
+          <div className="flex items-center justify-between text-[12px]">
+            <label htmlFor="order-size-input" className="font-medium text-[#D6DBE5]">
+              Order size
+            </label>
+            <span className="font-num text-[11px] text-[#8E96A4]">
+              Avail.{" "}
+              <span className="text-[#F3F5F8]">
+                {usdcBalance.toLocaleString("en-US", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}{" "}
                 {collateralSymbol}
-              </strong>
+              </span>
             </span>
           </div>
-          <div className="mt-1 flex items-center rounded-[3px] border border-[#2C3545] bg-[#08090C] px-2.5 py-1.5 focus-within:border-[#00E599]">
+
+          <div className="mt-1.5 flex items-center rounded-[6px] border border-[#252C3A] bg-[#0B0D11] px-3 py-2 focus-within:border-[#4C8DFF]">
             <input
+              id="order-size-input"
+              name="orderSize"
               type="number"
+              inputMode="decimal"
+              autoComplete="off"
               min={1}
-              max={500}
+              max={1000}
               step={1}
               value={stakeUsdc}
               onChange={(e) => onChangeStake(Math.max(0, Number(e.target.value)))}
-              className="w-full bg-transparent font-mono-num text-[16px] font-bold text-[#E6EAF2] focus:outline-none"
+              className="w-full bg-transparent font-num text-[18px] font-semibold text-[#F3F5F8] focus:outline-none"
             />
-            <span className="font-mono-num text-[11px] font-semibold text-[#8A94A6]">
-              {collateralSymbol}
-            </span>
+            <span className="font-num text-[12px] text-[#8E96A4]">{collateralSymbol}</span>
           </div>
-          <div className="mt-1.5 grid grid-cols-5 gap-1">
+
+          <div className="mt-2 grid grid-cols-5 gap-1.5">
             {STAKE_CHIPS.map((amt) => (
               <button
                 key={amt}
                 onClick={() => onChangeStake(amt)}
-                className={`rounded-[2px] border py-1 font-mono-num text-[10px] font-semibold ${
+                className={`rounded-[5px] py-1 font-num text-[11px] transition-colors ${
                   stakeUsdc === amt
-                    ? "border-[#00E599]/60 bg-[#00E599]/12 text-[#00E599]"
-                    : "border-[#1C212B] bg-[#08090C] text-[#8A94A6] hover:border-[#2C3545] hover:text-[#E6EAF2]"
+                    ? "bg-[#1E2534] font-medium text-[#F3F5F8]"
+                    : "bg-[#141821] text-[#8E96A4] hover:bg-[#1A202D] hover:text-[#D6DBE5]"
                 }`}
               >
                 ${amt}
               </button>
             ))}
+            <button
+              onClick={() => onChangeStake(Math.max(1, Math.min(250, Math.floor(usdcBalance))))}
+              className="rounded-[5px] bg-[#141821] py-1 text-[11px] text-[#8E96A4] hover:bg-[#1A202D] hover:text-[#D6DBE5]"
+            >
+              Max
+            </button>
           </div>
         </div>
 
-        {/* Slippage Guard */}
-        <div className="flex items-center justify-between text-[10px]">
-          <span className="text-[#8A94A6]">SLIPPAGE GUARD (ACCRUAL-AWARE)</span>
-          <div className="flex gap-1">
+        {/* Slippage Tolerance */}
+        <div className="flex items-center justify-between text-[12px]">
+          <span className="text-[#8E96A4]">Slippage tolerance</span>
+          <div className="flex items-center rounded-[5px] border border-[#1D222D] bg-[#0B0D11] p-0.5">
             {SLIPPAGE_OPTIONS.map((bps) => (
               <button
                 key={bps}
                 onClick={() => onChangeSlippageBps(bps)}
-                className={`rounded-[2px] border px-1.5 py-0.5 font-mono-num text-[10px] ${
+                className={`rounded-[4px] px-2 py-0.5 font-num text-[11px] transition-colors ${
                   slippageBps === bps
-                    ? "border-[#38BDF8]/60 bg-[#38BDF8]/15 text-[#38BDF8]"
-                    : "border-[#1C212B] bg-[#08090C] text-[#8A94A6]"
+                    ? "bg-[#1C2230] font-medium text-[#F3F5F8]"
+                    : "text-[#8E96A4] hover:text-[#D6DBE5]"
                 }`}
               >
                 {(bps / 100).toFixed(1)}%
@@ -168,263 +172,231 @@ export function AtomicExecutionTicket({
           </div>
         </div>
 
-        {/* Strategy vs Coherence Details */}
+        {/* Hairline Key-Value Summary */}
         {ticketMode === "strategy" ? (
-          <>
-            <div className="grid grid-cols-2 gap-1.5 rounded-[3px] border border-[#1C212B] bg-[#08090C] p-2.5">
-              <div>
-                <div className="text-[9.5px] uppercase text-[#5A6475]">Max Payout</div>
-                <div className="font-mono-num text-[14px] font-bold text-[#00E599]">
-                  ${(solution?.maxPayoutUsdc ?? 0).toFixed(2)}
-                </div>
-              </div>
-              <div>
-                <div className="text-[9.5px] uppercase text-[#5A6475]">Peak Multiple</div>
-                <div className="font-mono-num text-[14px] font-bold text-[#E6EAF2]">
-                  {(solution?.peakMultiple ?? 0).toFixed(2)}x
-                </div>
-              </div>
-              <div>
-                <div className="text-[9.5px] uppercase text-[#5A6475]">Profit Zone(s)</div>
-                <div className="truncate font-mono-num text-[11px] font-semibold text-[#38BDF8]">
-                  {solution?.breakevenSummary ?? "—"}
-                </div>
-              </div>
-              <div>
-                <div className="text-[9.5px] uppercase text-[#5A6475]">2% Protocol Fee</div>
-                <div className="font-mono-num text-[11px] text-[#8A94A6]">
-                  ${(solution?.totalFeeUsdc ?? 0).toFixed(2)} mUSDC
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-[3px] border border-[#1C212B] bg-[#08090C]">
-              <button
-                onClick={() => setShowIxPreview((v) => !v)}
-                className="flex w-full items-center justify-between px-2.5 py-1.5 text-[10px] font-semibold text-[#8A94A6] hover:text-[#E6EAF2]"
-              >
-                <span>
-                  ATOMIC TX BUNDLE ({solution?.orders.length ?? 0} LEG
-                  {(solution?.orders.length ?? 0) === 1 ? "" : "S"})
+          <div className="divide-y divide-[#1D222D] border-y border-[#1D222D] text-[12px]">
+            <div className="flex items-center justify-between py-2">
+              <span className="text-[#8E96A4]">Max payout</span>
+              <span className="font-num font-semibold text-[#2BD47D]">
+                ${(solution?.maxPayoutUsdc ?? 0).toFixed(2)}{" "}
+                <span className="text-[11px] font-normal text-[#8E96A4]">
+                  ({(solution?.peakMultiple ?? 0).toFixed(2)}x)
                 </span>
-                <span className="font-mono-num text-[#00E599]">
-                  {solution?.canFitSingleAtomicTx ? "1 ATOMIC TX" : "BATCHED TX"}
-                </span>
-              </button>
-              {showIxPreview && (
-                <div className="space-y-1 border-t border-[#1C212B] px-2.5 py-2">
-                  {solution?.orders.length ? (
-                    solution.orders.map((ord) => (
-                      <div
-                        key={ord.legIndex}
-                        className="flex items-center justify-between font-mono-num text-[10.5px]"
-                      >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            className={`rounded-[2px] px-1 text-[9px] font-bold ${
-                              ord.side === "yes"
-                                ? "bg-[#00E599]/15 text-[#00E599]"
-                                : "bg-[#FF4D6A]/15 text-[#FF4D6A]"
-                            }`}
-                          >
-                            {ord.side.toUpperCase()}
-                          </span>
-                          <span className="truncate text-[#E6EAF2]">{ord.leg.shortLabel}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="text-[#8A94A6]">${ord.spendUsdc.toFixed(1)}</span>
-                          <ArrowRight className="h-2.5 w-2.5 text-[#5A6475]" />
-                          <span className="font-semibold text-[#00E599]">
-                            {ord.expectedTokens.toFixed(2)} sh
-                          </span>
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="text-[10px] text-[#5A6475]">
-                      Allocate weight to at least 1 leg.
-                    </div>
-                  )}
-                </div>
-              )}
+              </span>
             </div>
-          </>
+            <div className="flex items-center justify-between py-2">
+              <span className="text-[#8E96A4]">Profit zone</span>
+              <span className="font-num text-[#F3F5F8] truncate max-w-[200px]">
+                {solution?.breakevenSummary ?? "—"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-2">
+              <span className="text-[#8E96A4]">Protocol fee (2%)</span>
+              <span className="font-num text-[#D6DBE5]">
+                ${(solution?.totalFeeUsdc ?? 0).toFixed(2)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-2">
+              <span className="text-[#8E96A4]">Execution</span>
+              <span className="text-[#D6DBE5]">
+                {solution?.canFitSingleAtomicTx ? "Single atomic tx" : "Batched atomic txs"}
+              </span>
+            </div>
+          </div>
         ) : (
-          <div className="space-y-2">
-            <div
-              className={`rounded-[3px] border p-2.5 ${
-                coherence?.isRiskFreeDutchBook
-                  ? "border-[#F5A623]/60 bg-[#F5A623]/10"
-                  : "border-[#1C212B] bg-[#08090C]"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold text-[#F5A623]">
-                  {coherence?.headline ?? "Scanning Strip..."}
-                </span>
-                <span className="font-mono-num text-[11px] font-bold text-[#E6EAF2] shrink-0">
-                  ΣP = {((coherence?.sumProb ?? 1) * 100).toFixed(1)}%
-                </span>
-              </div>
-              <p className="mt-1 text-[10.5px] leading-relaxed text-[#8A94A6]">
-                {coherence?.explanation}
-              </p>
-              <div className="mt-2 grid grid-cols-2 gap-2 border-t border-[#1C212B] pt-2 font-mono-num text-[11px]">
-                <div>
-                  <span className="block text-[9px] text-[#5A6475]">
-                    {coherence?.isRiskFreeDutchBook ? "GUARANTEED PAYOUT" : "PYTH EV PAYOUT"}
-                  </span>
-                  <span className="font-bold text-[#00E599]">
-                    ${(coherence?.guaranteedOrExpectedPayoutUsdc ?? 0).toFixed(2)}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-[9px] text-[#5A6475]">
-                    {coherence?.isRiskFreeDutchBook ? "LOCKED NET PROFIT" : "EST. EV EDGE"}
-                  </span>
-                  <span
-                    className={`font-bold ${
-                      (coherence?.netProfitUsdc ?? 0) >= 0 ? "text-[#00E599]" : "text-[#F5A623]"
-                    }`}
-                  >
-                    {(coherence?.netProfitUsdc ?? 0) >= 0 ? "+" : ""}$
-                    {(coherence?.netProfitUsdc ?? 0).toFixed(2)} (
-                    {(coherence?.netRoiPct ?? 0).toFixed(1)}%)
-                  </span>
-                </div>
-              </div>
+          <div className="space-y-3 border-y border-[#1D222D] py-3 text-[12px]">
+            <div className="flex items-center justify-between">
+              <span className="font-medium text-[#F3F5F8]">
+                {coherence?.isRiskFreeDutchBook
+                  ? "Risk-free Dutch-Book arb"
+                  : "Fair-value rebalance"}
+              </span>
+              <span className="font-num text-[12px] font-semibold text-[#EAB308]">
+                Sum {((coherence?.sumProb ?? 1) * 100).toFixed(1)}%
+              </span>
             </div>
-
-            <div className="space-y-1 rounded-[3px] border border-[#1C212B] bg-[#08090C] p-2">
-              <div className="text-[9.5px] font-semibold uppercase text-[#5A6475]">
-                ATOMIC ARBITRAGE LEG ALLOCATIONS
-              </div>
-              {coherence?.legs.map((lp) => (
-                <div
-                  key={lp.legIndex}
-                  className="flex items-center justify-between font-mono-num text-[10.5px]"
-                >
-                  <span className="truncate text-[#E6EAF2]">
-                    {lp.leg.shortLabel}{" "}
-                    <span className="text-[#F5A623]">
-                      ({lp.direction === "usdcToYes" ? "BUY YES" : "BUY NO"})
-                    </span>
-                  </span>
-                  <span className="shrink-0 text-[#8A94A6]">
-                    ${lp.spendUsdc.toFixed(1)} → {lp.expectedTokens.toFixed(2)} sh
-                  </span>
+            <p className="text-[11.5px] leading-relaxed text-[#8E96A4]">
+              {coherence?.explanation}
+            </p>
+            <div className="grid grid-cols-2 gap-3 pt-1 font-num">
+              <div>
+                <div className="font-sans text-[11px] text-[#8E96A4]">
+                  {coherence?.isRiskFreeDutchBook ? "Guaranteed payout" : "Expected payout"}
                 </div>
-              ))}
+                <div className="mt-0.5 text-[14px] font-semibold text-[#F3F5F8]">
+                  ${(coherence?.guaranteedOrExpectedPayoutUsdc ?? 0).toFixed(2)}
+                </div>
+              </div>
+              <div>
+                <div className="font-sans text-[11px] text-[#8E96A4]">
+                  {coherence?.isRiskFreeDutchBook ? "Locked profit" : "Estimated edge"}
+                </div>
+                <div
+                  className={`mt-0.5 text-[14px] font-semibold ${
+                    (coherence?.netProfitUsdc ?? 0) >= 0 ? "text-[#2BD47D]" : "text-[#EAB308]"
+                  }`}
+                >
+                  {(coherence?.netProfitUsdc ?? 0) >= 0 ? "+" : ""}$
+                  {(coherence?.netProfitUsdc ?? 0).toFixed(2)} (
+                  {(coherence?.netRoiPct ?? 0).toFixed(1)}%)
+                </div>
+              </div>
             </div>
           </div>
         )}
 
-        {/* Faucet Cap Info Banner (when burner has 0 mUSDC due to global Devnet faucet cap) */}
+        {/* Collapsible Leg Breakdown */}
+        <div>
+          <button
+            onClick={() => setShowLegs((v) => !v)}
+            className="flex w-full items-center justify-between text-[12px] font-medium text-[#8E96A4] hover:text-[#F3F5F8]"
+          >
+            <span>
+              Leg breakdown (
+              {ticketMode === "strategy"
+                ? solution?.orders.length ?? 0
+                : coherence?.legs.length ?? 0}
+              )
+            </span>
+            {showLegs ? (
+              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
+
+          {showLegs && (
+            <div className="mt-2 space-y-1.5">
+              {ticketMode === "strategy" ? (
+                solution?.orders.length ? (
+                  solution.orders.map((ord) => (
+                    <div
+                      key={ord.legIndex}
+                      className="flex items-center justify-between text-[11.5px]"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`rounded-[3px] px-1.5 py-0.5 text-[10px] font-medium ${
+                            ord.side === "yes"
+                              ? "bg-[#2BD47D]/15 text-[#2BD47D]"
+                              : "bg-[#F0445A]/15 text-[#F0445A]"
+                          }`}
+                        >
+                          {ord.side === "yes" ? "Yes" : "No"}
+                        </span>
+                        <span className="truncate text-[#D6DBE5]">{ord.leg.label}</span>
+                      </div>
+                      <span className="font-num text-[#8E96A4] shrink-0">
+                        ${ord.spendUsdc.toFixed(1)} / {ord.expectedTokens.toFixed(1)} sh
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-[11.5px] text-[#5C6472]">
+                    Allocate at least one outcome band to preview fills.
+                  </p>
+                )
+              ) : (
+                coherence?.legs.map((lp) => (
+                  <div
+                    key={lp.legIndex}
+                    className="flex items-center justify-between text-[11.5px]"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`rounded-[3px] px-1.5 py-0.5 text-[10px] font-medium ${
+                          lp.direction === "usdcToYes"
+                            ? "bg-[#2BD47D]/15 text-[#2BD47D]"
+                            : "bg-[#F0445A]/15 text-[#F0445A]"
+                        }`}
+                      >
+                        {lp.direction === "usdcToYes" ? "Yes" : "No"}
+                      </span>
+                      <span className="truncate text-[#D6DBE5]">{lp.leg.label}</span>
+                    </div>
+                    <span className="font-num text-[#8E96A4] shrink-0">
+                      ${lp.spendUsdc.toFixed(1)} / {lp.expectedTokens.toFixed(1)} sh
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Notices & Errors */}
         {preflightMode && (
-          <div className="rounded-[3px] border border-[#38BDF8]/40 bg-[#38BDF8]/8 px-2.5 py-1.5 text-[10px] leading-relaxed text-[#38BDF8]">
-            <strong className="font-semibold">
-              {faucetError ? `Devnet Faucet Cap (${faucetError})` : "Wallet Balance Below Stake"}:
-            </strong>{" "}
-            Preflight mode compiles the real Anchor `pm_amm::swap` instructions & verifies Devnet
-            packet size against live reserves. Connect funded Solflare/Phantom or claim faucet to
-            sign live on-chain.
-          </div>
+          <p className="rounded-[6px] border border-[#252C3A] bg-[#0B0D11] px-3 py-2 text-[11.5px] leading-relaxed text-[#8E96A4]">
+            {faucetError
+              ? `External mUSDC faucet capped (${faucetError}). `
+              : `Wallet holds ${usdcBalance.toFixed(2)} ${collateralSymbol}. `}
+            Switch to a funded cUSDC strip (SOL/BTC/ETH) for live Devnet execution, or run RPC
+            preflight simulation here.
+          </p>
         )}
 
         {lastError && (
-          <div className="rounded-[3px] border border-[#FF4D6A]/50 bg-[#FF4D6A]/10 px-2.5 py-2 font-mono-num text-[10px] text-[#FF4D6A]">
+          <p
+            role="alert"
+            className="rounded-[6px] border border-[#F0445A]/40 bg-[#F0445A]/10 px-3 py-2 text-[11.5px] text-[#F0445A]"
+          >
             {lastError}
-          </div>
+          </p>
         )}
 
-        {/* Primary Action CTA */}
-        <div className="mt-auto space-y-2">
+        {/* Primary Action CTA + Last Receipt */}
+        <div className="mt-auto space-y-2.5 pt-2">
           {ticketMode === "strategy" ? (
             <button
               disabled={executing || !hasStrategyLegs || (!preflightMode && !walletReady)}
               onClick={() => void onExecuteStrategy(preflightMode)}
-              className={`flex w-full items-center justify-center gap-2 rounded-[3px] py-2.5 text-[12px] font-bold tracking-wider transition-colors disabled:cursor-not-allowed disabled:bg-[#1C212B] disabled:text-[#5A6475] ${
+              className={`flex w-full items-center justify-center gap-2 rounded-[6px] py-2.5 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:bg-[#1A1F2B] disabled:text-[#5C6472] ${
                 preflightMode
-                  ? "border border-[#38BDF8] bg-[#38BDF8]/15 text-[#38BDF8] hover:bg-[#38BDF8]/25"
-                  : "bg-[#00E599] text-[#08090C] hover:bg-[#00d18c]"
+                  ? "border border-[#4C8DFF]/60 bg-[#4C8DFF]/15 text-[#4C8DFF] hover:bg-[#4C8DFF]/22"
+                  : "bg-[#2BD47D] text-[#08120C] hover:bg-[#35de87]"
               }`}
             >
               {executing ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  {preflightMode ? "COMPILING DEVNET BUNDLE..." : "CONFIRMING ON SOLANA DEVNET..."}
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>{preflightMode ? "Simulating…" : "Confirming…"}</span>
                 </>
               ) : preflightMode ? (
-                <>
-                  <Cpu className="h-4 w-4" />
-                  PREFLIGHT & SIMULATE BUNDLE (${stakeUsdc})
-                </>
+                <span>Simulate {strategyName} (${stakeUsdc})</span>
               ) : (
-                <>
-                  <Zap className="h-4 w-4" />
-                  EXECUTE ATOMIC CONTOUR (${stakeUsdc})
-                </>
+                <span>Buy {strategyName} (${stakeUsdc})</span>
               )}
             </button>
           ) : (
             <button
               disabled={executing || !hasCoherenceLegs || (!preflightMode && !walletReady)}
               onClick={() => void onExecuteCoherence(preflightMode)}
-              className={`flex w-full items-center justify-center gap-2 rounded-[3px] py-2.5 text-[12px] font-bold tracking-wider transition-colors disabled:cursor-not-allowed disabled:bg-[#1C212B] disabled:text-[#5A6475] ${
+              className={`flex w-full items-center justify-center gap-2 rounded-[6px] py-2.5 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:bg-[#1A1F2B] disabled:text-[#5C6472] ${
                 preflightMode
-                  ? "border border-[#F5A623] bg-[#F5A623]/15 text-[#F5A623] hover:bg-[#F5A623]/25"
-                  : "bg-[#F5A623] text-[#08090C] hover:bg-[#e39618]"
+                  ? "border border-[#EAB308]/60 bg-[#EAB308]/15 text-[#EAB308] hover:bg-[#EAB308]/22"
+                  : "bg-[#EAB308] text-[#141004] hover:bg-[#f2bf1c]"
               }`}
             >
               {executing ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  {preflightMode ? "COMPILING ARB BUNDLE..." : "EXECUTING ON SOLANA DEVNET..."}
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>{preflightMode ? "Simulating…" : "Confirming…"}</span>
                 </>
               ) : preflightMode ? (
-                <>
-                  <Cpu className="h-4 w-4" />
-                  PREFLIGHT COHERENCE ARB (${stakeUsdc})
-                </>
+                <span>Simulate arbitrage (${stakeUsdc})</span>
               ) : (
-                <>
-                  <Scale className="h-4 w-4" />
-                  EXECUTE COHERENCE ARB (${stakeUsdc})
-                </>
+                <span>Execute arbitrage (${stakeUsdc})</span>
               )}
             </button>
           )}
 
-          {/* Confirmed On-Chain or Verified Preflight Receipt */}
           {lastResult && (
-            <div
-              className={`rounded-[3px] border p-2 ${
-                lastResult.result.simulated
-                  ? "border-[#38BDF8]/50 bg-[#38BDF8]/10"
-                  : "border-[#00E599]/50 bg-[#00E599]/10"
-              }`}
-            >
-              <div
-                className={`flex items-center justify-between text-[10.5px] font-bold ${
-                  lastResult.result.simulated ? "text-[#38BDF8]" : "text-[#00E599]"
-                }`}
-              >
-                <span className="flex items-center gap-1">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  {lastResult.label}
-                </span>
-                <span className="font-mono-num text-[9.5px]">
-                  {lastResult.result.atomic
-                    ? `1 ATOMIC TX · ${lastResult.result.serializedBytes[0]}B`
-                    : `${lastResult.result.signatures.length} TXS · ${lastResult.result.serializedBytes.join("+")}B`}
-                </span>
-              </div>
-              <div className="mt-1 flex flex-wrap items-center gap-2 font-mono-num text-[10px]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[#1D222D] bg-[#0B0D11] px-3 py-2 text-[11.5px]">
+              <span className="font-medium text-[#2BD47D]">{lastResult.label}</span>
+              <div className="flex items-center gap-2 font-num text-[11px]">
                 {lastResult.result.simulated ? (
-                  <span className="text-[#E6EAF2]">
-                    Verified {lastResult.result.instructionCount} real Anchor ixs (
-                    {lastResult.result.ataCreationsNeeded} ATAs + {lastResult.result.totalLegs} swaps)
-                    under 1,232B ceiling. Position tracked below.
+                  <span className="text-[#8E96A4]">
+                    {lastResult.result.serializedBytes.join("+")}B verified
                   </span>
                 ) : (
                   lastResult.result.signatures.map((sig, i) => (
@@ -433,11 +405,10 @@ export function AtomicExecutionTicket({
                       href={solscanTx(sig)}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[#E6EAF2] underline decoration-[#00E599]/60 hover:text-[#00E599]"
+                      className="inline-flex items-center gap-1 text-[#4C8DFF] hover:underline"
                     >
-                      Solscan Tx {lastResult.result.signatures.length > 1 ? `#${i + 1}` : ""} (
-                      {sig.slice(0, 8)}…)
-                      <ExternalLink className="h-2.5 w-2.5" />
+                      Tx {lastResult.result.signatures.length > 1 ? `#${i + 1}` : ""}
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
                     </a>
                   ))
                 )}
@@ -446,6 +417,6 @@ export function AtomicExecutionTicket({
           )}
         </div>
       </div>
-    </div>
+    </aside>
   );
 }

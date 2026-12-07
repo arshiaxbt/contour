@@ -13,12 +13,13 @@ Built for the **Solana Foundation Perps & Prediction Markets Hackathon** (Main T
 3. **The `pm-AMM` Breakthrough:** Paradigm's dynamic Prediction Market AMM (`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`) decays liquidity dynamically via $L_{\text{eff}}(t) = L_0 \sqrt{T - t}$ along a Gaussian invariant, keeping LP LVR strictly **uniform** through expiry with passive mUSDC liquidity.
 
 **CONTOUR** turns contiguous `pm-AMM` outcome strips (`GroupMarket`s and multi-strike pools) into an institutional **Structured Non-Linear Perp Terminal**:
-- **1-Click Structured Strategies:** `Breakout Straddle` (long volatility either way), `Range Condor` (chop yield), `Zero-Liq Bull Turbo` (convex upside with `$0.00` wick-liquidation risk), `Tail Crash Shield`, and interactive `Custom Sculpt` per-leg weights & `YES/NO` polarity.
-- **Single-Transaction Atomic Bundling:** Packs `ComputeBudget` (1.4M CU) + idempotent missing `YES`/`NO` ATAs (preventing `AccountNotInitialized 3012`) + multiple `client.ix.swap` instructions into **one atomic Solana transaction** under Solana's 1,232-byte legacy packet ceiling (auto-chunking via `signAllTransactions` when >1,200 bytes).
-- **Live Multi-Outcome Coherence Arbitrage Scanner:** Detects $\sum P_i \neq 100\%$ across live Devnet `GroupMarket` strips and solves exact **net-of-2%-fee** risk-free Dutch-Book bundles (`Buy All N YES` when under-sum, `Buy All N NO` guaranteeing $(N-1)\cdot Q$ payout when over-sum) — currently surfacing **+8.2% (`SOL Price Band Dec 19`, $\sum P = 118.9\%$)** and **+11.7% (`Crypto Outperformance Dec 25`, $\sum P = 136.8\%$)** live on Devnet.
-- **Direct On-Chain Solana Devnet Pyth `PriceUpdateV2` Oracles:** Decodes live 134-byte on-chain Pyth Push accounts in one batched `getMultipleAccountsInfo` RPC call (zero HTTP API keys, immune to Hermes 401 token walls).
-- **Zero-Friction Judge UX:** Auto-funded 1-tap Devnet Burner Wallet + native **Solflare & Phantom** wallet adapter + **Anchor RPC Preflight Simulator** (so judges can still compile real instructions, verify byte sizes, and paper-track live Devnet mark-to-market positions even if the public Devnet faucet hits its daily 429 cap).
-- **Deep `pm-AMM` Primitive Coverage:** `GroupMarket`, atomic `ix.swap`, `BetVault v2` (1v1 crowd-bootstrapped duels), passive `LP Deposit` + Uniform-LVR Quant Lab (`@pm-amm/sdk/math`), and `createGroup` / `resolveMarket` Pyth oracle keeper scripts.
+- **Studio Financial Workbench UI:** Edge-to-edge split-pane terminal powered by **TradingView `lightweight-charts` v5** HTML5 candlesticks with live Pyth spot & strike price lines, cursor-scrubbing interactive Payoff Sculptor, tactile leg allocation controls, `sonner` execution toasts, and Playwright headless Chromium visual QA.
+- **1-Click Structured Strategies:** `Straddle` (long volatility either way), `Condor` (chop yield), `Bull turbo` (convex upside with `$0.00` wick-liquidation risk), `Crash shield`, and interactive `Custom` per-leg weights & `Yes`/`No` polarity.
+- **BPF Compute-Unit & Packet-Aware Atomic Bundling:** Measured live Devnet `pm_amm::swap` cost (`~678k CU/swap`) — packs up to 2 swaps (`~1.36M CU <= 1.4M CU`) into **one atomic Solana transaction** under Solana's 1,232-byte legacy packet limit, automatically separating missing ATA creation or excess legs via `signAllTransactions`.
+- **Live Multi-Outcome Coherence Arbitrage Scanner:** Detects $\sum P_i \neq 100\%$ across live Devnet `GroupMarket` strips and solves exact **net-of-2%-fee** risk-free Dutch-Book bundles (`Buy All N YES` when under-sum, `Buy All N NO` guaranteeing $(N-1)\cdot Q$ payout when over-sum) across both CONTOUR (`cUSDC`) and ecosystem (`mUSDC`) strips.
+- **Direct On-Chain Solana Devnet Pyth `PriceUpdateV2` Oracles:** Decodes live 134-byte on-chain Pyth Push accounts in one batched `getMultipleAccountsInfo` RPC call (zero HTTP API keys, immune to Hermes 401 token walls) — backed by a verified live resolved + claimed 5-minute Pyth round on Devnet.
+- **Zero-Friction Instant Trading:** Pre-funded Devnet Demo Account (`24,980 cUSDC + 0.30 SOL`, 24 pre-initialized YES/NO ATAs, 2 live open positions on first load) + native **Solflare & Phantom** wallet adapter + **Anchor RPC Preflight Simulator**.
+- **Full `pm-AMM` Primitive Coverage:** `GroupMarket`, atomic `ix.swap`, `BetVault v2` (peer-to-peer crowd-bootstrapped duels), passive `depositLiquidity` + `claimLpResiduals` (`dC_t` continuous time-decay yield) + Uniform-LVR Quant Lab (`@pm-amm/sdk/math`), and `createGroup` / `resolveMarket` Pyth oracle keeper scripts.
 
 ---
 
@@ -54,7 +55,8 @@ flowchart LR
 | **CONTOUR `CTR\|BTC` 4-Leg Strip** | [`9HEh5NyMsEGF1Mm6aSFXruvJKsA3VvKK2WEsyShnCSPo`](https://solscan.io/account/9HEh5NyMsEGF1Mm6aSFXruvJKsA3VvKK2WEsyShnCSPo?cluster=devnet) | 9-day evergreen BTC ±3.5% strip (live atomic Range Condor swap) |
 | **CONTOUR `CTR\|ETH` 4-Leg Strip** | [`7RzvFBLxsjAauavekt6hH4hyRWufJAsnsiTBgfxG8PFH`](https://solscan.io/account/7RzvFBLxsjAauavekt6hH4hyRWufJAsnsiTBgfxG8PFH?cluster=devnet) | 9-day evergreen ETH ±3.5% strip (live atomic Bull Turbo swap) |
 | **CONTOUR BetVault v2 Duels** | [`2Fw4SKhj…`](https://solscan.io/account/2Fw4SKhjwkhRe7VskpbNbN4swL9C56ZsMMYdrcLx2Pdk?cluster=devnet) (SOL), [`2mxFi5QX…`](https://solscan.io/account/2mxFi5QXVuz9ptqmWnPXGYovFW5eGsRH5JCgsnCMVoaK?cluster=devnet) (BTC) | Live crowd-bootstrapped duels with 50% AMM LP seeding |
-| **Atomic Multi-Leg Swap Txs** | [`4rmavtmd…`](https://solscan.io/tx/4rmavtmdUYRRrwGH2AKTfFKnncMatH5QsMvsABsPGBNp5S8K7o8vtYg9dUst7RiL5329DGGhBE1TnZCVjjrEhbPK?cluster=devnet), [`3JRKrPEF…`](https://solscan.io/tx/3JRKrPEFj3FG6fUKRstqBWty9wQstxUPN58UP1JMDxgt1JpvpkzczhMdt6YqcvwAcGHuBQQvo9xNDeaF1uLjdyXy?cluster=devnet), [`5zt2UfCh…`](https://solscan.io/tx/5zt2UfChKQfpyapN2x5NRT1jibjQpunyU32wGGoaBGAYDT8t2EDY18iZ3ZNgKtYE1xxpxoMgnaKTd6ZaXjh2KDTE?cluster=devnet), [`3mMCTins…`](https://solscan.io/tx/3mMCTins7upi7BvWSFnj4hvEhRmGXuLpmaMtsxDj488NtDyf6BmbMyFqXT9GEZS1cDi1x4dS9fqMgjSXae9xuUd?cluster=devnet) | Real single-tx 2-leg `pm_amm::swap` bundles confirmed on Solana Devnet |
+| **Atomic Multi-Leg Swap Txs** | [`4d7pnUeY…`](https://solscan.io/tx/4d7pnUeYZgYHJnBfDwny6X6gsVsmwwEaHM5LS52Np3X6NV9NEuQzvESuCeTMZtsM9WB7QcdfrUfUwp2xKvckdR6L?cluster=devnet) (Demo Player), [`4rmavtmd…`](https://solscan.io/tx/4rmavtmdUYRRrwGH2AKTfFKnncMatH5QsMvsABsPGBNp5S8K7o8vtYg9dUst7RiL5329DGGhBE1TnZCVjjrEhbPK?cluster=devnet), [`5zt2UfCh…`](https://solscan.io/tx/5zt2UfChKQfpyapN2x5NRT1jibjQpunyU32wGGoaBGAYDT8t2EDY18iZ3ZNgKtYE1xxpxoMgnaKTd6ZaXjh2KDTE?cluster=devnet), [`3mMCTins…`](https://solscan.io/tx/3mMCTins7upi7BvWSFnj4hvEhRmGXuLpmaMtsxDj488NtDyf6BmbMyFqXT9GEZS1cDi1x4dS9fqMgjSXae9xuUd?cluster=devnet) | Real single-tx 2-leg `pm_amm::swap` bundles confirmed on Solana Devnet |
+| **5m Pyth Settlement & Claim Proof** | Market [`EYPnpJdq…`](https://solscan.io/account/EYPnpJdqG3gWsWSEVK5Szi8mh6sMM32uPiW2daACvZ8j?cluster=devnet) · Resolve [`4hGktMzX…`](https://solscan.io/tx/4hGktMzXTgNrY6PWGeZAhPLbcRZiQK1WxH9RahNVN4E5rzCN4v34Jay4gQcLPDgcjP4H5Aa2mkafrrhPQyMRg1Lh?cluster=devnet) · Claim [`6UNYEvum…`](https://solscan.io/tx/6UNYEvum6FTbuz2v17nNMbLTRtV674VHHiHB5nAEHy8eVsRrawrttvZ3K63bUwBsb4CXJzZXdSDTNXFAUxaotTH?cluster=devnet) | Live end-to-end Pyth `PriceUpdateV2` (`SOL = $60.9052`) resolution + winning payout claim |
 | **Pyth `SOL/USD` On-Chain** | [`7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE`](https://solscan.io/account/7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE?cluster=devnet) | Direct Devnet `PriceUpdateV2` oracle |
 | **Pyth `BTC/USD` On-Chain** | [`4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo`](https://solscan.io/account/4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo?cluster=devnet) | Direct Devnet `PriceUpdateV2` oracle |
 | **Pyth `ETH/USD` On-Chain** | [`42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC`](https://solscan.io/account/42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC?cluster=devnet) | Direct Devnet `PriceUpdateV2` oracle |
@@ -78,10 +80,11 @@ npm run dev
 # 4. Production build (static SPA ready for Vercel or Cloudflare Pages)
 npm run build
 
-# 5. Optional: Seed custom CTR| GroupMarkets & run automated Pyth oracle resolver on Devnet
-#    (requires ~0.25 Devnet SOL + mUSDC in ./devnet-wallet.json)
+# 5. Optional: Seed custom CTR| GroupMarkets, run Pyth oracle keeper, or run Playwright visual QA
+#    (seeding requires ~0.25 Devnet SOL in ./devnet-wallet.json)
 npm run seed:devnet
 npm run keeper:pyth
+node scripts/visual-qa.mjs
 ```
 
 ### Deploy in 1 Command

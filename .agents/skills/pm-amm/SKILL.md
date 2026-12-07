@@ -26,10 +26,10 @@ Stored reserves date from `lastAccrualTs`. Every swap accrues liquidity decay fi
 - Always use `quoteSwap` + `minOutput(quote, slippageBps)` from `src/lib/pm-amm-helpers.ts` to avoid `SlippageExceeded (6007)`.
 
 ## Atomic Multi-Leg Swaps (`client.ix.swap`)
-- `client.ix.swap({ signer, market, direction, amountIn, minOutput, creatorAuthority })` takes RAW 6-dp `BN` amounts and passes `creatorAuthority: market.authority` to skip an extra RPC fetch.
-- **BOTH** user YES ATA (`client.yesMint(market)`) and NO ATA (`client.noMint(market)`) MUST exist before `ix.swap`, regardless of swap direction (else `AccountNotInitialized 3012`).
-- Prepend `ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 })` and idempotent ATA creations for any missing ATAs.
-- Legacy transaction ceiling is 1,232 bytes; verify `tx.serialize({ requireAllSignatures: false, verifySignatures: false }).length <= 1200` and chunk + `signAllTransactions` if a multi-leg first-time bundle exceeds 1,200 bytes.
+- `client.ix.swap({ signer, market, direction, amountIn, minOutput, creatorAuthority, collateralMint })` takes RAW 6-dp `BN` amounts and accepts `collateralMint: market.collateralMint` (the program is collateral-agnostic across any 6-dp SPL mint).
+- **Measured Devnet BPF Compute Units**: Each `pm_amm::swap` consumes ~`678k CU`. Up to **2** swaps (`~1.36M CU`) fit inside Solana's `1.4M CU` per-tx budget when ATAs exist. If missing ATAs + swaps exceed `1.39M CU`, place ATA creation in a lightweight setup tx (`400k CU`) and batch-sign with `signAllTransactions`.
+- **Required ATAs**: BOTH user YES & NO ATAs, user collateral ATA, `PROTOCOL_DAO` (`4qXyczAr5DuBVaHUwmZT5Xt6hgQ6RwqBYcFGtrv8QEph`, `allowOwnerOffCurve=true`) collateral ATA, and `market.authority` collateral ATA must exist before `ix.swap`.
+- Legacy transaction ceiling is 1,232 bytes; catch `Transaction.serialize()` overflow exceptions (`Transaction too large`) and keep every packet `<= 1200` bytes.
 
 ## Key Primitives Used in CONTOUR
 - **GroupMarket Strips**: `client.flows.createGroup({ name, legNames, durationSecs, budgetPerLegUsdc })`, `client.flows.resolveGroup({ group, legMarkets, winningLeg })`, `client.flows.findClaimableLegs(legMarkets, owner)`, `client.flows.claimAllGroupWinnings({ legMarkets })`.

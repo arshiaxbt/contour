@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
-import { Droplets, ExternalLink, FlaskConical, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import {
   expectedDailyLvr,
   i80f48ToNumber,
@@ -20,14 +21,13 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
   const [selectedLegIdx, setSelectedLegIdx] = useState(0);
   const [lpDepositUsdc, setLpDepositUsdc] = useState(25);
   const [depositing, setDepositing] = useState(false);
-  const [lpMsg, setLpMsg] = useState<{ ok: boolean; text: string; tx?: string } | null>(null);
+  const [claimingResiduals, setClaimingResiduals] = useState(false);
 
   const leg = strip?.legs[selectedLegIdx] ?? strip?.legs[0] ?? null;
 
   const quantData = useMemo(() => {
     if (!leg) return null;
     const st = leg.state;
-    const totalSecs = Math.max(leg.market.endTs.toNumber() - leg.market.startTs.toNumber(), 3600);
     const lEffUsdc = st.lEff / USDC_MICRO;
     const lZeroUsdc = st.lZero / USDC_MICRO;
     const totalShares = i80f48ToNumber(leg.market.totalLpShares) / USDC_MICRO;
@@ -43,7 +43,6 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
       lZeroUsdc,
     );
 
-    // Build time-decay trajectory from t=0 to expiry T comparing pm-AMM Uniform LVR vs CPMM Terminal Blow-Up
     const points: Array<{
       pctElapsed: number;
       lEffRatio: number;
@@ -51,23 +50,17 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
       cpmmLvr: number;
     }> = [];
     for (let i = 0; i <= 40; i++) {
-      const f = i / 40; // 0 -> 1
+      const f = i / 40;
       const remFrac = Math.max(1 - f, 0.015);
-      const lEffRatio = Math.sqrt(remFrac); // L_t / L_0 = sqrt((T-t)/T)
-      // pm-AMM keeps LVR uniform (flat normalized = 1.0); CPMM LVR diverges as 1/sqrt(T-t) near expiry!
-      const pmAmmLvr = 1.0;
-      const cpmmLvr = Math.min(1 / Math.sqrt(remFrac), 6.0);
-      points.push({ pctElapsed: f * 100, lEffRatio, pmAmmLvr, cpmmLvr });
+      points.push({
+        pctElapsed: f * 100,
+        lEffRatio: Math.sqrt(remFrac),
+        pmAmmLvr: 1.0,
+        cpmmLvr: Math.min(1 / Math.sqrt(remFrac), 6.0),
+      });
     }
 
-    return {
-      totalSecs,
-      lEffUsdc,
-      currentPoolVal,
-      dailyLvr,
-      sim,
-      points,
-    };
+    return { lEffUsdc, currentPoolVal, dailyLvr, sim, points };
   }, [leg, lpDepositUsdc]);
 
   const handleDepositLp = async () => {
@@ -75,36 +68,53 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
     const mintClient = wallet.clientForMint(leg.market.collateralMint);
     if (!mintClient) return;
     setDepositing(true);
-    setLpMsg(null);
     try {
       const sym = wallet.activeCollateralSymbol;
       if ((wallet.balances?.usdc ?? 0) < lpDepositUsdc) {
-        setLpMsg({
-          ok: false,
-          text: `Need ${lpDepositUsdc} ${sym} to deposit LP on-chain (wallet has ${(wallet.balances?.usdc ?? 0).toFixed(2)} ${sym}). LP math simulation above is live against real Devnet reserves.`,
-        });
+        toast.error(
+          `Requires ${lpDepositUsdc} ${sym} (wallet has ${(wallet.balances?.usdc ?? 0).toFixed(2)} ${sym}).`,
+        );
         return;
       }
       const sig = await mintClient.send.depositLiquidity(leg.marketPda, lpDepositUsdc);
-      setLpMsg({
-        ok: true,
-        text: `Deposited ${lpDepositUsdc} ${sym} LP into ${leg.shortLabel}!`,
-        tx: sig,
+      toast.success(`Deposited $${lpDepositUsdc} ${sym} LP into ${leg.label}`, {
+        action: {
+          label: "Solscan",
+          onClick: () => window.open(solscanTx(sig), "_blank", "noopener,noreferrer"),
+        },
       });
       await Promise.all([wallet.refreshBalances(), onAfterLpChange()]);
     } catch (err) {
-      setLpMsg({
-        ok: false,
-        text: err instanceof Error ? err.message : String(err),
-      });
+      toast.error(err instanceof Error ? err.message : String(err));
     } finally {
       setDepositing(false);
     }
   };
 
+  const handleClaimResiduals = async () => {
+    if (!leg) return;
+    const mintClient = wallet.clientForMint(leg.market.collateralMint);
+    if (!mintClient) return;
+    setClaimingResiduals(true);
+    try {
+      const sig = await mintClient.send.claimLpResiduals(leg.marketPda);
+      toast.success(`Claimed LP time-decay residuals for ${leg.label}`, {
+        action: {
+          label: "Solscan",
+          onClick: () => window.open(solscanTx(sig), "_blank", "noopener,noreferrer"),
+        },
+      });
+      await Promise.all([wallet.refreshBalances(), onAfterLpChange()]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    } finally {
+      setClaimingResiduals(false);
+    }
+  };
+
   const W = 540;
-  const H = 175;
-  const padL = 40;
+  const H = 174;
+  const padL = 44;
   const padR = 14;
   const padT = 14;
   const padB = 22;
@@ -117,39 +127,48 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
 
   const cpmmPath =
     quantData?.points
-      .map((p, i) => `${i === 0 ? "M" : "L"} ${xOf(p.pctElapsed).toFixed(1)} ${yLvr(p.cpmmLvr).toFixed(1)}`)
+      .map(
+        (p, i) =>
+          `${i === 0 ? "M" : "L"} ${xOf(p.pctElapsed).toFixed(1)} ${yLvr(p.cpmmLvr).toFixed(1)}`,
+      )
       .join(" ") ?? "";
-
   const pmAmmLvrPath =
     quantData?.points
-      .map((p, i) => `${i === 0 ? "M" : "L"} ${xOf(p.pctElapsed).toFixed(1)} ${yLvr(p.pmAmmLvr).toFixed(1)}`)
+      .map(
+        (p, i) =>
+          `${i === 0 ? "M" : "L"} ${xOf(p.pctElapsed).toFixed(1)} ${yLvr(p.pmAmmLvr).toFixed(1)}`,
+      )
       .join(" ") ?? "";
-
   const decayPath =
     quantData?.points
-      .map((p, i) => `${i === 0 ? "M" : "L"} ${xOf(p.pctElapsed).toFixed(1)} ${yDecay(p.lEffRatio).toFixed(1)}`)
+      .map(
+        (p, i) =>
+          `${i === 0 ? "M" : "L"} ${xOf(p.pctElapsed).toFixed(1)} ${yDecay(p.lEffRatio).toFixed(1)}`,
+      )
       .join(" ") ?? "";
 
   return (
-    <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-      {/* Left 7 Cols: Live LVR & Time-Decay Proof */}
-      <div className="lg:col-span-7 rounded-[4px] border border-[#1C212B] bg-[#0E1116] p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1C212B] pb-2">
-          <div className="flex items-center gap-1.5">
-            <FlaskConical className="h-4 w-4 text-[#F5A623]" />
-            <span className="text-[12px] font-bold tracking-wide text-[#E6EAF2]">
-              WHY PM-AMM BEATS CPMM & CLOB FOR STRUCTURED STRIPS
-            </span>
+    <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#1D222D]">
+      {/* Left 7 Cols: Dynamic L_eff & Uniform LVR Trajectory */}
+      <div className="lg:col-span-7 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[13px] font-semibold text-[#F3F5F8]">
+              Dynamic liquidity decay and LVR profile
+            </h3>
+            <p className="mt-0.5 text-[11.5px] text-[#8E96A4]">
+              Gaussian pm-AMM scales effective depth by √(T−t) to hold LVR flat into expiry.
+            </p>
           </div>
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             {strip?.legs.map((l) => (
               <button
                 key={l.index}
                 onClick={() => setSelectedLegIdx(l.index)}
-                className={`rounded-[2px] border px-2 py-0.5 font-mono-num text-[10px] ${
+                className={`rounded-[4px] px-2 py-1 text-[11px] font-medium transition-colors ${
                   leg?.index === l.index
-                    ? "border-[#00E599]/60 bg-[#00E599]/12 text-[#00E599]"
-                    : "border-[#1C212B] bg-[#08090C] text-[#8A94A6]"
+                    ? "bg-[#1C2230] text-[#F3F5F8]"
+                    : "text-[#8E96A4] hover:bg-[#141821]"
                 }`}
               >
                 {l.shortLabel}
@@ -158,73 +177,67 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
           </div>
         </div>
 
-        <p className="mt-2 text-[11px] leading-relaxed text-[#8A94A6]">
-          Standard CPMM pools (<code className="text-[#FF4D6A]">x·y=k</code>) suffer catastrophic
-          Loss-Versus-Rebalancing (LVR) as binary outcome tokens converge to 0 or 1 near expiry.
-          Paradigm&apos;s <strong className="text-[#E6EAF2]">pm-AMM</strong> decays liquidity via{" "}
-          <code className="font-mono-num text-[#F5A623]">L_eff(t) = L₀·√(T−t)</code> on a Gaussian
-          invariant, holding LP LVR strictly uniform all the way to settlement — making passive
-          multi-strike structured perps viable on-chain without market makers.
-        </p>
+        <div className="mt-3">
+          <div className="mb-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 text-[#F0445A]">
+              <span className="inline-block h-0.5 w-3 border-t border-dashed border-[#F0445A]" />
+              CPMM LVR (diverges near expiry)
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[#2BD47D]">
+              <span className="inline-block h-0.5 w-3 bg-[#2BD47D]" />
+              pm-AMM LVR (uniform)
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[#EAB308]">
+              <span className="inline-block h-0.5 w-3 bg-[#EAB308]" />
+              Effective liquidity L(t)
+            </span>
+          </div>
+          <svg viewBox={`0 0 ${W} ${H}`} className="h-[156px] w-full select-none">
+            <line x1={padL} x2={W - padR} y1={H - padB} y2={H - padB} stroke="#1D222D" />
+            <line x1={padL} x2={padL} y1={padT} y2={H - padB} stroke="#1D222D" />
 
-        {/* SVG Chart: CPMM LVR Blow-up vs pm-AMM Uniform LVR + L_eff(t) Decay */}
-        <div className="mt-2 rounded-[3px] border border-[#1C212B] bg-[#08090C] p-1.5">
-          <svg viewBox={`0 0 ${W} ${H}`} className="h-[175px] w-full select-none">
-            <line x1={padL} x2={W - padR} y1={H - padB} y2={H - padB} stroke="#1C212B" />
-            <line x1={padL} x2={padL} y1={padT} y2={H - padB} stroke="#1C212B" />
-
-            {/* Labels */}
-            <text x={padL - 5} y={padT + 8} textAnchor="end" fill="#FF4D6A" fontSize={8.5} fontFamily="JetBrains Mono, monospace">
-              6x LVR
+            <text x={padL - 6} y={padT + 8} textAnchor="end" fill="#F0445A" fontSize={9.5} fontFamily="JetBrains Mono, monospace">
+              6x
             </text>
-            <text x={padL - 5} y={yLvr(1) + 3} textAnchor="end" fill="#00E599" fontSize={8.5} fontFamily="JetBrains Mono, monospace">
-              1x LVR
+            <text x={padL - 6} y={yLvr(1) + 3} textAnchor="end" fill="#2BD47D" fontSize={9.5} fontFamily="JetBrains Mono, monospace">
+              1x
             </text>
-            <text x={padL} y={H - 6} fill="#5A6475" fontSize={8.5} fontFamily="JetBrains Mono, monospace">
-              t = 0 (Launch)
+            <text x={padL} y={H - 6} fill="#5C6472" fontSize={9.5} fontFamily="Inter, sans-serif">
+              Launch
             </text>
-            <text x={W - padR} y={H - 6} textAnchor="end" fill="#5A6475" fontSize={8.5} fontFamily="JetBrains Mono, monospace">
-              t → T (Expiry)
+            <text x={W - padR} y={H - 6} textAnchor="end" fill="#5C6472" fontSize={9.5} fontFamily="Inter, sans-serif">
+              Expiry
             </text>
 
-            {/* Curves */}
-            <path d={cpmmPath} fill="none" stroke="#FF4D6A" strokeWidth={2} strokeDasharray="4 3" />
-            <path d={decayPath} fill="none" stroke="#F5A623" strokeWidth={1.6} />
-            <path d={pmAmmLvrPath} fill="none" stroke="#00E599" strokeWidth={2.2} />
-
-            {/* Legend */}
-            <g transform={`translate(${padL + 10}, ${padT + 8})`} fontSize={8.5} fontFamily="JetBrains Mono, monospace">
-              <text x={0} y={0} fill="#FF4D6A">--- Uniswap CPMM LVR (Diverges at Expiry)</text>
-              <text x={0} y={13} fill="#00E599">─── pm-AMM Uniform LVR (Constant)</text>
-              <text x={0} y={26} fill="#F5A623">─── Dynamic Liquidity Decay L_eff = L₀√(T-t)</text>
-            </g>
+            <path d={cpmmPath} fill="none" stroke="#F0445A" strokeWidth={1.75} strokeDasharray="4 3" />
+            <path d={decayPath} fill="none" stroke="#EAB308" strokeWidth={1.5} />
+            <path d={pmAmmLvrPath} fill="none" stroke="#2BD47D" strokeWidth={2} />
           </svg>
         </div>
 
-        {/* Live Telemetry from Selected Devnet Pool */}
         {quantData && leg && (
-          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4 font-mono-num">
-            <div className="rounded-[3px] border border-[#1C212B] bg-[#08090C] p-2">
-              <div className="text-[9px] text-[#5A6475]">LIVE L_eff</div>
-              <div className="text-[12px] font-bold text-[#F5A623]">
-                {quantData.lEffUsdc.toFixed(1)} mUSDC
+          <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3 border-t border-[#1D222D] pt-3 font-num text-[12px]">
+            <div>
+              <div className="font-sans text-[11px] text-[#5C6472]">Effective L</div>
+              <div className="mt-0.5 font-semibold text-[#F3F5F8]">
+                ${quantData.lEffUsdc.toFixed(1)}
               </div>
             </div>
-            <div className="rounded-[3px] border border-[#1C212B] bg-[#08090C] p-2">
-              <div className="text-[9px] text-[#5A6475]">GAUSSIAN POOL V(P)</div>
-              <div className="text-[12px] font-bold text-[#E6EAF2]">
+            <div>
+              <div className="font-sans text-[11px] text-[#5C6472]">Pool value</div>
+              <div className="mt-0.5 font-semibold text-[#F3F5F8]">
                 ${quantData.currentPoolVal.toFixed(2)}
               </div>
             </div>
-            <div className="rounded-[3px] border border-[#1C212B] bg-[#08090C] p-2">
-              <div className="text-[9px] text-[#5A6475]">EST. DAILY LVR</div>
-              <div className="text-[12px] font-bold text-[#00E599]">
+            <div>
+              <div className="font-sans text-[11px] text-[#5C6472]">Daily LVR</div>
+              <div className="mt-0.5 font-semibold text-[#2BD47D]">
                 ${quantData.dailyLvr.toFixed(3)}/d
               </div>
             </div>
-            <div className="rounded-[3px] border border-[#1C212B] bg-[#08090C] p-2">
-              <div className="text-[9px] text-[#5A6475]">LIVE YES PRICE</div>
-              <div className="text-[12px] font-bold text-[#38BDF8]">
+            <div>
+              <div className="font-sans text-[11px] text-[#5C6472]">Implied odds</div>
+              <div className="mt-0.5 font-semibold text-[#4C8DFF]">
                 {(leg.state.price * 100).toFixed(2)}%
               </div>
             </div>
@@ -232,103 +245,82 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
         )}
       </div>
 
-      {/* Right 5 Cols: Interactive LP Vault Deposit & Yield Simulator */}
-      <div className="lg:col-span-5 flex flex-col justify-between rounded-[4px] border border-[#1C212B] bg-[#0E1116] p-3">
+      {/* Right 5 Cols: Passive LP Deposit & Residual Yield Claim */}
+      <div className="lg:col-span-5 flex flex-col justify-between p-4">
         <div>
-          <div className="flex items-center justify-between border-b border-[#1C212B] pb-2">
-            <span className="flex items-center gap-1.5 text-[12px] font-bold tracking-wide text-[#E6EAF2]">
-              <Droplets className="h-4 w-4 text-[#38BDF8]" />
-              LP LIQUIDITY SIMULATOR & VAULT
-            </span>
-            <span className="font-mono-num text-[10px] text-[#8A94A6]">
-              {leg?.shortLabel ?? "—"}
-            </span>
+          <div className="flex items-center justify-between">
+            <h3 className="text-[13px] font-semibold text-[#F3F5F8]">Provide liquidity</h3>
+            <span className="text-[11.5px] text-[#8E96A4]">{leg?.label ?? "—"}</span>
           </div>
 
-          <p className="mt-2 text-[11px] text-[#8A94A6]">
-            Simulate and deposit passive mUSDC liquidity into the selected pm-AMM leg pool via{" "}
-            <code className="font-mono-num text-[#38BDF8]">simulateLpDeposit</code> and{" "}
-            <code className="font-mono-num text-[#38BDF8]">client.send.depositLiquidity</code>.
-          </p>
-
           <div className="mt-3">
-            <label className="text-[10px] font-semibold uppercase text-[#8A94A6]">
-              Deposit Amount (mUSDC)
+            <label htmlFor="lp-deposit-input" className="text-[11.5px] text-[#8E96A4]">
+              Deposit amount ({wallet.activeCollateralSymbol})
             </label>
-            <div className="mt-1 flex items-center rounded-[3px] border border-[#2C3545] bg-[#08090C] px-2.5 py-1.5">
+            <div className="mt-1 flex items-center rounded-[6px] border border-[#252C3A] bg-[#0B0D11] px-3 py-2 focus-within:border-[#4C8DFF]">
               <input
+                id="lp-deposit-input"
                 type="number"
                 min={5}
                 max={1000}
                 value={lpDepositUsdc}
                 onChange={(e) => setLpDepositUsdc(Math.max(1, Number(e.target.value)))}
-                className="w-full bg-transparent font-mono-num text-[15px] font-bold text-[#E6EAF2] focus:outline-none"
+                className="w-full bg-transparent font-num text-[15px] font-semibold text-[#F3F5F8] focus:outline-none"
               />
-              <span className="font-mono-num text-[11px] text-[#8A94A6]">mUSDC</span>
+              <span className="font-num text-[11.5px] text-[#8E96A4]">
+                {wallet.activeCollateralSymbol}
+              </span>
             </div>
           </div>
 
           {quantData && (
-            <div className="mt-3 space-y-1.5 rounded-[3px] border border-[#1C212B] bg-[#08090C] p-2.5 font-mono-num text-[11px]">
-              <div className="flex justify-between">
-                <span className="text-[#8A94A6]">Projected Pool Share</span>
-                <span className="font-bold text-[#E6EAF2]">
+            <div className="mt-3 divide-y divide-[#1D222D] border-y border-[#1D222D] text-[12px]">
+              <div className="flex justify-between py-2">
+                <span className="text-[#8E96A4]">Projected pool share</span>
+                <span className="font-num font-medium text-[#F3F5F8]">
                   {quantData.sim.poolSharePct.toFixed(2)}%
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[#8A94A6]">Post-Deposit Pool Value</span>
-                <span className="text-[#E6EAF2]">${quantData.sim.newPoolValue.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#8A94A6]">Continuous LP Yield (dC_t)</span>
-                <span className="font-bold text-[#00E599]">
-                  +${quantData.sim.estDailyYield.toFixed(3)} / day
+              <div className="flex justify-between py-2">
+                <span className="text-[#8E96A4]">Post-deposit pool value</span>
+                <span className="font-num text-[#D6DBE5]">
+                  ${quantData.sim.newPoolValue.toFixed(2)}
                 </span>
               </div>
-            </div>
-          )}
-
-          {lpMsg && (
-            <div
-              className={`mt-2.5 rounded-[3px] border p-2 text-[10.5px] ${
-                lpMsg.ok
-                  ? "border-[#00E599]/50 bg-[#00E599]/10 text-[#00E599]"
-                  : "border-[#FF4D6A]/50 bg-[#FF4D6A]/10 text-[#FF4D6A]"
-              }`}
-            >
-              <div>{lpMsg.text}</div>
-              {lpMsg.tx && (
-                <a
-                  href={solscanTx(lpMsg.tx)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-1 inline-flex items-center gap-1 font-mono-num underline"
-                >
-                  View Deposit on Solscan <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
+              <div className="flex justify-between py-2">
+                <span className="text-[#8E96A4]">Est. daily LP yield</span>
+                <span className="font-num font-medium text-[#2BD47D]">
+                  +${quantData.sim.estDailyYield.toFixed(3)}/d
+                </span>
+              </div>
             </div>
           )}
         </div>
 
-        <button
-          disabled={depositing || !leg}
-          onClick={() => void handleDepositLp()}
-          className="mt-3 flex w-full items-center justify-center gap-2 rounded-[3px] border border-[#38BDF8] bg-[#38BDF8]/15 py-2 text-[11px] font-bold tracking-wider text-[#38BDF8] hover:bg-[#38BDF8]/25 disabled:opacity-40"
-        >
-          {depositing ? (
-            <>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button
+            disabled={depositing || !leg}
+            onClick={() => void handleDepositLp()}
+            className="flex items-center justify-center gap-1.5 rounded-[6px] bg-[#4C8DFF] py-2 text-[12px] font-semibold text-white hover:bg-[#5c98ff] disabled:opacity-40"
+          >
+            {depositing ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              DEPOSITING ON DEVNET...
-            </>
-          ) : (
-            <>
-              <Droplets className="h-3.5 w-3.5" />
-              DEPOSIT ${lpDepositUsdc} LP TO {leg?.shortLabel ?? "POOL"}
-            </>
-          )}
-        </button>
+            ) : (
+              `Deposit $${lpDepositUsdc}`
+            )}
+          </button>
+          <button
+            disabled={claimingResiduals || !leg}
+            onClick={() => void handleClaimResiduals()}
+            className="flex items-center justify-center gap-1.5 rounded-[6px] border border-[#252C3A] bg-[#161A23] py-2 text-[12px] font-medium text-[#D6DBE5] hover:bg-[#1D2330] disabled:opacity-40"
+          >
+            {claimingResiduals ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              "Claim residuals"
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );

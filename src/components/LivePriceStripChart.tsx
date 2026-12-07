@@ -1,5 +1,16 @@
-import React, { useMemo } from "react";
-import { Clock, ExternalLink, Radio } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  CandlestickSeries,
+  ColorType,
+  CrosshairMode,
+  LineStyle,
+  createChart,
+  type IChartApi,
+  type IPriceLine,
+  type ISeriesApi,
+  type UTCTimestamp,
+} from "lightweight-charts";
+import { ExternalLink } from "lucide-react";
 import { PYTH_DEVNET_FEEDS, solscanAccount } from "../lib/constants";
 import type { ContourStrip } from "../lib/contour-strips";
 import type { OhlcCandle, PythOnChainPrice } from "../lib/pyth-onchain";
@@ -8,7 +19,6 @@ interface LivePriceStripChartProps {
   strip: ContourStrip | null;
   pythPrice: PythOnChainPrice | null;
   candles: OhlcCandle[];
-  candleSource: string;
   interval: "1m" | "5m" | "15m";
   onChangeInterval: (i: "1m" | "5m" | "15m") => void;
   highlightedBuckets: number[];
@@ -16,7 +26,7 @@ interface LivePriceStripChartProps {
 
 function formatCountdown(endTs: number): string {
   const diff = Math.max(endTs - Math.floor(Date.now() / 1000), 0);
-  if (diff === 0) return "EXPIRED";
+  if (diff === 0) return "Expired";
   const d = Math.floor(diff / 86400);
   const h = Math.floor((diff % 86400) / 3600);
   const m = Math.floor((diff % 3600) / 60);
@@ -29,300 +39,283 @@ export function LivePriceStripChart({
   strip,
   pythPrice,
   candles,
-  candleSource,
   interval,
   onChangeInterval,
   highlightedBuckets,
 }: LivePriceStripChartProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const priceLinesRef = useRef<IPriceLine[]>([]);
+  const [hoverOhlc, setHoverOhlc] = useState<{
+    open: number;
+    high: number;
+    low: number;
+    close: number;
+  } | null>(null);
+
   const asset = strip?.asset ?? "SOL";
   const dec = PYTH_DEVNET_FEEDS[asset].decimals;
-  const spot = pythPrice?.price ?? strip?.anchorPrice ?? 61.5;
+  const spot = pythPrice?.price ?? strip?.anchorPrice ?? 61.0;
 
-  const chartData = useMemo(() => {
-    const thresholds =
-      strip?.thresholds && strip.thresholds.length > 0
-        ? strip.thresholds
-        : [spot * 0.96, spot, spot * 1.04];
-    const candleHighs = candles.map((c) => c.high);
-    const candleLows = candles.map((c) => c.low);
-    const minTh = Math.min(...thresholds);
-    const maxTh = Math.max(...thresholds);
-    const rawMin = Math.min(minTh * 0.96, spot * 0.96, ...candleLows);
-    const rawMax = Math.max(maxTh * 1.04, spot * 1.04, ...candleHighs);
-    const pad = (rawMax - rawMin) * 0.06 || spot * 0.02;
-    return {
-      minY: rawMin - pad,
-      maxY: rawMax + pad,
-      thresholds,
+  // Initialize TradingView lightweight-charts canvas once
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const chart = createChart(el, {
+      width: el.clientWidth,
+      height: 248,
+      layout: {
+        background: { type: ColorType.Solid, color: "#0B0D11" },
+        textColor: "#8E96A4",
+        fontFamily: "JetBrains Mono, ui-monospace, monospace",
+        fontSize: 11,
+        attributionLogo: false,
+      },
+      grid: {
+        vertLines: { color: "#141821" },
+        horzLines: { color: "#141821" },
+      },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: { color: "#343D4F", width: 1, style: LineStyle.Dashed, labelBackgroundColor: "#1D222D" },
+        horzLine: { color: "#343D4F", width: 1, style: LineStyle.Dashed, labelBackgroundColor: "#1D222D" },
+      },
+      rightPriceScale: {
+        borderColor: "#1D222D",
+        scaleMargins: { top: 0.12, bottom: 0.12 },
+      },
+      timeScale: {
+        borderColor: "#1D222D",
+        timeVisible: true,
+        secondsVisible: false,
+        rightOffset: 6,
+        barSpacing: 8,
+      },
+    });
+
+    const candleSeries = chart.addSeries(CandlestickSeries, {
+      upColor: "#2BD47D",
+      downColor: "#F0445A",
+      wickUpColor: "#2BD47D",
+      wickDownColor: "#F0445A",
+      borderVisible: false,
+      priceFormat: {
+        type: "price",
+        precision: dec,
+        minMove: dec === 0 ? 1 : 0.01,
+      },
+    });
+
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time || !param.seriesData) {
+        setHoverOhlc(null);
+        return;
+      }
+      const d = param.seriesData.get(candleSeries) as
+        | { open: number; high: number; low: number; close: number }
+        | undefined;
+      if (d && typeof d.close === "number") {
+        setHoverOhlc(d);
+      } else {
+        setHoverOhlc(null);
+      }
+    });
+
+    chartRef.current = chart;
+    seriesRef.current = candleSeries;
+
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.contentRect.width > 0) {
+          chart.applyOptions({ width: Math.floor(entry.contentRect.width) });
+        }
+      }
+    });
+    ro.observe(el);
+
+    return () => {
+      ro.disconnect();
+      priceLinesRef.current = [];
+      chart.remove();
+      chartRef.current = null;
+      seriesRef.current = null;
     };
-  }, [strip, candles, spot]);
+  }, [dec]);
 
-  const W = 760;
-  const H = 220;
-  const padL = 8;
-  const padR = 152;
-  const padT = 10;
-  const padB = 14;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
+  // Feed candles into TradingView canvas
+  useEffect(() => {
+    const series = seriesRef.current;
+    const chart = chartRef.current;
+    if (!series || !chart || candles.length === 0) return;
 
-  const yOf = (price: number) => {
-    const ratio = (price - chartData.minY) / Math.max(chartData.maxY - chartData.minY, 1e-6);
-    return padT + plotH * (1 - Math.max(0, Math.min(1, ratio)));
-  };
-
-  // Build horizontal visual bands dynamically for 3-leg or 4-leg strips
-  const bandPalette = ["#FF4D6A", "#F5A623", "#38BDF8", "#00E599"];
-  const legs = strip?.legs ?? [];
-  const bandDefs = useMemo(() => {
-    if (legs.length === 0) return [];
-    const ths = chartData.thresholds;
-    if (strip?.kind === "exhaustive_group" && ths.length === legs.length - 1) {
-      return legs.map((leg, i) => ({
-        idx: leg.index,
-        top: i === legs.length - 1 ? chartData.maxY : ths[i],
-        bottom: i === 0 ? chartData.minY : ths[i - 1],
-        color: bandPalette[i % bandPalette.length],
-        leg,
-      }));
+    // Deduplicate and sort strictly ascending timestamps as required by lightweight-charts
+    const byTime = new Map<number, OhlcCandle>();
+    for (const c of candles) {
+      byTime.set(c.time, c);
     }
-    // Equal-height visual rail for strike ladders & categorical groups
-    const slice = (chartData.maxY - chartData.minY) / legs.length;
-    return legs.map((leg, i) => ({
-      idx: leg.index,
-      bottom: chartData.minY + slice * i,
-      top: chartData.minY + slice * (i + 1),
-      color: bandPalette[i % bandPalette.length],
-      leg,
-    }));
-  }, [legs, chartData, strip]);
+    const sorted = Array.from(byTime.values())
+      .sort((a, b) => a.time - b.time)
+      .map((c) => ({
+        time: c.time as UTCTimestamp,
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+      }));
 
-  const spotY = yOf(spot);
+    series.setData(sorted);
+    chart.timeScale().scrollToRealTime();
+  }, [candles]);
+
+  // Overlay live Pyth Spot line + Strike Threshold lines directly on the TradingView price scale
+  useEffect(() => {
+    const series = seriesRef.current;
+    if (!series) return;
+
+    for (const pl of priceLinesRef.current) {
+      series.removePriceLine(pl);
+    }
+    priceLinesRef.current = [];
+
+    if (Number.isFinite(spot) && spot > 0) {
+      priceLinesRef.current.push(
+        series.createPriceLine({
+          price: spot,
+          color: "#4C8DFF",
+          lineWidth: 1,
+          lineStyle: LineStyle.Solid,
+          axisLabelVisible: true,
+          title: "Pyth",
+        }),
+      );
+    }
+
+    const thresholds = strip?.thresholds ?? [];
+    thresholds.forEach((th) => {
+      priceLinesRef.current.push(
+        series.createPriceLine({
+          price: th,
+          color: "#384152",
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: "",
+        }),
+      );
+    });
+  }, [spot, strip?.id, strip?.thresholds]);
+
+  const displayOhlc = hoverOhlc ?? (candles.length > 0 ? candles[candles.length - 1] : null);
 
   return (
-    <div className="flex flex-col rounded-[4px] border border-[#1C212B] bg-[#0E1116]">
-      {/* Panel Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1C212B] px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[13px] font-bold tracking-tight text-[#E6EAF2]">
-            {strip ? strip.title : "Loading Devnet Strip..."}
-          </span>
+    <div className="flex flex-col border-b border-[#1D222D] bg-[#0B0D11]">
+      {/* Compact Chart Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1D222D] px-4 py-2">
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
+          <h1 className="text-[13px] font-semibold tracking-[-0.01em] text-[#F3F5F8] truncate">
+            {strip ? strip.title : "Loading market…"}
+          </h1>
           {strip && (
-            <span className="flex items-center gap-1 rounded-[2px] border border-[#1C212B] bg-[#08090C] px-1.5 py-0.5 font-mono-num text-[10px] text-[#8A94A6]">
-              <Clock className="h-3 w-3 text-[#F5A623]" />
-              {formatCountdown(strip.endTs)}
+            <span className="font-num text-[11px] text-[#8E96A4]">
+              Expires in {formatCountdown(strip.endTs)}
             </span>
           )}
+          {displayOhlc && (
+            <div className="hidden lg:flex items-center gap-2 font-num text-[11px] text-[#8E96A4]">
+              <span>O {displayOhlc.open.toFixed(dec)}</span>
+              <span>H {displayOhlc.high.toFixed(dec)}</span>
+              <span>L {displayOhlc.low.toFixed(dec)}</span>
+              <span
+                className={
+                  displayOhlc.close >= displayOhlc.open ? "text-[#2BD47D]" : "text-[#F0445A]"
+                }
+              >
+                C {displayOhlc.close.toFixed(dec)}
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
           {strip && (
             <a
               href={solscanAccount(strip.groupPda)}
               target="_blank"
               rel="noreferrer"
-              className="hidden xl:inline-flex items-center gap-1 rounded-[2px] border border-[#1C212B] bg-[#08090C] px-1.5 py-0.5 font-mono-num text-[10px] text-[#8A94A6] hover:border-[#00E599]/50 hover:text-[#00E599]"
+              className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#8E96A4] hover:text-[#F3F5F8]"
             >
-              {strip.isNativeGroup ? "GROUP PDA" : "4-POOL LADDER"}
-              <ExternalLink className="h-2.5 w-2.5" />
+              Contract
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </a>
           )}
-          <a
-            href={solscanAccount(PYTH_DEVNET_FEEDS[asset].account)}
-            target="_blank"
-            rel="noreferrer"
-            className="hidden sm:flex items-center gap-1 rounded-[2px] border border-[#38BDF8]/30 bg-[#38BDF8]/8 px-1.5 py-0.5 font-mono-num text-[10px] text-[#38BDF8] hover:bg-[#38BDF8]/15"
-          >
-            <Radio className="h-2.5 w-2.5" />
-            PYTH: ${spot.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec })}
-            <ExternalLink className="h-2.5 w-2.5" />
-          </a>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <span className="hidden md:inline font-mono-num text-[10px] uppercase text-[#5A6475]">
-            OHLC: {candleSource}
-          </span>
-          {(["1m", "5m", "15m"] as const).map((tf) => (
-            <button
-              key={tf}
-              onClick={() => onChangeInterval(tf)}
-              className={`rounded-[2px] border px-1.5 py-0.5 font-mono-num text-[10px] font-semibold ${
-                interval === tf
-                  ? "border-[#38BDF8]/60 bg-[#38BDF8]/15 text-[#38BDF8]"
-                  : "border-[#1C212B] bg-[#08090C] text-[#8A94A6] hover:text-[#E6EAF2]"
-              }`}
-            >
-              {tf}
-            </button>
-          ))}
+          <div className="flex items-center rounded-[5px] border border-[#1D222D] bg-[#0F1218] p-0.5">
+            {(["1m", "5m", "15m"] as const).map((tf) => (
+              <button
+                key={tf}
+                onClick={() => onChangeInterval(tf)}
+                className={`rounded-[4px] px-2 py-0.5 font-num text-[11px] transition-colors ${
+                  interval === tf
+                    ? "bg-[#1C2230] font-medium text-[#F3F5F8]"
+                    : "text-[#8E96A4] hover:text-[#D6DBE5]"
+                }`}
+              >
+                {tf}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* SVG Price Chart + Live On-Chain pm-AMM Leg Probability Rail */}
-      <div className="relative w-full overflow-hidden px-1 py-1">
-        <svg viewBox={`0 0 ${W} ${H}`} className="h-[208px] w-full select-none">
-          {bandDefs.map((b) => {
-            const yTop = yOf(b.top);
-            const yBot = yOf(b.bottom);
-            const h = Math.max(yBot - yTop, 1);
-            const isSelected = highlightedBuckets.includes(b.idx);
-            return (
-              <g key={b.idx}>
-                <rect
-                  x={padL}
-                  y={yTop}
-                  width={plotW + padR - 4}
-                  height={h}
-                  fill={b.color}
-                  fillOpacity={isSelected ? 0.1 : 0.025}
-                />
-                {isSelected && (
-                  <rect
-                    x={padL}
-                    y={yTop}
-                    width={3}
-                    height={h}
-                    fill={b.color}
-                    fillOpacity={0.95}
-                  />
-                )}
-                <g transform={`translate(${padL + plotW + 8}, ${yTop + h / 2})`}>
-                  <text
-                    x={0}
-                    y={-3}
-                    fill={isSelected ? b.color : "#8A94A6"}
-                    fontSize={9}
-                    fontWeight={700}
-                    fontFamily="JetBrains Mono, monospace"
-                  >
-                    {b.leg.shortLabel}
-                  </text>
-                  <text
-                    x={136}
-                    y={-3}
-                    textAnchor="end"
-                    fill="#E6EAF2"
-                    fontSize={10}
-                    fontWeight={700}
-                    fontFamily="JetBrains Mono, monospace"
-                  >
-                    {(b.leg.state.price * 100).toFixed(1)}%
-                  </text>
-                  <text
-                    x={0}
-                    y={9}
-                    fill="#5A6475"
-                    fontSize={8.5}
-                    fontFamily="JetBrains Mono, monospace"
-                  >
-                    L_eff={(b.leg.state.lEff / 1_000_000).toFixed(0)} mUSDC
-                  </text>
-                </g>
-              </g>
-            );
-          })}
+      {/* TradingView Lightweight-Charts Canvas + Right Probability Ladder */}
+      <div className="grid grid-cols-1 xl:grid-cols-12">
+        <div className="xl:col-span-9 relative min-h-[248px]">
+          <div ref={containerRef} className="w-full h-[248px]" />
+        </div>
 
-          {/* Strike Threshold Lines */}
-          {chartData.thresholds.map((th, i) => {
-            const y = yOf(th);
-            return (
-              <g key={i}>
-                <line
-                  x1={padL}
-                  x2={padL + plotW}
-                  y1={y}
-                  y2={y}
-                  stroke="#2C3545"
-                  strokeWidth={1}
-                  strokeDasharray="3 3"
-                />
-                <rect
-                  x={padL + plotW - 62}
-                  y={y - 7}
-                  width={60}
-                  height={14}
-                  rx={2}
-                  fill="#08090C"
-                  stroke="#1C212B"
-                />
-                <text
-                  x={padL + plotW - 32}
-                  y={y + 3}
-                  textAnchor="middle"
-                  fill="#8A94A6"
-                  fontSize={8.5}
-                  fontFamily="JetBrains Mono, monospace"
+        {/* Clean Integrated Strip Probability Ladder */}
+        <div className="xl:col-span-3 flex flex-col justify-center border-t xl:border-t-0 xl:border-l border-[#1D222D] bg-[#0D1016] divide-y divide-[#1D222D]">
+          <div className="flex items-center justify-between px-3 py-1.5 text-[11px] text-[#5C6472]">
+            <span>Outcome band</span>
+            <span>Implied odds</span>
+          </div>
+          {strip?.legs
+            .slice()
+            .reverse()
+            .map((leg) => {
+              const active = highlightedBuckets.includes(leg.index);
+              const pct = leg.state.price * 100;
+              return (
+                <div
+                  key={leg.index}
+                  className={`relative flex items-center justify-between px-3 py-2.5 transition-colors ${
+                    active ? "bg-[#161B26]" : ""
+                  }`}
                 >
-                  ${th.toLocaleString("en-US", { maximumFractionDigits: dec })}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* OHLC Candles */}
-          {candles.length > 0 &&
-            (() => {
-              const stepX = plotW / Math.max(candles.length, 1);
-              const barW = Math.max(Math.min(stepX * 0.62, 6), 2);
-              return candles.map((c, i) => {
-                const cx = padL + i * stepX + stepX / 2;
-                const up = c.close >= c.open;
-                const color = up ? "#00E599" : "#FF4D6A";
-                const yOpen = yOf(c.open);
-                const yClose = yOf(c.close);
-                const yHigh = yOf(c.high);
-                const yLow = yOf(c.low);
-                return (
-                  <g key={`${c.time}-${i}`}>
-                    <line
-                      x1={cx}
-                      x2={cx}
-                      y1={yHigh}
-                      y2={yLow}
-                      stroke={color}
-                      strokeWidth={1}
-                      strokeOpacity={0.75}
-                    />
-                    <rect
-                      x={cx - barW / 2}
-                      y={Math.min(yOpen, yClose)}
-                      width={barW}
-                      height={Math.max(Math.abs(yClose - yOpen), 1.5)}
-                      fill={color}
-                      fillOpacity={0.9}
-                    />
-                  </g>
-                );
-              });
-            })()}
-
-          {/* Live Pyth Spot Cursor */}
-          <line
-            x1={padL}
-            x2={padL + plotW}
-            y1={spotY}
-            y2={spotY}
-            stroke="#38BDF8"
-            strokeWidth={1.25}
-          />
-          <rect
-            x={padL + 4}
-            y={Math.max(spotY - 8, padT)}
-            width={106}
-            height={16}
-            rx={2}
-            fill="#38BDF8"
-          />
-          <text
-            x={padL + 57}
-            y={Math.max(spotY + 3, padT + 11)}
-            textAnchor="middle"
-            fill="#08090C"
-            fontSize={9}
-            fontWeight={700}
-            fontFamily="JetBrains Mono, monospace"
-          >
-            PYTH ${spot.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec })}
-          </text>
-        </svg>
+                  {/* Subtle probability depth fill bar */}
+                  <div
+                    className="pointer-events-none absolute inset-y-0 right-0 bg-[#4C8DFF]/[0.07]"
+                    style={{ width: `${Math.min(pct, 100)}%` }}
+                  />
+                  <div className="relative min-w-0 pr-2">
+                    <div className="flex items-center gap-1.5">
+                      {active && <span className="h-1.5 w-1.5 rounded-full bg-[#2BD47D]" />}
+                      <span className="truncate text-[12px] font-medium text-[#F3F5F8]">
+                        {leg.label}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 font-num text-[10.5px] text-[#5C6472]">
+                      Depth ${(leg.state.lEff / 1_000_000).toFixed(0)}
+                    </div>
+                  </div>
+                  <span className="relative font-num text-[12px] font-semibold text-[#F3F5F8] shrink-0">
+                    {pct.toFixed(1)}%
+                  </span>
+                </div>
+              );
+            })}
+        </div>
       </div>
     </div>
   );

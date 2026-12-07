@@ -158,8 +158,17 @@
     "swapNoSignature": "3gU9iygU7j1mEoPGehSMR4t8pVNkPrhiHFqWi7ubFChD3QuFse2Xcyqo8V27bivc8VwQXaduVfDAJ5kjEV2S6ED6",
     "createdAt": 1796651053,
     "endTs": 1796651358,
-    "resolved": false,
-    "resolutionProof": null
+    "resolved": true,
+    "resolutionProof": {
+      "settledPrice": 60.9052,
+      "confidence": 0.0151,
+      "pythPublishTime": 1796651780,
+      "pythAccount": "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+      "winningSide": "no",
+      "resolveSignature": "4hGktMzXTgNrY6PWGeZAhPLbcRZiQK1WxH9RahNVN4E5rzCN4v34Jay4gQcLPDgcjP4H5Aa2mkafrrhPQyMRg1Lh",
+      "claimSignature": "6UNYEvum6FTbuz2v17nNMbLTRtV674VHHiHB5nAEHy8eVsRrawrttvZ3K63bUwBsb4CXJzZXdSDTNXFAUxaotTH",
+      "resolvedAt": 1796651786
+    }
   },
   "seededSwaps": [
     {

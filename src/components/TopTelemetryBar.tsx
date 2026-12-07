@@ -1,18 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
-import {
-  Activity,
-  AlertTriangle,
-  Check,
-  Copy,
-  ExternalLink,
-  HelpCircle,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  Settings,
-  Zap,
-} from "lucide-react";
+import { Check, Copy, ExternalLink, Plus, RefreshCw, Settings } from "lucide-react";
 import { useUnifiedWallet } from "../context/WalletContext";
 import {
   DEFAULT_DEVNET_RPC,
@@ -27,13 +15,12 @@ import type { PythOnChainPrice } from "../lib/pyth-onchain";
 interface TopTelemetryBarProps {
   strips: ContourStrip[];
   activeStrip: ContourStrip | null;
-  onSelectStrip: (pda: string) => void;
+  onSelectStrip: (id: string) => void;
   pythPrices: Record<SupportedAsset, PythOnChainPrice | null>;
-  sumProb: number | null;
+  arbBadgePct: number | null;
   rpcLatencyMs: number | null;
   onJumpToArb: () => void;
   onOpenCreateStrip: () => void;
-  onOpenJudgeGuide: () => void;
   onManualRefresh: () => void;
   refreshing: boolean;
 }
@@ -43,23 +30,31 @@ export function TopTelemetryBar({
   activeStrip,
   onSelectStrip,
   pythPrices,
-  sumProb,
+  arbBadgePct,
   rpcLatencyMs,
   onJumpToArb,
   onOpenCreateStrip,
-  onOpenJudgeGuide,
   onManualRefresh,
   refreshing,
 }: TopTelemetryBarProps) {
   const wallet = useUnifiedWallet();
   const [rpcModalOpen, setRpcModalOpen] = useState(false);
   const [rpcInput, setRpcInput] = useState(wallet.rpcUrl);
-  const [burnerMenuOpen, setBurnerMenuOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
   const [faucetMsg, setFaucetMsg] = useState<string | null>(null);
+  const accountRef = useRef<HTMLDivElement>(null);
 
-  const driftPct = sumProb != null ? (sumProb - 1) * 100 : 0;
-  const arbAlert = sumProb != null && Math.abs(driftPct) >= 2.0;
+  useEffect(() => {
+    if (!accountOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (accountRef.current && !accountRef.current.contains(e.target as Node)) {
+        setAccountOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, [accountOpen]);
 
   const handleCopyKey = () => {
     const key = wallet.exportBurnerKey();
@@ -71,317 +66,317 @@ export function TopTelemetryBar({
   };
 
   const handleFaucet = async () => {
-    setFaucetMsg("Requesting...");
+    setFaucetMsg("Requesting…");
     const res = await wallet.requestFaucetTopup();
     setFaucetMsg(res.funded ? "+1,000 mUSDC" : res.reason || "Rate limited");
-    setTimeout(() => setFaucetMsg(null), 3500);
+    setTimeout(() => setFaucetMsg(null), 3200);
   };
 
+  const activeAsset: SupportedAsset = activeStrip?.asset ?? "SOL";
+  const activePyth = pythPrices[activeAsset];
+  const activeDec = PYTH_DEVNET_FEEDS[activeAsset].decimals;
+
   return (
-    <header className="sticky top-0 z-30 border-b border-[#1C212B] bg-[#08090C]/95 backdrop-blur-sm">
-      <div className="flex h-12 items-center justify-between gap-2 px-3">
-        {/* Left: Brand + Strip Switcher */}
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="flex h-6 w-6 items-center justify-center rounded-[3px] border border-[#00E599]/50 bg-[#00E599]/10">
-              <Activity className="h-3.5 w-3.5 text-[#00E599]" />
-            </div>
-            <div className="leading-none">
-              <span className="text-[13px] font-bold tracking-[0.14em] text-[#E6EAF2]">
-                CONTOUR
-              </span>
-              <span className="ml-1.5 hidden xl:inline-block rounded-[2px] border border-[#1C212B] bg-[#0E1116] px-1.5 py-0.5 font-mono-num text-[9px] tracking-wider text-[#8A94A6]">
-                PM-AMM · DEVNET
-              </span>
-            </div>
+    <header className="sticky top-0 z-30 border-b border-[#1D222D] bg-[#0B0D11]">
+      <div className="flex h-12 items-center justify-between gap-3 px-4">
+        {/* Left: Wordmark + Market Switcher */}
+        <div className="flex items-center gap-4 min-w-0">
+          <div className="flex items-center gap-2 shrink-0" translate="no">
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <path
+                d="M2 13.5C5 13.5 5.5 4.5 9 4.5C12.5 4.5 13 13.5 16 13.5"
+                fill="none"
+                stroke="#F3F5F8"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+              />
+              <circle cx="9" cy="4.5" r="2" fill="#4C8DFF" />
+            </svg>
+            <span className="text-[14px] font-semibold tracking-[-0.02em] text-[#F3F5F8]">
+              Contour
+            </span>
           </div>
 
-          <div className="h-5 w-px bg-[#1C212B]" />
+          <div className="h-4 w-px bg-[#1D222D] shrink-0" />
 
-          {/* Active Strip Selector */}
-          <div className="flex items-center gap-1 overflow-x-auto">
+          {/* Clean Market Strip Tabs (Desktop) */}
+          <nav
+            aria-label="Markets"
+            className="hidden md:flex items-center gap-0.5 overflow-x-auto no-scrollbar min-w-0"
+          >
             {strips.map((strip) => {
               const isActive = activeStrip?.id === strip.id;
               return (
                 <button
                   key={strip.id}
                   onClick={() => onSelectStrip(strip.id)}
-                  className={`flex items-center gap-1.5 rounded-[3px] border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                  className={`flex items-center gap-1 rounded-[5px] px-2 py-1 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
                     isActive
-                      ? "border-[#00E599]/60 bg-[#00E599]/10 text-[#E6EAF2]"
-                      : "border-[#1C212B] bg-[#0E1116] text-[#8A94A6] hover:border-[#2C3545] hover:text-[#E6EAF2]"
+                      ? "bg-[#191E2A] text-[#F3F5F8]"
+                      : "text-[#8E96A4] hover:bg-[#131720] hover:text-[#D6DBE5]"
                   }`}
                 >
-                  <span className="font-bold">{strip.shortTitle}</span>
-                  <span className="font-mono-num text-[9.5px] text-[#8A94A6]">
-                    {strip.expiryLabel}
-                  </span>
+                  <span>{strip.shortTitle}</span>
                 </button>
               );
             })}
 
             <button
               onClick={onOpenCreateStrip}
-              title="Launch new 4-leg Contour Strip on Devnet"
-              className="flex items-center gap-1 rounded-[3px] border border-dashed border-[#2C3545] bg-[#0E1116] px-2 py-1 text-[11px] text-[#8A94A6] hover:border-[#38BDF8] hover:text-[#38BDF8]"
+              aria-label="Create new strip"
+              className="flex items-center gap-1 rounded-[5px] px-2 py-1 text-[11.5px] text-[#8E96A4] hover:bg-[#131720] hover:text-[#F3F5F8] whitespace-nowrap"
             >
-              <Plus className="h-3 w-3" />
-              <span className="hidden sm:inline">Strip</span>
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden xl:inline">New strip</span>
             </button>
-          </div>
+          </nav>
         </div>
 
-        {/* Center: On-Chain Pyth Push Telemetry + Coherence Pill */}
-        <div className="hidden lg:flex items-center gap-3">
-          {(["SOL", "BTC", "ETH"] as SupportedAsset[]).map((asset) => {
-            const p = pythPrices[asset];
-            const dec = PYTH_DEVNET_FEEDS[asset].decimals;
-            return (
-              <a
-                key={asset}
-                href={solscanAccount(PYTH_DEVNET_FEEDS[asset].account)}
-                target="_blank"
-                rel="noreferrer"
-                title={`On-chain Pyth Devnet PriceUpdateV2 account (${PYTH_DEVNET_FEEDS[asset].account.toBase58()})`}
-                className="group flex items-center gap-1.5 rounded-[3px] border border-[#1C212B] bg-[#0E1116] px-2 py-1 hover:border-[#38BDF8]/50"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-[#38BDF8]" />
-                <span className="text-[10px] font-semibold text-[#8A94A6]">{asset}</span>
-                <span className="font-mono-num text-[11px] font-semibold text-[#E6EAF2]">
-                  {p ? `$${p.price.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec })}` : "—"}
-                </span>
-                <ExternalLink className="h-2.5 w-2.5 text-[#5A6475] opacity-0 group-hover:opacity-100" />
-              </a>
-            );
-          })}
+        {/* Right: Active Oracle Spot, Arb Trigger, Account & RPC */}
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Active On-Chain Pyth Oracle Readout */}
+          <a
+            href={solscanAccount(PYTH_DEVNET_FEEDS[activeAsset].account)}
+            target="_blank"
+            rel="noreferrer"
+            className="hidden xl:flex items-center gap-1.5 rounded-[5px] px-2 py-1 text-[12px] text-[#8E96A4] hover:bg-[#131720] hover:text-[#F3F5F8]"
+            title="Inspect on-chain Pyth Push oracle account on Solscan"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-[#4C8DFF]" />
+            <span>{activeAsset}/USD</span>
+            <span className="font-num font-medium text-[#F3F5F8]">
+              {activePyth
+                ? `$${activePyth.price.toLocaleString("en-US", {
+                    minimumFractionDigits: activeDec,
+                    maximumFractionDigits: activeDec,
+                  })}`
+                : "—"}
+            </span>
+          </a>
 
-          {sumProb != null && (
+          {arbBadgePct != null && arbBadgePct > 0.2 && (
             <button
               onClick={onJumpToArb}
-              title="Sum of probabilities across all 4 strip legs. Click to open Coherence Arbitrage desk."
-              className={`flex items-center gap-1.5 rounded-[3px] border px-2 py-1 font-mono-num text-[11px] font-semibold transition-colors ${
-                arbAlert
-                  ? "border-[#F5A623]/60 bg-[#F5A623]/12 text-[#F5A623] hover:bg-[#F5A623]/20"
-                  : "border-[#1C212B] bg-[#0E1116] text-[#8A94A6] hover:border-[#2C3545]"
-              }`}
+              className="hidden md:inline-flex items-center rounded-[5px] border border-[#EAB308]/35 bg-[#EAB308]/10 px-2 py-1 font-num text-[11px] font-medium text-[#EAB308] hover:bg-[#EAB308]/18"
             >
-              {arbAlert && <AlertTriangle className="h-3 w-3" />}
-              <span>ΣP {(sumProb * 100).toFixed(1)}%</span>
-              {arbAlert && (
-                <span className="text-[10px]">
-                  ({driftPct > 0 ? "+" : ""}
-                  {driftPct.toFixed(1)}% ARB)
-                </span>
-              )}
+              Arb +{arbBadgePct.toFixed(1)}%
             </button>
           )}
-        </div>
 
-        {/* Right: Dual Wallet + RPC + Judge Guide */}
-        <div className="flex items-center gap-1.5 shrink-0">
           <button
             onClick={onManualRefresh}
-            title="Refresh on-chain state"
-            className="flex h-[30px] w-[30px] items-center justify-center rounded-[3px] border border-[#1C212B] bg-[#0E1116] text-[#8A94A6] hover:border-[#2C3545] hover:text-[#E6EAF2]"
+            aria-label="Refresh on-chain data"
+            className="flex h-7 w-7 items-center justify-center rounded-[5px] text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-[#00E599]" : ""}`} />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-[#4C8DFF]" : ""}`}
+              aria-hidden="true"
+            />
           </button>
 
-          {/* Instant 1-Tap Burner Pill */}
-          <div className="relative">
+          {/* Trading Wallet Dropdown */}
+          <div className="relative" ref={accountRef}>
             <button
               onClick={() => {
                 if (wallet.mode !== "burner") wallet.setMode("burner");
-                setBurnerMenuOpen((v) => !v);
+                setAccountOpen((v) => !v);
               }}
-              className={`flex h-[30px] items-center gap-1.5 rounded-[3px] border px-2.5 text-[11px] transition-colors ${
-                wallet.mode === "burner"
-                  ? "border-[#00E599]/50 bg-[#00E599]/10 text-[#E6EAF2]"
-                  : "border-[#1C212B] bg-[#0E1116] text-[#8A94A6] hover:text-[#E6EAF2]"
-              }`}
+              className="flex h-7 items-center gap-2 rounded-[5px] border border-[#252C3A] bg-[#161A23] px-2.5 text-[12px] hover:border-[#353F54]"
             >
-              <Zap className="h-3 w-3 text-[#00E599]" />
-              <span className="hidden sm:inline font-semibold text-[#00E599]">1-TAP</span>
-              <span className="font-mono-num font-semibold">
-                {wallet.burnerStatus === "funding" || wallet.burnerStatus === "loading"
-                  ? "Funding..."
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  wallet.burnerStatus === "ready" ? "bg-[#2BD47D]" : "bg-[#EAB308]"
+                }`}
+              />
+              <span className="font-num font-medium text-[#F3F5F8]">
+                {wallet.burnerStatus === "loading" || wallet.burnerStatus === "funding"
+                  ? "Connecting…"
                   : wallet.balances
-                    ? `${wallet.balances.usdc.toLocaleString("en-US", { maximumFractionDigits: 1 })} ${wallet.activeCollateralSymbol}`
+                    ? `${wallet.balances.usdc.toLocaleString("en-US", {
+                        maximumFractionDigits: 2,
+                      })} ${wallet.activeCollateralSymbol}`
                     : "Ready"}
               </span>
             </button>
 
-            {burnerMenuOpen && (
-              <div className="absolute right-0 mt-1.5 w-72 rounded-[4px] border border-[#2C3545] bg-[#0E1116] p-3 shadow-2xl z-50">
-                <div className="flex items-center justify-between border-b border-[#1C212B] pb-2">
-                  <span className="text-[11px] font-bold tracking-wider text-[#00E599]">
-                    INSTANT DEVNET BURNER
+            {accountOpen && (
+              <div className="absolute right-0 mt-1.5 w-72 rounded-[8px] border border-[#252C3A] bg-[#0F1218] p-3.5 shadow-2xl z-50">
+                <div className="flex items-center justify-between pb-2.5 border-b border-[#1D222D]">
+                  <span className="text-[12px] font-semibold text-[#F3F5F8]">
+                    Devnet trading account
                   </span>
-                  <span className="font-mono-num text-[10px] text-[#8A94A6]">
-                    {wallet.burnerStatus.toUpperCase()}
-                  </span>
+                  {wallet.burnerPubkey && (
+                    <a
+                      href={solscanAccount(wallet.burnerPubkey)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-num text-[11px] text-[#4C8DFF] hover:underline"
+                    >
+                      {shortenAddr(wallet.burnerPubkey.toBase58(), 4)}
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  )}
                 </div>
-                <div className="mt-2 space-y-1.5 text-[11px]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[#8A94A6]">Address</span>
-                    {wallet.burnerPubkey ? (
-                      <a
-                        href={solscanAccount(wallet.burnerPubkey)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex items-center gap-1 font-mono-num text-[#38BDF8] hover:underline"
-                      >
-                        {shortenAddr(wallet.burnerPubkey.toBase58(), 5)}
-                        <ExternalLink className="h-2.5 w-2.5" />
-                      </a>
-                    ) : (
-                      <span>—</span>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[#8A94A6]">{wallet.activeCollateralSymbol} Balance</span>
-                    <span className="font-mono-num font-semibold text-[#E6EAF2]">
+
+                <div className="mt-2.5 space-y-1.5 text-[12px]">
+                  <div className="flex justify-between">
+                    <span className="text-[#8E96A4]">{wallet.activeCollateralSymbol} balance</span>
+                    <span className="font-num font-medium text-[#F3F5F8]">
                       {wallet.balances
-                        ? `${wallet.balances.usdc.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${wallet.activeCollateralSymbol}`
+                        ? `${wallet.balances.usdc.toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}`
                         : "—"}
                     </span>
                   </div>
+                  <div className="flex justify-between">
+                    <span className="text-[#8E96A4]">Devnet SOL</span>
+                    <span className="font-num text-[#D6DBE5]">
+                      {wallet.balances ? wallet.balances.sol.toFixed(4) : "—"}
+                    </span>
+                  </div>
                   {wallet.cusdcMint && (
-                    <div className="flex items-center justify-between text-[10px] text-[#5A6475]">
+                    <div className="flex justify-between text-[11px] text-[#5C6472]">
                       <span>cUSDC / mUSDC</span>
-                      <span className="font-mono-num">
-                        {wallet.balances ? `${wallet.balances.cusdc.toFixed(0)} / ${wallet.balances.musdc.toFixed(0)}` : "—"}
+                      <span className="font-num">
+                        {wallet.balances
+                          ? `${wallet.balances.cusdc.toFixed(0)} / ${wallet.balances.musdc.toFixed(0)}`
+                          : "—"}
                       </span>
                     </div>
                   )}
-                  <div className="flex items-center justify-between">
-                    <span className="text-[#8A94A6]">Devnet SOL</span>
-                    <span className="font-mono-num text-[#E6EAF2]">
-                      {wallet.balances ? `${wallet.balances.sol.toFixed(4)} SOL` : "—"}
-                    </span>
-                  </div>
-                  {wallet.burnerError && (
-                    <div className="rounded-[3px] border border-[#FF4D6A]/40 bg-[#FF4D6A]/10 p-1.5 text-[10px] text-[#FF4D6A]">
-                      {wallet.burnerError}
-                    </div>
-                  )}
-                  <p className="text-[10px] leading-relaxed text-[#5A6475]">
-                    Auto-funded browser wallet for zero-popup 1-tap Devnet trading. Devnet test tokens only.
-                  </p>
                 </div>
 
-                <div className="mt-3 grid grid-cols-2 gap-1.5">
-                  <button
-                    onClick={handleFaucet}
-                    className="rounded-[3px] border border-[#00E599]/40 bg-[#00E599]/10 px-2 py-1.5 text-[10px] font-semibold text-[#00E599] hover:bg-[#00E599]/20"
-                  >
-                    {faucetMsg || "Claim Faucet"}
-                  </button>
-                  <button
-                    onClick={handleCopyKey}
-                    className="flex items-center justify-center gap-1 rounded-[3px] border border-[#1C212B] bg-[#141820] px-2 py-1.5 text-[10px] text-[#E6EAF2] hover:border-[#2C3545]"
-                  >
-                    {copiedKey ? <Check className="h-3 w-3 text-[#00E599]" /> : <Copy className="h-3 w-3" />}
-                    {copiedKey ? "Copied" : "Export Key"}
-                  </button>
+                <div className="mt-3 space-y-1.5">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      onClick={handleFaucet}
+                      className="rounded-[5px] border border-[#252C3A] bg-[#161A23] px-2.5 py-1.5 text-[11px] font-medium text-[#D6DBE5] hover:bg-[#1D2330]"
+                    >
+                      {faucetMsg || "Claim mUSDC"}
+                    </button>
+                    <button
+                      onClick={handleCopyKey}
+                      className="flex items-center justify-center gap-1 rounded-[5px] border border-[#252C3A] bg-[#161A23] px-2.5 py-1.5 text-[11px] font-medium text-[#D6DBE5] hover:bg-[#1D2330]"
+                    >
+                      {copiedKey ? (
+                        <Check className="h-3 w-3 text-[#2BD47D]" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      {copiedKey ? "Copied" : "Export key"}
+                    </button>
+                  </div>
                   <button
                     onClick={() => {
                       wallet.loadFundedDemoWallet();
-                      setBurnerMenuOpen(false);
+                      setAccountOpen(false);
                     }}
-                    className="col-span-2 flex items-center justify-center gap-1 rounded-[3px] border border-[#00E599]/40 bg-[#00E599]/10 px-2 py-1 text-[10px] font-semibold text-[#00E599] hover:bg-[#00E599]/20"
+                    className="w-full rounded-[5px] bg-[#2BD47D]/15 px-2.5 py-1.5 text-[11px] font-medium text-[#2BD47D] hover:bg-[#2BD47D]/22"
                   >
-                    <Zap className="h-3 w-3" />
-                    Load Pre-Funded Demo Wallet (25k cUSDC)
+                    Use funded cUSDC account
                   </button>
                   <button
                     onClick={() => {
                       wallet.resetBurnerKey();
-                      setBurnerMenuOpen(false);
+                      setAccountOpen(false);
                     }}
-                    className="col-span-2 flex items-center justify-center gap-1 rounded-[3px] border border-[#1C212B] bg-[#08090C] px-2 py-1 text-[10px] text-[#8A94A6] hover:border-[#FF4D6A]/50 hover:text-[#FF4D6A]"
+                    className="w-full rounded-[5px] px-2.5 py-1 text-[11px] text-[#8E96A4] hover:text-[#F0445A]"
                   >
-                    <RotateCcw className="h-3 w-3" />
-                    Generate Fresh Random Burner
+                    Generate new keypair
                   </button>
                 </div>
               </div>
             )}
           </div>
 
-          {/* Native Solflare / Phantom Adapter Button */}
-          <div className="hidden md:block">
+          <div className="hidden lg:block">
             <WalletMultiButton />
           </div>
 
-          {/* RPC Config Button */}
           <button
             onClick={() => {
               setRpcInput(wallet.rpcUrl);
               setRpcModalOpen(true);
             }}
-            title="Configure OrbitFlare / Helius Devnet RPC"
-            className="flex h-[30px] items-center gap-1 rounded-[3px] border border-[#1C212B] bg-[#0E1116] px-2 font-mono-num text-[10px] text-[#8A94A6] hover:border-[#2C3545] hover:text-[#E6EAF2]"
+            aria-label="RPC endpoint settings"
+            className="flex h-7 items-center gap-1 rounded-[5px] px-2 font-num text-[11px] text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
           >
-            <Settings className="h-3 w-3" />
+            <Settings className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">{rpcLatencyMs ? `${rpcLatencyMs}ms` : "RPC"}</span>
-          </button>
-
-          {/* 30s Judge Walkthrough Trigger */}
-          <button
-            onClick={onOpenJudgeGuide}
-            title="30-Second Judge Walkthrough"
-            className="flex h-[30px] items-center gap-1 rounded-[3px] border border-[#38BDF8]/40 bg-[#38BDF8]/10 px-2 text-[11px] font-semibold text-[#38BDF8] hover:bg-[#38BDF8]/20"
-          >
-            <HelpCircle className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">Guide</span>
           </button>
         </div>
       </div>
 
+      {/* Mobile Market Switcher Bar */}
+      <nav
+        aria-label="Mobile markets"
+        className="flex md:hidden items-center gap-1 overflow-x-auto no-scrollbar border-t border-[#1D222D] px-3 py-1.5"
+      >
+        {strips.map((strip) => {
+          const isActive = activeStrip?.id === strip.id;
+          return (
+            <button
+              key={strip.id}
+              onClick={() => onSelectStrip(strip.id)}
+              className={`rounded-[5px] px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
+                isActive
+                  ? "bg-[#191E2A] text-[#F3F5F8]"
+                  : "text-[#8E96A4] hover:bg-[#131720] hover:text-[#D6DBE5]"
+              }`}
+            >
+              {strip.shortTitle}
+            </button>
+          );
+        })}
+      </nav>
+
       {/* Custom RPC Modal */}
       {rpcModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-md rounded-[4px] border border-[#2C3545] bg-[#0E1116] p-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#1C212B] pb-2.5">
-              <h3 className="text-[13px] font-bold tracking-wide text-[#E6EAF2]">
-                SOLANA DEVNET RPC ENDPOINT
-              </h3>
+          <div className="w-full max-w-md rounded-[8px] border border-[#252C3A] bg-[#0F1218] p-5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[14px] font-semibold text-[#F3F5F8]">Solana Devnet RPC</h2>
               <button
                 onClick={() => setRpcModalOpen(false)}
-                className="text-[12px] text-[#8A94A6] hover:text-[#E6EAF2]"
+                className="text-[12px] text-[#8E96A4] hover:text-[#F3F5F8]"
               >
-                ESC
+                Close
               </button>
             </div>
-            <p className="mt-2.5 text-[11px] leading-relaxed text-[#8A94A6]">
-              CONTOUR batches market & Pyth reads into single RPC calls to minimize rate limits.
-              Paste your hackathon <strong className="text-[#E6EAF2]">OrbitFlare</strong> or{" "}
-              <strong className="text-[#E6EAF2]">Helius</strong> Devnet RPC URL below for dedicated
-              low-latency throughput.
+            <p className="mt-2 text-[12px] leading-relaxed text-[#8E96A4]">
+              Market and oracle reads are batched to minimize public RPC throttling. Paste a
+              dedicated OrbitFlare or Helius Devnet URL for lower latency.
             </p>
+            <label htmlFor="rpc-endpoint-input" className="sr-only">
+              RPC URL
+            </label>
             <input
+              id="rpc-endpoint-input"
               type="url"
+              spellCheck={false}
+              autoComplete="off"
               value={rpcInput}
               onChange={(e) => setRpcInput(e.target.value)}
-              placeholder="https://devnet.orbitflare.com/?api_key=..."
-              className="mt-3 w-full rounded-[3px] border border-[#2C3545] bg-[#08090C] px-2.5 py-2 font-mono-num text-[11px] text-[#E6EAF2] focus:border-[#38BDF8] focus:outline-none"
+              placeholder="https://devnet.orbitflare.com/?api_key=…"
+              className="mt-3 w-full rounded-[6px] border border-[#252C3A] bg-[#0B0D11] px-3 py-2 font-num text-[12px] text-[#F3F5F8]"
             />
-            <div className="mt-3 flex items-center justify-between gap-2">
+            <div className="mt-4 flex items-center justify-between">
               <button
                 onClick={() => {
                   wallet.updateRpcUrl(null);
                   setRpcInput(DEFAULT_DEVNET_RPC);
                   setRpcModalOpen(false);
                 }}
-                className="rounded-[3px] border border-[#1C212B] px-3 py-1.5 text-[11px] text-[#8A94A6] hover:text-[#E6EAF2]"
+                className="text-[12px] text-[#8E96A4] hover:text-[#F3F5F8]"
               >
-                Reset Default
+                Reset default
               </button>
               <div className="flex gap-2">
                 <button
                   onClick={() => setRpcModalOpen(false)}
-                  className="rounded-[3px] border border-[#1C212B] px-3 py-1.5 text-[11px] text-[#8A94A6] hover:text-[#E6EAF2]"
+                  className="rounded-[5px] border border-[#252C3A] px-3 py-1.5 text-[12px] text-[#8E96A4] hover:text-[#F3F5F8]"
                 >
                   Cancel
                 </button>
@@ -390,9 +385,9 @@ export function TopTelemetryBar({
                     wallet.updateRpcUrl(rpcInput);
                     setRpcModalOpen(false);
                   }}
-                  className="rounded-[3px] bg-[#00E599] px-3 py-1.5 text-[11px] font-bold text-[#08090C] hover:bg-[#00cf89]"
+                  className="rounded-[5px] bg-[#F3F5F8] px-3.5 py-1.5 text-[12px] font-semibold text-[#0B0D11] hover:bg-white"
                 >
-                  Apply RPC
+                  Save endpoint
                 </button>
               </div>
             </div>

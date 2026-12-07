@@ -2,14 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { PublicKey } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { mapAnchorError, type MarketAccount } from "@pm-amm/sdk";
-import {
-  Briefcase,
-  FlaskConical,
-  Scale,
-  Swords,
-  ExternalLink,
-  ArrowUpRight,
-} from "lucide-react";
+import { ExternalLink } from "lucide-react";
+import { Toaster, toast } from "sonner";
 import { useUnifiedWallet } from "./context/WalletContext";
 import {
   CURATED_DEVNET_STRIPS,
@@ -20,6 +14,7 @@ import seededManifest from "./config/seeded-markets.json";
 import {
   USDC_MICRO,
   solscanAccount,
+  solscanTx,
   type SupportedAsset,
 } from "./lib/constants";
 import {
@@ -63,18 +58,17 @@ import {
 import { DuelVaultsPanel } from "./components/DuelVaultsPanel";
 import { QuantLabPanel } from "./components/QuantLabPanel";
 import { CreateStripModal } from "./components/CreateStripModal";
-import { JudgeGuideModal } from "./components/JudgeGuideModal";
 
 type LowerTab = "portfolio" | "scanner" | "duels" | "quant";
 
 export function App() {
   const wallet = useUnifiedWallet();
 
-  // On-chain live state
+  const seededGroupPdasInit = (
+    (seededManifest as { strips?: Array<{ groupPda: string }> }).strips || []
+  ).map((s) => s.groupPda);
+
   const [strips, setStrips] = useState<ContourStrip[]>([]);
-  const seededGroupPdasInit = ((seededManifest as { strips?: Array<{ groupPda: string }> }).strips || []).map(
-    (s) => s.groupPda,
-  );
   const [activeStripId, setActiveStripId] = useState<string>(
     () => seededGroupPdasInit[0] ?? CURATED_DEVNET_STRIPS[0].id,
   );
@@ -90,12 +84,9 @@ export function App() {
   const [rpcLatencyMs, setRpcLatencyMs] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Chart candles
   const [interval, setIntervalTf] = useState<"1m" | "5m" | "15m">("5m");
   const [candles, setCandles] = useState<OhlcCandle[]>([]);
-  const [candleSource, setCandleSource] = useState("loading");
 
-  // Strategy & Execution state
   const [preset, setPreset] = useState<StrategyPresetId>("straddle");
   const [allocations, setAllocations] = useState<LegAllocationInput[]>([]);
   const [stakeUsdc, setStakeUsdc] = useState(25);
@@ -110,12 +101,10 @@ export function App() {
   } | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
 
-  // Positions & Ledger
   const [onChainPositions, setOnChainPositions] = useState<HeldLegPosition[]>([]);
   const [simPositions, setSimPositions] = useState<HeldLegPosition[]>([]);
   const [sessionTrades, setSessionTrades] = useState<SessionTradeRecord[]>([]);
 
-  // Workspace Tabs & Modals
   const [lowerTab, setLowerTab] = useState<LowerTab>(() => {
     if (typeof window !== "undefined" && window.location.search.includes("vault=")) {
       return "duels";
@@ -123,14 +112,13 @@ export function App() {
     return "portfolio";
   });
   const [createModalOpen, setCreateModalOpen] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
 
   const activeStrip = useMemo(
     () => strips.find((s) => s.id === activeStripId) ?? strips[0] ?? null,
     [strips, activeStripId],
   );
 
-  // Sync active strip's collateralMint into WalletContext so wallet balance & client match the active strip
+  // Match WalletContext collateral mint to active strip
   useEffect(() => {
     const legMint = activeStrip?.legs[0]?.market.collateralMint;
     if (!legMint) return;
@@ -138,13 +126,11 @@ export function App() {
     wallet.setActiveCollateral(legMint, isCusdc ? "cUSDC" : "mUSDC");
   }, [activeStrip?.id, activeStrip?.legs, wallet.cusdcMint, wallet.setActiveCollateral]);
 
-  // Sync preset allocations whenever active strip changes or preset changes
   useEffect(() => {
     if (!activeStrip || preset === "custom") return;
     setAllocations(getPresetAllocations(activeStrip, preset));
   }, [activeStrip?.id, preset]);
 
-  // Batched loader for all curated + custom Devnet strips & on-chain Pyth prices
   const loadOnChainData = useCallback(async () => {
     setRefreshing(true);
     const t0 = performance.now();
@@ -166,7 +152,6 @@ export function App() {
 
       const loadedStrips: ContourStrip[] = [];
 
-      // 1. Custom / Seeded GroupMarkets first (if any)
       for (const gPdaStr of customGroupPdas) {
         try {
           const gPda = new PublicKey(gPdaStr);
@@ -178,11 +163,10 @@ export function App() {
             if (built) loadedStrips.push(built);
           }
         } catch {
-          // ignore malformed custom group
+          // skip unreadable custom group
         }
       }
 
-      // 2. Curated live deep-liquidity Solana Devnet strips
       for (const spec of CURATED_DEVNET_STRIPS) {
         const built = buildContourStripFromCurated(spec, mktMap);
         if (built) loadedStrips.push(built);
@@ -190,7 +174,6 @@ export function App() {
 
       setStrips(loadedStrips);
 
-      // 3. Verified settled markets proof panel
       const proofs: Array<{ pda: string; asset: SupportedAsset; market: MarketAccount }> = [];
       for (const rm of VERIFIED_RESOLVED_DEVNET_MARKETS) {
         const m = mktMap.get(rm.pda);
@@ -204,7 +187,6 @@ export function App() {
     }
   }, [wallet.connection, wallet.readClient, customGroupPdas]);
 
-  // Initial load + 20s visibility-aware polling
   useEffect(() => {
     void loadOnChainData();
     const timer = window.setInterval(() => {
@@ -213,25 +195,20 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [loadOnChainData]);
 
-  // Fetch OHLC candles when active strip asset or timeframe changes
   const activeAsset: SupportedAsset = activeStrip?.asset ?? "SOL";
   const activePyth = pythPrices[activeAsset];
-  const liveSpot = activePyth?.price ?? activeStrip?.anchorPrice ?? 61.5;
+  const liveSpot = activePyth?.price ?? activeStrip?.anchorPrice ?? 61.0;
 
   useEffect(() => {
     let cancelled = false;
-    fetchAssetCandles(activeAsset, interval, activePyth?.price).then(({ candles: c, source }) => {
-      if (!cancelled) {
-        setCandles(c);
-        setCandleSource(source);
-      }
+    fetchAssetCandles(activeAsset, interval, activePyth?.price).then(({ candles: c }) => {
+      if (!cancelled) setCandles(c);
     });
     return () => {
       cancelled = true;
     };
   }, [activeAsset, interval, activePyth?.price]);
 
-  // Batched on-chain SPL position scan for active wallet across all loaded strip legs
   const scanUserPositions = useCallback(async () => {
     if (!wallet.publicKey || strips.length === 0) {
       setOnChainPositions([]);
@@ -275,7 +252,6 @@ export function App() {
       const found: HeldLegPosition[] = [];
       infos.forEach((info, idx) => {
         if (!info || info.data.length < 72) return;
-        // SPL Token Account layout: amount is u64 LE at byte offset 64
         const view = new DataView(info.data.buffer, info.data.byteOffset, info.data.byteLength);
         const amountRaw = Number(view.getBigUint64(64, true));
         if (amountRaw > 1000) {
@@ -302,7 +278,6 @@ export function App() {
     void scanUserPositions();
   }, [scanUserPositions]);
 
-  // Keyboard shortcuts (1-5 presets, Esc closes modals)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -311,16 +286,12 @@ export function App() {
       if (e.key === "3") setPreset("bull_turbo");
       if (e.key === "4") setPreset("crash_shield");
       if (e.key === "5") setPreset("custom");
-      if (e.key === "Escape") {
-        setCreateModalOpen(false);
-        setGuideOpen(false);
-      }
+      if (e.key === "Escape") setCreateModalOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Solve active strategy payoff & coherence arb
   const perpDirection = preset !== "custom" ? STRATEGY_PRESETS[preset].perpDirection : "long";
 
   const solution = useMemo(() => {
@@ -340,7 +311,6 @@ export function App() {
     return analyzeCoherenceArb(activeStrip, stakeUsdc, liveSpot, slippageBps);
   }, [activeStrip, stakeUsdc, liveSpot, slippageBps]);
 
-  // All-strips coherence scanner for the lower Scanner tab
   const allStripArbs = useMemo(
     () =>
       strips.map((s) => ({
@@ -407,7 +377,7 @@ export function App() {
       ]);
 
       if (result.simulated) {
-        // Track preflight-verified paper legs against live Devnet reserves
+        toast.info(`Simulated ${label} (${result.serializedBytes.join("+")}B verified)`);
         const newSims: HeldLegPosition[] = specs.map((sp) => ({
           id: `sim-${sp.leg.marketPda.toBase58()}-${sp.direction}-${Date.now()}`,
           stripId: activeStrip.id,
@@ -421,17 +391,26 @@ export function App() {
         }));
         setSimPositions((prev) => [...newSims, ...prev]);
       } else {
+        const firstSig = result.signatures[0];
+        toast.success(`Executed ${label} on Solana Devnet`, {
+          action: firstSig
+            ? {
+                label: "Solscan",
+                onClick: () => window.open(solscanTx(firstSig), "_blank", "noopener,noreferrer"),
+              }
+            : undefined,
+        });
         await Promise.all([loadOnChainData(), wallet.refreshBalances(), scanUserPositions()]);
       }
     } catch (err) {
       const mapped = mapAnchorError(err);
-      setLastError(
-        mapped
-          ? `Anchor Error ${mapped.code} (${mapped.name}): ${mapped.msg ?? ""}`
-          : err instanceof Error
-            ? err.message
-            : String(err),
-      );
+      const msg = mapped
+        ? `Program error ${mapped.code} (${mapped.name}): ${mapped.msg ?? ""}`
+        : err instanceof Error
+          ? err.message
+          : String(err);
+      setLastError(msg);
+      toast.error(msg);
     } finally {
       setExecuting(false);
     }
@@ -440,7 +419,7 @@ export function App() {
   const handleExecuteStrategy = async (preflightOnly: boolean) => {
     if (!solution || solution.orders.length === 0) return;
     const presetLabel =
-      preset === "custom" ? "Custom Sculpt" : STRATEGY_PRESETS[preset].name;
+      preset === "custom" ? "Custom contour" : STRATEGY_PRESETS[preset].name;
     const specs: AtomicSwapLegSpec[] = solution.orders.map((o) => ({
       leg: o.leg,
       direction: o.direction,
@@ -461,7 +440,7 @@ export function App() {
       expectedOutRaw: Math.floor(lp.expectedTokens * USDC_MICRO),
     }));
     await runBundle(
-      coherence.isRiskFreeDutchBook ? "Dutch-Book Coherence Arb" : "Pyth EV Rebalance",
+      coherence.isRiskFreeDutchBook ? "Dutch-Book arbitrage" : "Fair-value rebalance",
       specs,
       preflightOnly,
     );
@@ -472,16 +451,36 @@ export function App() {
       setSimPositions((prev) => prev.filter((p) => p.id !== pos.id));
       return;
     }
-    if (!wallet.client) return;
+    const mintClient = wallet.clientForMint(pos.leg.market.collateralMint);
+    if (!mintClient) return;
     const dir = pos.side === "yes" ? "yesToUsdc" : "noToUsdc";
     const q = quoteSwap(pos.leg.market, dir, pos.tokensRaw);
-    await wallet.client.send.swap(pos.leg.marketPda, dir, pos.tokensRaw, minOutput(q, slippageBps));
+    const sig = await mintClient.send.swap(
+      pos.leg.marketPda,
+      dir,
+      pos.tokensRaw,
+      minOutput(q, slippageBps),
+    );
+    toast.success(`Closed ${pos.leg.label}`, {
+      action: {
+        label: "Solscan",
+        onClick: () => window.open(solscanTx(sig), "_blank", "noopener,noreferrer"),
+      },
+    });
     await Promise.all([loadOnChainData(), wallet.refreshBalances(), scanUserPositions()]);
   };
 
   const handleClaimPosition = async (pos: HeldLegPosition) => {
-    if (!wallet.client || pos.simulated) return;
-    await wallet.client.send.claimWinnings(pos.leg.marketPda);
+    if (pos.simulated) return;
+    const mintClient = wallet.clientForMint(pos.leg.market.collateralMint);
+    if (!mintClient) return;
+    const sig = await mintClient.send.claimWinnings(pos.leg.marketPda);
+    toast.success("Winnings claimed", {
+      action: {
+        label: "Solscan",
+        onClick: () => window.open(solscanTx(sig), "_blank", "noopener,noreferrer"),
+      },
+    });
     await Promise.all([wallet.refreshBalances(), scanUserPositions()]);
   };
 
@@ -495,8 +494,26 @@ export function App() {
     [allocations],
   );
 
+  const liveArbCount = allStripArbs.filter((x) => x.arb.isRiskFreeDutchBook).length;
+  const strategyDisplayName =
+    preset === "custom" ? "Custom" : STRATEGY_PRESETS[preset].name;
+
   return (
-    <div className="min-h-screen bg-[#08090C] text-[#E6EAF2] flex flex-col">
+    <div className="min-h-screen bg-[#0B0D11] text-[#F3F5F8] flex flex-col">
+      <Toaster
+        theme="dark"
+        position="bottom-right"
+        toastOptions={{
+          style: {
+            background: "#0F1218",
+            border: "1px solid #252C3A",
+            color: "#F3F5F8",
+            fontFamily: "Inter, sans-serif",
+            fontSize: "12px",
+          },
+        }}
+      />
+
       <TopTelemetryBar
         strips={strips}
         activeStrip={activeStrip}
@@ -505,25 +522,23 @@ export function App() {
           setLastError(null);
         }}
         pythPrices={pythPrices}
-        sumProb={activeStrip?.kind === "exhaustive_group" ? coherence?.sumProb ?? null : null}
+        arbBadgePct={coherence?.isRiskFreeDutchBook ? coherence.netRoiPct : null}
         rpcLatencyMs={rpcLatencyMs}
         onJumpToArb={() => setTicketMode("coherence")}
         onOpenCreateStrip={() => setCreateModalOpen(true)}
-        onOpenJudgeGuide={() => setGuideOpen(true)}
         onManualRefresh={() => void loadOnChainData()}
         refreshing={refreshing}
       />
 
-      <main className="mx-auto flex w-full max-w-[1520px] flex-1 flex-col gap-3 p-3">
-        {/* ABOVE-THE-FOLD 12-COLUMN INSTITUTIONAL TRADING DESK */}
-        <section className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-          {/* Left 8 Columns: Price Strip Chart + Non-Linear Payoff Contour */}
-          <div className="lg:col-span-8 flex flex-col gap-3">
+      {/* FULL-BLEED SPLIT-PANE WORKBENCH */}
+      <main className="flex flex-1 flex-col">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] border-b border-[#1D222D]">
+          {/* Left Primary Pane: TradingView Chart + Interactive Payoff Sculptor */}
+          <div className="flex flex-col min-w-0">
             <LivePriceStripChart
               strip={activeStrip}
               pythPrice={activePyth}
               candles={candles}
-              candleSource={candleSource}
               interval={interval}
               onChangeInterval={setIntervalTf}
               highlightedBuckets={highlightedBuckets}
@@ -541,11 +556,12 @@ export function App() {
             />
           </div>
 
-          {/* Right 4 Columns: 1-Tap Atomic Execution & Coherence Arbitrage Ticket */}
-          <div className="lg:col-span-4">
+          {/* Right Execution Dock */}
+          <div className="border-t lg:border-t-0 lg:border-l border-[#1D222D]">
             <AtomicExecutionTicket
               ticketMode={ticketMode}
               onChangeTicketMode={setTicketMode}
+              strategyName={strategyDisplayName}
               stakeUsdc={stakeUsdc}
               onChangeStake={setStakeUsdc}
               slippageBps={slippageBps}
@@ -563,51 +579,43 @@ export function App() {
               onExecuteCoherence={handleExecuteCoherence}
             />
           </div>
-        </section>
+        </div>
 
-        {/* LOWER WORKSPACE TABS */}
-        <section className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1C212B]">
+        {/* BOTTOM DOCKED BLOTTER */}
+        <section className="flex-1 bg-[#0B0D11]">
+          <div className="flex items-center justify-between border-b border-[#1D222D] px-4">
             <div className="flex items-center gap-1 overflow-x-auto">
               {(
                 [
-                  {
-                    id: "portfolio",
-                    label: `Positions & Pyth Proofs (${allPositions.length})`,
-                    icon: Briefcase,
-                  },
+                  { id: "portfolio", label: `Positions (${allPositions.length})` },
                   {
                     id: "scanner",
-                    label: `Coherence Arb Scanner (${allStripArbs.filter((x) => x.arb.isRiskFreeDutchBook).length} Live)`,
-                    icon: Scale,
+                    label:
+                      liveArbCount > 0 ? `Arbitrage (${liveArbCount})` : "Arbitrage",
                   },
-                  { id: "duels", label: "1v1 Duel Bet Vaults (v2)", icon: Swords },
-                  { id: "quant", label: "pm-AMM Quant Lab & LP", icon: FlaskConical },
+                  { id: "duels", label: "Duels" },
+                  { id: "quant", label: "Liquidity & LVR" },
                 ] as const
               ).map((tab) => {
-                const Icon = tab.icon;
                 const active = lowerTab === tab.id;
                 return (
                   <button
                     key={tab.id}
                     onClick={() => setLowerTab(tab.id)}
-                    className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-[11px] font-bold tracking-wider transition-colors whitespace-nowrap ${
+                    className={`border-b-2 px-3 py-2.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
                       active
-                        ? "border-[#00E599] text-[#E6EAF2]"
-                        : "border-transparent text-[#8A94A6] hover:text-[#E6EAF2]"
+                        ? "border-[#F3F5F8] text-[#F3F5F8]"
+                        : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
                     }`}
                   >
-                    <Icon className={`h-3.5 w-3.5 ${active ? "text-[#00E599]" : ""}`} />
                     {tab.label}
                   </button>
                 );
               })}
             </div>
-            <div className="hidden md:flex items-center gap-2 pb-1 font-mono-num text-[10px] text-[#5A6475]">
-              <span>PM-AMM: GV1FMG…wN16y</span>
-              <span>·</span>
-              <span>SOLANA DEVNET LIVE</span>
-            </div>
+            <span className="hidden md:inline font-num text-[11px] text-[#5C6472]">
+              Solana Devnet
+            </span>
           </div>
 
           {lowerTab === "portfolio" && (
@@ -622,70 +630,70 @@ export function App() {
           )}
 
           {lowerTab === "scanner" && (
-            <div className="rounded-[4px] border border-[#1C212B] bg-[#0E1116] overflow-x-auto">
-              <table className="w-full text-left text-[11px]">
-                <thead className="border-b border-[#1C212B] bg-[#08090C] font-mono-num text-[9.5px] uppercase text-[#5A6475]">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[12px]">
+                <thead className="border-b border-[#1D222D] text-[11px] font-medium text-[#5C6472]">
                   <tr>
-                    <th className="px-3 py-2">Live Devnet Strip</th>
-                    <th className="px-2 py-2">Type</th>
-                    <th className="px-2 py-2 text-right">Σ Prob</th>
-                    <th className="px-2 py-2 text-right">Arb Status</th>
-                    <th className="px-2 py-2 text-right">Est. Net (${stakeUsdc})</th>
-                    <th className="px-3 py-2 text-right">Load Ticket</th>
+                    <th className="px-4 py-2 font-medium">Market strip</th>
+                    <th className="px-3 py-2 font-medium">Structure</th>
+                    <th className="px-3 py-2 text-right font-medium">Prob. sum</th>
+                    <th className="px-3 py-2 text-right font-medium">Signal</th>
+                    <th className="px-3 py-2 text-right font-medium">Est. net (${stakeUsdc})</th>
+                    <th className="px-4 py-2 text-right font-medium">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1C212B]/60 font-mono-num">
+                <tbody className="divide-y divide-[#1D222D]/60">
                   {allStripArbs.map(({ strip, arb }) => (
-                    <tr key={strip.id} className="hover:bg-[#141820]/60">
-                      <td className="px-3 py-2.5">
-                        <div className="font-sans font-bold text-[#E6EAF2]">{strip.title}</div>
+                    <tr key={strip.id} className="hover:bg-[#141821]">
+                      <td className="px-4 py-2.5">
+                        <div className="font-medium text-[#F3F5F8]">{strip.title}</div>
                         <a
                           href={solscanAccount(strip.groupPda)}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[9.5px] text-[#8A94A6] hover:text-[#38BDF8]"
+                          className="inline-flex items-center gap-1 font-num text-[10.5px] text-[#5C6472] hover:text-[#4C8DFF]"
                         >
                           {strip.groupPda.toBase58().slice(0, 12)}…
-                          <ExternalLink className="h-2.5 w-2.5" />
+                          <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
                         </a>
                       </td>
-                      <td className="px-2 py-2.5 text-[#8A94A6]">
+                      <td className="px-3 py-2.5 text-[#8E96A4]">
                         {strip.kind === "exhaustive_group"
-                          ? `${strip.legs.length}-Leg Group`
-                          : `${strip.legs.length}-Strike Ladder`}
+                          ? `${strip.legs.length}-leg group`
+                          : `${strip.legs.length}-strike ladder`}
                       </td>
-                      <td className="px-2 py-2.5 text-right font-bold text-[#E6EAF2]">
+                      <td className="px-3 py-2.5 text-right font-num text-[#F3F5F8]">
                         {strip.kind === "exhaustive_group"
                           ? `${(arb.sumProb * 100).toFixed(1)}%`
-                          : "Ladder"}
+                          : "—"}
                       </td>
-                      <td className="px-2 py-2.5 text-right">
+                      <td className="px-3 py-2.5 text-right">
                         {arb.isRiskFreeDutchBook ? (
-                          <span className="rounded-[2px] border border-[#F5A623]/60 bg-[#F5A623]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#F5A623]">
-                            LOCKED DUTCH-BOOK
+                          <span className="rounded-[4px] bg-[#EAB308]/15 px-2 py-0.5 text-[11px] font-medium text-[#EAB308]">
+                            Dutch-Book
                           </span>
                         ) : (
-                          <span className="text-[10px] text-[#8A94A6]">Pyth Fair-Val Edge</span>
+                          <span className="text-[11px] text-[#8E96A4]">Fair-value edge</span>
                         )}
                       </td>
                       <td
-                        className={`px-2 py-2.5 text-right font-bold ${
-                          arb.netProfitUsdc > 0 ? "text-[#00E599]" : "text-[#8A94A6]"
+                        className={`px-3 py-2.5 text-right font-num font-medium ${
+                          arb.netProfitUsdc > 0 ? "text-[#2BD47D]" : "text-[#8E96A4]"
                         }`}
                       >
                         {arb.netProfitUsdc >= 0 ? "+" : ""}${arb.netProfitUsdc.toFixed(2)} (
                         {arb.netRoiPct.toFixed(1)}%)
                       </td>
-                      <td className="px-3 py-2.5 text-right">
+                      <td className="px-4 py-2.5 text-right">
                         <button
                           onClick={() => {
                             setActiveStripId(strip.id);
                             setTicketMode("coherence");
                             window.scrollTo({ top: 0, behavior: "smooth" });
                           }}
-                          className="inline-flex items-center gap-1 rounded-[2px] border border-[#F5A623]/50 bg-[#F5A623]/12 px-2 py-1 text-[10px] font-bold text-[#F5A623] hover:bg-[#F5A623]/20"
+                          className="rounded-[4px] border border-[#252C3A] bg-[#161A23] px-2.5 py-1 text-[11px] font-medium text-[#F3F5F8] hover:border-[#EAB308]/60 hover:text-[#EAB308]"
                         >
-                          Trade Arb <ArrowUpRight className="h-3 w-3" />
+                          Load
                         </button>
                       </td>
                     </tr>
@@ -713,8 +721,6 @@ export function App() {
           await loadOnChainData();
         }}
       />
-
-      <JudgeGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   );
 }

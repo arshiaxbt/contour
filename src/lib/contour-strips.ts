@@ -254,7 +254,7 @@ export function buildContourStripFromAccounts(
   const thresholds = legPdas.length === 3 ? [b1, b3] : [b1, b2, b3];
 
   const shortLabels =
-    legPdas.length === 3 ? ["CRASH", "RANGE", "SURGE"] : ["CRASH", "DIP", "RALLY", "SURGE"];
+    legPdas.length === 3 ? ["Crash", "Range", "Surge"] : ["Crash", "Dip", "Rally", "Surge"];
 
   for (let i = 0; i < legPdas.length; i++) {
     const m = legMarkets[i];
@@ -294,9 +294,9 @@ export function buildContourStripFromAccounts(
     title: parsed.isContour
       ? `${parsed.asset}/USD ±${parsed.halfSpanPct.toFixed(1)}% Contour Strip`
       : rawName,
-    shortTitle: `${parsed.asset} ${parsed.tag}`,
+    shortTitle: `${parsed.asset} ${parsed.tag.replace(/^DEC(\d+)$/i, "Dec $1")}`,
     subtitle: `Native ${validLegs.length}-leg pm-AMM GroupMarket`,
-    expiryLabel: parsed.tag,
+    expiryLabel: parsed.tag.replace(/^DEC(\d+)$/i, "Dec $1"),
     asset: parsed.asset,
     anchorPrice: parsed.anchorPrice,
     halfSpanPct: parsed.halfSpanPct,

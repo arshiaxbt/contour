@@ -1,13 +1,7 @@
 import React, { useState } from "react";
-import {
-  CheckCircle2,
-  ExternalLink,
-  Loader2,
-  Radio,
-  ShieldCheck,
-  TrendingUp,
-} from "lucide-react";
+import { ExternalLink, Loader2 } from "lucide-react";
 import type { MarketAccount } from "@pm-amm/sdk";
+import seededManifestRaw from "../config/seeded-markets.json";
 import {
   PYTH_DEVNET_FEEDS,
   USDC_MICRO,
@@ -16,8 +10,8 @@ import {
   solscanTx,
   type SupportedAsset,
 } from "../lib/constants";
-import type { ContourStrip, StripLegDescriptor } from "../lib/contour-strips";
-import { decodeOnChainName, minOutput, quoteSwap } from "../lib/pm-amm-helpers";
+import type { StripLegDescriptor } from "../lib/contour-strips";
+import { decodeOnChainName, quoteSwap } from "../lib/pm-amm-helpers";
 import type { PythOnChainPrice } from "../lib/pyth-onchain";
 
 export interface HeldLegPosition {
@@ -43,6 +37,22 @@ export interface SessionTradeRecord {
   serializedBytes: number[];
   timestamp: number;
 }
+
+interface FastProofLike {
+  marketPda: string;
+  name: string;
+  strikePrice: number;
+  resolved: boolean;
+  resolutionProof?: {
+    settledPrice: number;
+    confidence: number;
+    winningSide: string;
+    resolveSignature: string;
+    claimSignature: string;
+  } | null;
+}
+
+const fastProof = (seededManifestRaw as { fastPythMarket?: FastProofLike | null }).fastPythMarket;
 
 interface PortfolioPanelProps {
   positions: HeldLegPosition[];
@@ -73,155 +83,129 @@ export function PortfolioPanel({
   };
 
   return (
-    <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-      {/* Left 7 cols: Active & Simulated Positions */}
-      <div className="lg:col-span-7 flex flex-col gap-3">
-        <div className="rounded-[4px] border border-[#1C212B] bg-[#0E1116]">
-          <div className="flex items-center justify-between border-b border-[#1C212B] px-3 py-2">
-            <span className="text-[11px] font-bold tracking-wider text-[#E6EAF2]">
-              OPEN OUTCOME LEG POSITIONS ({positions.length})
-            </span>
-            <span className="font-mono-num text-[10px] text-[#8A94A6]">
-              LIVE ACCRUAL-AWARE MARK-TO-MARKET
-            </span>
-          </div>
-
+    <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#1D222D]">
+      {/* Left 8 Cols: Open Positions & Recent Fills Table */}
+      <div className="lg:col-span-8 flex flex-col divide-y divide-[#1D222D]">
+        <div className="overflow-x-auto">
           {positions.length === 0 ? (
-            <div className="p-6 text-center text-[11px] text-[#5A6475]">
-              No open outcome tokens yet. Select a strategy preset above (Breakout Straddle, Range
-              Condor, Bull Turbo) and click Execute or Preflight Simulate to open a multi-leg
-              position.
+            <div className="px-4 py-8 text-center text-[12px] text-[#5C6472]">
+              No open outcome positions. Pick a strategy above and execute an atomic bundle to open
+              positions on Solana Devnet.
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[11px]">
-                <thead className="border-b border-[#1C212B] bg-[#08090C] font-mono-num text-[9.5px] uppercase text-[#5A6475]">
-                  <tr>
-                    <th className="px-3 py-2">Leg / Market</th>
-                    <th className="px-2 py-2">Side</th>
-                    <th className="px-2 py-2 text-right">Shares</th>
-                    <th className="px-2 py-2 text-right">Live Exit</th>
-                    <th className="px-3 py-2 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#1C212B]/60 font-mono-num">
-                  {positions.map((pos) => {
-                    let exitVal = 0;
-                    if (!pos.leg.state.resolved && !pos.leg.state.expired && pos.tokensRaw > 1000) {
-                      try {
-                        const q = quoteSwap(
-                          pos.leg.market,
-                          pos.side === "yes" ? "yesToUsdc" : "noToUsdc",
-                          pos.tokensRaw,
-                        );
-                        exitVal = q.out / USDC_MICRO;
-                      } catch {
-                        exitVal = pos.tokens * (pos.side === "yes" ? pos.leg.state.price : 1 - pos.leg.state.price);
-                      }
-                    } else if (pos.leg.state.resolved) {
-                      exitVal = pos.leg.state.winner === pos.side ? pos.tokens : 0;
+            <table className="w-full text-left text-[12px]">
+              <thead className="border-b border-[#1D222D] text-[11px] font-medium text-[#5C6472]">
+                <tr>
+                  <th className="px-4 py-2 font-medium">Outcome</th>
+                  <th className="px-3 py-2 font-medium">Side</th>
+                  <th className="px-3 py-2 text-right font-medium">Shares</th>
+                  <th className="px-3 py-2 text-right font-medium">Exit value</th>
+                  <th className="px-4 py-2 text-right font-medium">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1D222D]/60">
+                {positions.map((pos) => {
+                  let exitVal = 0;
+                  if (!pos.leg.state.resolved && !pos.leg.state.expired && pos.tokensRaw > 1000) {
+                    try {
+                      const q = quoteSwap(
+                        pos.leg.market,
+                        pos.side === "yes" ? "yesToUsdc" : "noToUsdc",
+                        pos.tokensRaw,
+                      );
+                      exitVal = q.out / USDC_MICRO;
+                    } catch {
+                      exitVal =
+                        pos.tokens *
+                        (pos.side === "yes" ? pos.leg.state.price : 1 - pos.leg.state.price);
                     }
+                  } else if (pos.leg.state.resolved) {
+                    exitVal = pos.leg.state.winner === pos.side ? pos.tokens : 0;
+                  }
 
-                    const isBusy = busyId === pos.id;
-                    return (
-                      <tr key={pos.id} className="hover:bg-[#141820]/60">
-                        <td className="px-3 py-2">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-sans font-semibold text-[#E6EAF2]">
-                              {pos.leg.shortLabel}
+                  const isBusy = busyId === pos.id;
+                  return (
+                    <tr key={pos.id} className="hover:bg-[#141821]">
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-[#F3F5F8]">{pos.leg.label}</span>
+                          {pos.simulated && (
+                            <span className="rounded-[3px] bg-[#4C8DFF]/15 px-1.5 py-0.5 text-[10px] text-[#4C8DFF]">
+                              Simulated
                             </span>
-                            {pos.simulated && (
-                              <span className="rounded-[2px] border border-[#38BDF8]/40 bg-[#38BDF8]/10 px-1 text-[8.5px] text-[#38BDF8]">
-                                PREFLIGHT SIM
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[9.5px] text-[#5A6475]">{pos.stripTitle}</div>
-                        </td>
-                        <td className="px-2 py-2">
-                          <span
-                            className={`rounded-[2px] px-1.5 py-0.5 text-[9.5px] font-bold ${
-                              pos.side === "yes"
-                                ? "bg-[#00E599]/15 text-[#00E599]"
-                                : "bg-[#FF4D6A]/15 text-[#FF4D6A]"
-                            }`}
-                          >
-                            {pos.side.toUpperCase()}
-                          </span>
-                        </td>
-                        <td className="px-2 py-2 text-right text-[#E6EAF2]">
-                          {pos.tokens.toFixed(2)}
-                        </td>
-                        <td className="px-2 py-2 text-right font-semibold text-[#00E599]">
-                          ${exitVal.toFixed(2)}
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          {pos.leg.state.resolved ? (
-                            <button
-                              disabled={isBusy || pos.simulated}
-                              onClick={() => void handleAction(pos.id, () => onClaimPosition(pos))}
-                              className="rounded-[2px] bg-[#00E599] px-2 py-1 text-[10px] font-bold text-[#08090C] hover:bg-[#00cf89] disabled:opacity-40"
-                            >
-                              {isBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : "Claim $1"}
-                            </button>
-                          ) : (
-                            <button
-                              disabled={isBusy}
-                              onClick={() => void handleAction(pos.id, () => onSellPosition(pos))}
-                              className="rounded-[2px] border border-[#2C3545] bg-[#141820] px-2 py-1 text-[10px] text-[#E6EAF2] hover:border-[#FF4D6A] hover:text-[#FF4D6A]"
-                            >
-                              {isBusy ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              ) : pos.simulated ? (
-                                "Close Sim"
-                              ) : (
-                                "Exit to mUSDC"
-                              )}
-                            </button>
                           )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </div>
+                        <div className="text-[11px] text-[#5C6472]">{pos.stripTitle}</div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <span
+                          className={`rounded-[3px] px-1.5 py-0.5 text-[10.5px] font-medium ${
+                            pos.side === "yes"
+                              ? "bg-[#2BD47D]/15 text-[#2BD47D]"
+                              : "bg-[#F0445A]/15 text-[#F0445A]"
+                          }`}
+                        >
+                          {pos.side === "yes" ? "Yes" : "No"}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-num text-[#F3F5F8]">
+                        {pos.tokens.toFixed(2)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-num font-medium text-[#2BD47D]">
+                        ${exitVal.toFixed(2)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        {pos.leg.state.resolved ? (
+                          <button
+                            disabled={isBusy || pos.simulated}
+                            onClick={() => void handleAction(pos.id, () => onClaimPosition(pos))}
+                            className="rounded-[4px] bg-[#2BD47D] px-2.5 py-1 text-[11px] font-semibold text-[#08120C] hover:bg-[#35de87] disabled:opacity-40"
+                          >
+                            {isBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : "Claim"}
+                          </button>
+                        ) : (
+                          <button
+                            disabled={isBusy}
+                            onClick={() => void handleAction(pos.id, () => onSellPosition(pos))}
+                            className="rounded-[4px] border border-[#252C3A] bg-[#161A23] px-2.5 py-1 text-[11px] text-[#D6DBE5] hover:border-[#F0445A]/60 hover:text-[#F0445A]"
+                          >
+                            {isBusy ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : pos.simulated ? (
+                              "Remove"
+                            ) : (
+                              "Close"
+                            )}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           )}
         </div>
 
-        {/* Session Execution Ledger */}
-        <div className="rounded-[4px] border border-[#1C212B] bg-[#0E1116]">
-          <div className="flex items-center justify-between border-b border-[#1C212B] px-3 py-2">
-            <span className="text-[11px] font-bold tracking-wider text-[#E6EAF2]">
-              SESSION ATOMIC BUNDLE LEDGER ({sessionTrades.length})
-            </span>
-            <span className="font-mono-num text-[10px] text-[#5A6475]">SOLANA DEVNET</span>
-          </div>
-          {sessionTrades.length === 0 ? (
-            <div className="p-4 text-[11px] text-[#5A6475]">
-              Atomic multi-leg execution receipts and packet sizes appear here immediately after
-              submission.
-            </div>
-          ) : (
-            <div className="divide-y divide-[#1C212B]/60">
+        {/* Recent Session Fills */}
+        {sessionTrades.length > 0 && (
+          <div className="px-4 py-2.5">
+            <div className="text-[11px] font-medium text-[#5C6472] mb-1.5">Recent fills</div>
+            <div className="space-y-1.5">
               {sessionTrades.map((tr) => (
                 <div
                   key={tr.id}
-                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[11px]"
+                  className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]"
                 >
                   <div className="flex items-center gap-2">
-                    <TrendingUp className="h-3.5 w-3.5 text-[#00E599]" />
-                    <span className="font-semibold text-[#E6EAF2]">{tr.label}</span>
-                    <span className="font-mono-num text-[10px] text-[#8A94A6]">
-                      ${tr.stakeUsdc.toFixed(1)} · {tr.legsCount} legs ·{" "}
-                      {tr.serializedBytes.join("+")}B
+                    <span className="font-medium text-[#F3F5F8]">{tr.label}</span>
+                    <span className="font-num text-[#8E96A4]">
+                      ${tr.stakeUsdc.toFixed(0)} across {tr.legsCount} legs
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 font-mono-num text-[10px]">
+                  <div className="flex items-center gap-2 font-num text-[11px]">
                     {tr.simulated ? (
-                      <span className="rounded-[2px] border border-[#38BDF8]/40 bg-[#38BDF8]/10 px-1.5 py-0.5 text-[#38BDF8]">
-                        PREFLIGHT VERIFIED
-                      </span>
+                      <span className="text-[#8E96A4]">{tr.serializedBytes.join("+")}B sim</span>
                     ) : (
                       tr.signatures.map((sig) => (
                         <a
@@ -229,10 +213,10 @@ export function PortfolioPanel({
                           href={solscanTx(sig)}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[#00E599] hover:underline"
+                          className="inline-flex items-center gap-1 text-[#4C8DFF] hover:underline"
                         >
                           {shortenAddr(sig, 5)}
-                          <ExternalLink className="h-2.5 w-2.5" />
+                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
                         </a>
                       ))
                     )}
@@ -240,106 +224,105 @@ export function PortfolioPanel({
                 </div>
               ))}
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
-      {/* Right 5 cols: Direct On-Chain Pyth Oracle Telemetry & Verified Resolved Markets */}
-      <div className="lg:col-span-5 flex flex-col gap-3">
-        <div className="rounded-[4px] border border-[#1C212B] bg-[#0E1116]">
-          <div className="flex items-center justify-between border-b border-[#1C212B] px-3 py-2">
-            <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-[#38BDF8]">
-              <Radio className="h-3.5 w-3.5" />
-              DIRECT ON-CHAIN PYTH PRICEUPDATEV2 FEEDS
-            </span>
-            <span className="font-mono-num text-[9.5px] text-[#5A6475]">OFFSET 73 · 134B</span>
-          </div>
-          <div className="divide-y divide-[#1C212B]/60 p-2.5 space-y-2">
+      {/* Right 4 Cols: On-Chain Pyth Oracles & Live Settlement Proofs */}
+      <div className="lg:col-span-4 divide-y divide-[#1D222D]">
+        <div className="px-4 py-3">
+          <div className="text-[12px] font-semibold text-[#F3F5F8]">On-chain Pyth oracles</div>
+          <div className="mt-2 space-y-1.5 text-[12px]">
             {(["SOL", "BTC", "ETH"] as SupportedAsset[]).map((asset) => {
               const p = pythPrices[asset];
               const cfg = PYTH_DEVNET_FEEDS[asset];
               return (
-                <div key={asset} className="flex items-center justify-between pt-1.5 first:pt-0">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-bold text-[#E6EAF2]">{cfg.symbol}</span>
-                      <a
-                        href={solscanAccount(cfg.account)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-0.5 font-mono-num text-[9.5px] text-[#38BDF8] hover:underline"
-                      >
-                        {shortenAddr(cfg.account.toBase58(), 5)}
-                        <ExternalLink className="h-2.5 w-2.5" />
-                      </a>
-                    </div>
-                    <div className="font-mono-num text-[9.5px] text-[#5A6475]">
-                      {p
-                        ? `Published ${new Date(p.publishTime * 1000).toISOString().slice(11, 19)} UTC · ±$${p.confidence.toFixed(cfg.decimals)}`
-                        : "Reading Devnet account..."}
-                    </div>
-                  </div>
-                  <div className="font-mono-num text-[13px] font-bold text-[#E6EAF2]">
+                <div key={asset} className="flex items-center justify-between">
+                  <a
+                    href={solscanAccount(cfg.account)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-[#8E96A4] hover:text-[#F3F5F8]"
+                  >
+                    <span className="font-medium text-[#D6DBE5]">{cfg.symbol}</span>
+                    <span className="font-num text-[11px] text-[#5C6472]">
+                      {shortenAddr(cfg.account.toBase58(), 4)}
+                    </span>
+                    <ExternalLink className="h-3 w-3 text-[#5C6472]" aria-hidden="true" />
+                  </a>
+                  <span className="font-num font-medium text-[#F3F5F8]">
                     {p
                       ? `$${p.price.toLocaleString("en-US", {
                           minimumFractionDigits: cfg.decimals,
                           maximumFractionDigits: cfg.decimals,
                         })}`
                       : "—"}
-                  </div>
+                  </span>
                 </div>
               );
             })}
           </div>
         </div>
 
-        <div className="rounded-[4px] border border-[#1C212B] bg-[#0E1116]">
-          <div className="flex items-center justify-between border-b border-[#1C212B] px-3 py-2">
-            <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-[#00E599]">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              VERIFIED SETTLED DEVNET PM-AMM MARKETS
-            </span>
-          </div>
-          <div className="divide-y divide-[#1C212B]/60">
-            {resolvedProofMarkets.length === 0 ? (
-              <div className="p-3 text-[11px] text-[#5A6475]">
-                Loading settled Devnet market proofs...
-              </div>
-            ) : (
-              resolvedProofMarkets.map((rm) => {
-                const winLabel =
-                  rm.market.winningSide === 1
-                    ? "YES ($1.00)"
-                    : rm.market.winningSide === 2
-                      ? "NO ($1.00)"
-                      : "PENDING";
-                return (
-                  <div
-                    key={rm.pda}
-                    className="flex items-center justify-between gap-2 px-3 py-2 text-[11px]"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate font-semibold text-[#E6EAF2]">
-                        {decodeOnChainName(rm.market.name)}
-                      </div>
-                      <a
-                        href={solscanAccount(rm.pda)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 font-mono-num text-[9.5px] text-[#8A94A6] hover:text-[#38BDF8]"
-                      >
-                        {shortenAddr(rm.pda, 6)}
-                        <ExternalLink className="h-2.5 w-2.5" />
-                      </a>
-                    </div>
-                    <span className="inline-flex items-center gap-1 rounded-[2px] border border-[#00E599]/40 bg-[#00E599]/10 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-[#00E599] shrink-0">
-                      <CheckCircle2 className="h-3 w-3" />
-                      {winLabel}
-                    </span>
-                  </div>
-                );
-              })
+        <div className="px-4 py-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] font-semibold text-[#F3F5F8]">Recent settlements</span>
+            {fastProof?.resolutionProof && (
+              <span className="font-num text-[10.5px] text-[#2BD47D]">Verified on Devnet</span>
             )}
+          </div>
+          <div className="mt-2 space-y-2 text-[11.5px]">
+            {fastProof?.resolutionProof && (
+              <div className="rounded-[6px] border border-[#2BD47D]/30 bg-[#2BD47D]/[0.06] p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-[#F3F5F8]">
+                    SOL &gt; ${fastProof.strikePrice.toFixed(2)} (5m Pyth round)
+                  </span>
+                  <span className="font-num text-[11px] font-semibold text-[#2BD47D]">
+                    {fastProof.resolutionProof.winningSide.toUpperCase()} won
+                  </span>
+                </div>
+                <div className="mt-1 font-num text-[11px] text-[#8E96A4]">
+                  Settled at ${fastProof.resolutionProof.settledPrice.toFixed(4)}
+                </div>
+                <div className="mt-1.5 flex items-center gap-3 font-num text-[11px]">
+                  <a
+                    href={solscanTx(fastProof.resolutionProof.resolveSignature)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[#4C8DFF] hover:underline"
+                  >
+                    Resolve tx
+                    <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                  </a>
+                  <a
+                    href={solscanTx(fastProof.resolutionProof.claimSignature)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[#2BD47D] hover:underline"
+                  >
+                    Claim tx
+                    <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {resolvedProofMarkets.slice(0, 2).map((rm) => (
+              <div key={rm.pda} className="flex items-center justify-between gap-2">
+                <a
+                  href={solscanAccount(rm.pda)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="truncate text-[#8E96A4] hover:text-[#F3F5F8]"
+                >
+                  {decodeOnChainName(rm.market.name)}
+                </a>
+                <span className="font-num text-[11px] text-[#2BD47D] shrink-0">
+                  {rm.market.winningSide === 1 ? "Yes $1" : "No $1"}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       </div>

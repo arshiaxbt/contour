@@ -16,3 +16,7 @@ devnet-wallet.json
 *.log
 npm-debug.log*
 .DS_Store
+
+# QA / Playwright
+test-results/
+playwright-report/
