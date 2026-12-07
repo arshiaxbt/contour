@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, ExternalLink, Loader2 } from "lucide-react";
 import { solscanTx } from "../lib/constants";
 import { fmtPct } from "../lib/number-format";
@@ -67,6 +67,31 @@ export function AtomicExecutionTicket({
 }: AtomicExecutionTicketProps) {
   const [showLegs, setShowLegs] = useState(true);
   const [draftStake, setDraftStake] = useState(String(stakeUsdc));
+  const uid = useId();
+  const strategyTabRef = useRef<HTMLButtonElement | null>(null);
+  const coherenceTabRef = useRef<HTMLButtonElement | null>(null);
+
+  const selectAndFocusTicketTab = (nextMode: TicketMode) => {
+    onChangeTicketMode(nextMode);
+    if (nextMode === "strategy") {
+      strategyTabRef.current?.focus();
+    } else {
+      coherenceTabRef.current?.focus();
+    }
+  };
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      selectAndFocusTicketTab(ticketMode === "strategy" ? "coherence" : "strategy");
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      selectAndFocusTicketTab("strategy");
+    } else if (e.key === "End") {
+      e.preventDefault();
+      selectAndFocusTicketTab("coherence");
+    }
+  };
 
   useEffect(() => {
     setDraftStake((prev) => (Number(prev) === stakeUsdc ? prev : String(stakeUsdc)));
@@ -84,45 +109,73 @@ export function AtomicExecutionTicket({
     xrayData.packets[0],
   );
 
-  return (
-    <aside className="flex h-full flex-col bg-[#0F1218]">
-      {/* Segmented Ticket Mode Header */}
-      <div role="tablist" aria-label="Order ticket mode" className="grid grid-cols-2 border-b border-[#1D222D]">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={ticketMode === "strategy"}
-          onClick={() => onChangeTicketMode("strategy")}
-          className={`py-2.5 text-[12px] font-medium transition-colors ${
-            ticketMode === "strategy"
-              ? "border-b-2 border-[#F3F5F8] text-[#F3F5F8]"
-              : "text-[#8E96A4] hover:text-[#D6DBE5]"
-          }`}
-        >
-          Trade
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={ticketMode === "coherence"}
-          onClick={() => onChangeTicketMode("coherence")}
-          className={`flex items-center justify-center gap-1.5 py-2.5 text-[12px] font-medium transition-colors ${
-            ticketMode === "coherence"
-              ? "border-b-2 border-[#EAB308] text-[#F3F5F8]"
-              : "text-[#8E96A4] hover:text-[#D6DBE5]"
-          }`}
-        >
-          <span>Arbitrage</span>
-          {coherence?.isRiskFreeDutchBook && (
-            <span className="rounded-[4px] bg-[#EAB308]/18 px-1.5 py-0.5 font-num text-[10px] font-semibold text-[#EAB308]">
-              +{coherence.netRoiPct.toFixed(1)}%
-            </span>
-          )}
-        </button>
-      </div>
+  const headingId = `${uid}-ticket-heading`;
+  const strategyTabId = `${uid}-tab-strategy`;
+  const coherenceTabId = `${uid}-tab-coherence`;
+  const panelId = `${uid}-ticket-panel`;
 
-      {/* Order Form Body */}
-      <div className="flex flex-1 flex-col gap-3.5 p-4">
+  return (
+    <aside aria-labelledby={headingId} className="flex h-full flex-col bg-[#0F1218]">
+      <div className="@container flex h-full min-w-0 flex-col">
+        <h2 id={headingId} className="sr-only">
+          Order execution ticket
+        </h2>
+
+        {/* Segmented Ticket Mode Header (WAI-ARIA Roving Tablist) */}
+        <div
+          role="tablist"
+          aria-label="Order ticket mode"
+          onKeyDown={handleTabKeyDown}
+          className="grid grid-cols-2 border-b border-[#1D222D]"
+        >
+          <button
+            ref={strategyTabRef}
+            id={strategyTabId}
+            type="button"
+            role="tab"
+            tabIndex={ticketMode === "strategy" ? 0 : -1}
+            aria-selected={ticketMode === "strategy"}
+            aria-controls={ticketMode === "strategy" ? panelId : undefined}
+            onClick={() => onChangeTicketMode("strategy")}
+            className={`min-h-[38px] border-b-2 py-2.5 text-[12px] font-medium transition-colors ${
+              ticketMode === "strategy"
+                ? "border-[#F3F5F8] text-[#F3F5F8]"
+                : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
+            }`}
+          >
+            Trade
+          </button>
+          <button
+            ref={coherenceTabRef}
+            id={coherenceTabId}
+            type="button"
+            role="tab"
+            tabIndex={ticketMode === "coherence" ? 0 : -1}
+            aria-selected={ticketMode === "coherence"}
+            aria-controls={ticketMode === "coherence" ? panelId : undefined}
+            onClick={() => onChangeTicketMode("coherence")}
+            className={`flex min-h-[38px] items-center justify-center gap-1.5 border-b-2 py-2.5 text-[12px] font-medium transition-colors ${
+              ticketMode === "coherence"
+                ? "border-[#EAB308] text-[#F3F5F8]"
+                : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
+            }`}
+          >
+            <span>Arbitrage</span>
+            {coherence?.isRiskFreeDutchBook && (
+              <span className="rounded-[3px] bg-[#EAB308]/18 px-1.5 py-0.5 font-num text-[10px] font-semibold text-[#EAB308]">
+                +{coherence.netRoiPct.toFixed(1)}%
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Order Form Body (Active Tabpanel) */}
+        <div
+          id={panelId}
+          role="tabpanel"
+          aria-labelledby={ticketMode === "strategy" ? strategyTabId : coherenceTabId}
+          className="flex flex-1 flex-col gap-3.5 p-4"
+        >
         {/* Order Size Input (String-Draft Safe) */}
         <div>
           <div className="flex items-center justify-between text-[12px]">
@@ -168,7 +221,7 @@ export function AtomicExecutionTicket({
             <span className="font-num text-[12px] text-[#8E96A4]">{collateralSymbol}</span>
           </div>
 
-          <div className="mt-2 grid grid-cols-5 gap-1.5">
+          <div className="mt-2 grid grid-cols-3 gap-1.5 @[280px]:grid-cols-5">
             {STAKE_CHIPS.map((amt) => (
               <button
                 key={amt}
@@ -611,6 +664,7 @@ export function AtomicExecutionTicket({
               </div>
             </div>
           )}
+        </div>
         </div>
       </div>
     </aside>

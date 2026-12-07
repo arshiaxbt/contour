@@ -6,20 +6,25 @@ Built for the **Solana Foundation Perps & Prediction Markets Hackathon** (Main T
 
 - **GitHub Repository:** https://github.com/arshiaxbt/contour
 - **GitHub Pages (Zero-Secret OIDC Auto-Deploy):** https://arshiaxbt.github.io/contour/ *(deployed via [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) on every push to `main`; requires GitHub repo Settings → Pages → Source: GitHub Actions)*
+- **Machine-Readable + Editorial Design System:** [`DESIGN.md`](DESIGN.md) (`@google/design.md lint` `0` errors / `0` warnings) & [`docs/ENHANCED_PROMPT.md`](docs/ENHANCED_PROMPT.md) (`stitch-skills` `extract-design-md` + `enhance-prompt`)
 
 ---
 
-## Why CONTOUR Exists (And What Sets CONTOUR v4 Apart)
+## Why CONTOUR Exists (And What Sets CONTOUR v5 Apart)
 
 1. **Linear Perps Punish Volatility Wicks:** Traditional perp DEXs restrict traders to 1D direction (`Long` / `Short`). During macro catalysts, intra-candle whipsaws liquidate **both** sides (`-18.4%` at `5x`, `-9.2%` at `10x`, `-4.6%` at `20x`) even when the thesis finishes right at expiry. CONTOUR quantifies that exact gap live via the **Brownian Reflection Principle** (`10x wick liq: XX% vs 0%`) and proves it bar-by-bar over 300 real historical candles in the **72-Hour Historical Wick Liquidation Backtester**.
 2. **On-Chain Options Failed Because of Liquidity Fragmentation & LVR:** Order-book options require institutional market makers across dozens of strikes; constant-product AMMs (`x · y = k`) bleed LPs to catastrophic Loss-Versus-Rebalancing (LVR) as binary payouts converge to `0` or `1`.
 3. **The Dynamic `pm-AMM` Breakthrough:** Paradigm's dynamic Prediction Market AMM (`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`) scales effective depth via $L_{\text{eff}}(t) = L_0 \sqrt{T - t}$ along a Gaussian invariant, holding LP LVR strictly **uniform** from launch to expiry with passive collateral liquidity.
 
-### CONTOUR v4 Institutional Workbench Capabilities
+### CONTOUR v5 Institutional Workbench Capabilities
+- **Canonical `DESIGN.md` Specification, Baseline Web Platform (`Modern Web Guidance`) & `100/100` Lighthouse Accessibility:**
+  - Formalized in [`DESIGN.md`](DESIGN.md) (`@google/design.md lint DESIGN.md`: `0` errors, `0` warnings across 29 color tokens, 11 typography scales, 7 rounding tiers, 9 spacing tokens, and 21 components) alongside [`docs/ENHANCED_PROMPT.md`](docs/ENHANCED_PROMPT.md).
+  - Upgraded with `GoogleChrome/modern-web-guidance` Baseline Web Platform primitives: `@container` inline-size split-pane responsiveness (`.pane-container` / `.pane-container-fill`), perceptual `color-mix(in oklab, ...)` semantic fills, `text-wrap: balance` / `pretty`, `@starting-style` top-layer transitions, `scrollbar-gutter: stable`, `@media (forced-colors: active)` high-contrast fallbacks, and reduced-motion-guarded `document.startViewTransition` (`Pro` <-> `Express` and Blotter tab transitions).
+  - Audited via Chrome DevTools MCP (`a11y-debugging`) to **`100/100` (`1.00`) Lighthouse Accessibility on both Desktop and Mobile**: strict `h1 -> h2 -> h3` outline (`0` skipped levels), `.skip-link` (`#main-workbench`), centralized `.sr-only` `role="status" aria-live="polite"` announcer, WAI-ARIA roving `role="tablist"` / `role="tab"` / `role="tabpanel"` keyboard navigation (`ArrowLeft` / `ArrowRight` / `Home` / `End` + non-color `2px` active underline), and cyclic `Tab` / `Shift+Tab` modal focus traps with `Escape` return-focus across all dialogs.
 - **Locked `100dvh` Resizable Split-Pane Workbench + `vaul` Mobile Order Drawer:**
   - Desktop (`>= 1024px`) runs a zero-page-scroll `100dvh` resizable split-pane terminal (`react-resizable-panels` v4 `Group` / `Panel` / `Separator` with `1px` structural hairlines, pixel-preserved `368px` right Execution Dock, and above-the-fold `Positions` blotter that auto-expands to `44%` for `Arbitrage`, `Wick Backtest`, `Duels`, and `Liquidity & LVR`).
   - Mobile (`< 1024px`) frames 42 crisp candlesticks + right-hand volatility cone on `390px` screens with a sticky execution bar and a physics-driven **`vaul` slide-up Order Drawer**.
-- **Direct-Manipulation Payoff Sculptor v4 with Closed-Form `Equalize` & `Kelly EV` Optimizers:**
+- **Direct-Manipulation Payoff Sculptor v5 with Closed-Form `Equalize` & `Kelly EV` Optimizers:**
   - **Closed-Form `Equalize` Wing Balancer (`solveEqualPayoutWeights`)**: Solves the inverse Gaussian `pm-AMM` reserve curve via binary search on target outcome shares so skewed leg odds or unequal `L_eff` pool depths yield **identical dollar payouts** across every active winning zone.
   - **Pyth `Kelly EV` Fair-Value Optimizer (`solveKellyEdgeWeights`)**: Compares closed-form Pyth log-normal fair probabilities against post-2%-fee `pm-AMM` marginal prices across both `Yes` and `No` sides, sizing fractional-Kelly weights into the highest positive-EV bands in 1 click.
   - Renders the Jade/Cobalt split-shaded Pyth Log-Normal terminal PDF bell over discrete `pm-AMM` implied band density columns, exact-step **Expiry** curve, smooth `T+0` **Early exit now** and **Mid-life** MTM curves, dashed **10x Perp liquidation** curve, hollow `$0` `BE` nodes, full-height `120Hz` draggable band pillars, single-row fluid `role="slider"` strip, `@number-flow/react` Greeks, and an interactive **2D `Price × Time` `<canvas>` Heatmap** (`H` hotkey).
@@ -37,26 +42,28 @@ Built for the **Solana Foundation Perps & Prediction Markets Hackathon** (Main T
 
 ---
 
-## Measured Engineering & Performance Benchmarks (`QA_STRICT=1`)
+## Measured Engineering, Lighthouse `100/100` & Performance Benchmarks (`QA_STRICT=1`)
 
-Verified via automated headless Chromium Playwright harness (`QA_STRICT=1 node scripts/visual-qa.mjs`) across desktop (`1440×900@2x`) and mobile (`390×844@2x`) — both on root `/` and simulated GitHub Pages `/contour/` subpath:
+Verified via Chrome DevTools MCP (`a11y-debugging` `lighthouse_audit` + Accessibility Tree & keyboard focus-trap verification), `@google/design.md lint DESIGN.md`, and automated headless Chromium Playwright harness (`QA_STRICT=1 node scripts/visual-qa.mjs`) across desktop (`1440×900@2x`) and mobile (`390×844@2x`) — both on root `/` and simulated GitHub Pages `/contour/` subpath:
 
 | Metric | Measured (`/`) | Measured (`/contour/`) | Strict Budget | Status |
 |---|---:|---:|---:|---|
+| **Lighthouse Accessibility (Desktop & Mobile)** | **`100 / 100` (`1.00`)** | **`100 / 100` (`1.00`)** | `100 / 100` (`0` failed audits) | PASS |
+| **`@google/design.md lint DESIGN.md`** | `0` errors, `0` warnings | `0` errors, `0` warnings | `0` errors / warnings | PASS |
 | **TTFB** | `4 ms` | `3 ms` | `<= 800 ms` | PASS |
-| **FCP** | `252 ms` | `300 ms` | `<= 1,800 ms` | PASS |
-| **LCP** | `252 ms` | `300 ms` | `<= 2,500 ms` | PASS |
-| **CLS (Cold Load)** | `0.0247` | `0.0247` | `<= 0.10` | PASS |
-| **CLS (Post-15-Feature Navigation)** | `0.0247` | `0.0247` | `<= 0.10` | PASS |
-| **JS Transfer / Decoded** | `454.9 KB` / `1,497.9 KB` | `454.9 KB` / `1,497.9 KB` | `<= 1,400 / 1,600 KB` | PASS |
-| **CSS Transfer** | `9.5 KB` | `9.5 KB` | Zero `DM Sans` | PASS |
-| **Console / Page / Asset 404 Errors** | `0 / 0 / 0` | `0 / 0 / 0` | `0 / 0 / 0` | PASS |
-| **WCAG 2.1 AA Contrast (16 Surfaces)** | `0` violations (`>= 4.5:1`) | `0` violations (`>= 4.5:1`) | `0` violations | PASS |
-| **Overflow / Missing ARIA / Orphaned Inputs / Undersized Targets** | `0px / 0 / 0 / 0` | `0px / 0 / 0 / 0` | `0` | PASS |
-| **Interactive Features (15-Point Matrix)** | `15 / 15 passed` | `15 / 15 passed` | `15 / 15` | PASS |
+| **FCP** | `272 ms` | `268 ms` | `<= 1,800 ms` | PASS |
+| **LCP** | `272 ms` | `268 ms` | `<= 2,500 ms` | PASS |
+| **CLS (Cold Load)** | `0.0256` | `0.0245` | `<= 0.10` | PASS |
+| **CLS (Post-16-Feature Navigation)** | `0.0897` | `0.0898` | `<= 0.10` | PASS |
+| **JS Transfer / Decoded** | `464.3 KB` / `1,526.3 KB` | `464.3 KB` / `1,526.3 KB` | `<= 1,400 / 1,600 KB` | PASS |
+| **CSS Transfer** | `10.9 KB` | `10.9 KB` | Zero `DM Sans` | PASS |
+| **Console / Browser Issues / Page / Asset 404 Errors** | `0 / 0 / 0 / 0` | `0 / 0 / 0 / 0` | `0` | PASS |
+| **WCAG 2.1 AA Contrast & Outline (17 Surfaces)** | `0` violations (`>= 4.5:1`, `h1->h2->h3`) | `0` violations (`>= 4.5:1`, `h1->h2->h3`) | `0` violations | PASS |
+| **Overflow / Missing ARIA / Orphaned Inputs / Broken Refs** | `0px / 0 / 0 / 0` | `0px / 0 / 0 / 0` | `0` | PASS |
+| **Interactive Features (16-Point Matrix)** | `16 / 16 passed` | `16 / 16 passed` | `16 / 16` | PASS |
 | **Unit + Quant v4 + RPC Router + Live Devnet E2E Tests** | `29 / 29 passed` (8 suites) | `29 / 29 passed` | `100%` | PASS |
 
-Built adhering to all **17** workspace engineering, Solana infrastructure, and UI craft skills under `.agents/skills/`: `better-ui`, `emil-design-eng`, `frontend-design`, `helius`, `helius-dflow`, `helius-phantom`, `impeccable`, `orbitflare`, `pm-amm`, `restraint`, `safe-solana-builder`, `solana-dev`, `superpowers-verification`, `svm`, `vercel-composition-patterns`, `vercel-react-best-practices`, and `web-design-guidelines`.
+Built adhering to all **23** workspace engineering, Google design system, Baseline web platform, accessibility, Solana infrastructure, and UI craft skills under `.agents/skills/`: `a11y-debugging`, `better-ui`, `design-md`, `emil-design-eng`, `enhance-prompt`, `extract-design-md`, `frontend-design`, `gemini-frontend-design`, `helius`, `helius-dflow`, `helius-phantom`, `impeccable`, `modern-web-guidance`, `orbitflare`, `pm-amm`, `restraint`, `safe-solana-builder`, `solana-dev`, `superpowers-verification`, `svm`, `vercel-composition-patterns`, `vercel-react-best-practices`, and `web-design-guidelines`.
 
 ---
 
@@ -68,10 +75,10 @@ flowchart LR
     Helius["Helius Developer RPC\n+ Enhanced Tx REST"] <-->|"Hedged Fetch + Dual Broadcast\n+ Priority Fees + Tape"| Router["Dual-RPC Hedged Router\n(EWMA Latency + Slot Sync\n+ Secret Redaction)"]
     Orbit["OrbitFlare Developer\n14ms WSS Slot & Stream Probe"] <--> Router
 
-    subgraph Terminal["CONTOUR v4 100dvh Workbench (React 19 + Vite + @pm-amm/sdk@0.2.0)"]
-        Modes["Pro Resizable Split-Pane\n<-> Express Thesis 2x2 Desk\n+ Vaul Mobile Drawer"]
+    subgraph Terminal["CONTOUR v5 100dvh Workbench (React 19 + Vite + @pm-amm/sdk@0.2.0)"]
+        Modes["Pro Resizable Split-Pane (@container)\n<-> Express Thesis Desk (View Transitions)\n+ Vaul Mobile Drawer"]
         Chart["2D-Resizable TradingView v5\n+ ISeriesPrimitive Bands & Vol Cone\n+ Virtual AMM Depth Ladder"]
-        Sculptor["Payoff Sculptor v4\nEqualize + Kelly EV Optimizers\n+ 2D Heatmap + 300-Bar Wick Backtest"]
+        Sculptor["Payoff Sculptor v5\nEqualize + Kelly EV Optimizers\n+ 2D Heatmap + 300-Bar Wick Backtest"]
         Scanner["Cross-Asset IV & Pyth Alpha Desk\n+ Atomic Bundler & BPF X-Ray\n+ 0%-Fee Redeem + 2x Share Card"]
     end
 
@@ -119,7 +126,8 @@ npm run dev
 # 4. Production build (code-split static SPA with relative ./assets/ & zero DM Sans)
 npm run build
 
-# 5. Run strict 15-feature / 16-surface Playwright CWV + WCAG 2.1 AA visual QA against preview server
+# 5. Lint canonical DESIGN.md & run strict 16-feature / 17-surface Playwright CWV + WCAG 2.1 AA visual QA
+npx -y @google/design.md lint DESIGN.md
 npm run preview -- --port 4173 --host 0.0.0.0
 npm run qa:strict
 

@@ -1,10 +1,13 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useId, useRef } from "react";
 import { Command } from "cmdk";
 import type { ContourStrip } from "../lib/contour-strips";
 import type { PythOnChainPrice } from "../lib/pyth-onchain";
 import type { SupportedAsset } from "../lib/constants";
 import type { StrategyPresetId } from "../lib/payoff-solver";
 import { fmtPrice } from "../lib/number-format";
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 interface CommandPaletteModalProps {
   open: boolean;
@@ -61,17 +64,68 @@ export function CommandPaletteModal({
   onOptimizeEqualize,
   onOptimizeKelly,
 }: CommandPaletteModalProps) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
+
   useEffect(() => {
     if (!open) return;
-    const onEsc = (e: KeyboardEvent) => {
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const dialogEl = dialogRef.current;
+
+    // Move initial focus immediately to the search combobox input
+    inputRef.current?.focus({ preventScroll: true });
+
+    const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onOpenChange(false);
+        e.stopPropagation();
+        onOpenChangeRef.current(false);
+        return;
+      }
+      if (e.key === "Tab" && dialogEl) {
+        const focusables = Array.from(
+          dialogEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        ).filter((el) => el.getClientRects().length > 0);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (!active || active === first || !dialogEl.contains(active)) {
+            e.preventDefault();
+            last.focus({ preventScroll: true });
+          }
+        } else {
+          if (!active || active === last || !dialogEl.contains(active)) {
+            e.preventDefault();
+            first.focus({ preventScroll: true });
+          }
+        }
       }
     };
-    window.addEventListener("keydown", onEsc);
-    return () => window.removeEventListener("keydown", onEsc);
-  }, [open, onOpenChange]);
+
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      const prev = previousFocusRef.current;
+      const active = document.activeElement;
+      if (
+        prev &&
+        prev.isConnected &&
+        typeof prev.focus === "function" &&
+        (!active || active === document.body || dialogEl?.contains(active))
+      ) {
+        prev.focus({ preventScroll: true });
+      }
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -88,17 +142,21 @@ export function CommandPaletteModal({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Contour command palette"
+        aria-labelledby={titleId}
         data-testid="command-palette"
-        className="w-full max-w-[540px] rounded-[8px] border border-[#252C3A] bg-[#0F1218] text-[#F3F5F8] shadow-2xl overflow-hidden"
+        className="surface-floating w-full max-w-[540px] rounded-[8px] border border-[#252C3A] bg-[#12161F] text-[#F3F5F8] overflow-hidden"
       >
-        <Command label="Contour command palette" loop className="flex flex-col">
+        <h2 id={titleId} className="sr-only">
+          Contour command palette
+        </h2>
+        <Command label="Search markets, strategies, and commands" loop className="flex flex-col">
           <div className="flex items-center border-b border-[#1D222D] px-3.5">
             <Command.Input
+              ref={inputRef}
               autoFocus
-              aria-label="Search markets, strategies, and commands"
               placeholder="Jump to market, strategy preset, or action…"
               className="h-11 w-full bg-transparent text-[16px] lg:text-[13px] text-[#F3F5F8] placeholder:text-[#7A8394] focus:outline-none"
             />
@@ -106,13 +164,13 @@ export function CommandPaletteModal({
               type="button"
               aria-label="Close command palette"
               onClick={() => onOpenChange(false)}
-              className="inline-flex min-h-[26px] min-w-[34px] items-center justify-center rounded-[4px] border border-[#252C3A] px-2 py-1 font-num text-[11px] text-[#8E96A4] hover:text-[#F3F5F8]"
+              className="inline-flex min-h-[26px] min-w-[34px] items-center justify-center rounded-[4px] border border-[#252C3A] px-2 py-1 font-num text-[11px] text-[#8E96A4] transition-colors hover:text-[#F3F5F8]"
             >
               Esc
             </button>
           </div>
 
-        <Command.List className="max-h-[340px] overflow-y-auto overscroll-contain p-1.5">
+        <Command.List className="max-h-[340px] overflow-y-auto overscroll-contain [scrollbar-gutter:stable] p-1.5">
           <Command.Empty className="py-6 text-center text-[12px] text-[#7A8394]">
             No matching markets or commands.
           </Command.Empty>

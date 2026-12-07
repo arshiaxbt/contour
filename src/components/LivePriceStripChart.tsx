@@ -47,6 +47,8 @@ export interface LivePriceStripChartProps {
   onSelectDepthSize?: (usdcSize: number) => void;
 }
 
+const TIMEFRAMES: readonly CandleInterval[] = ["1m", "5m", "15m", "1h"];
+
 function formatCountdown(endTs: number, nowTs: number): string {
   const diff = Math.max(endTs - nowTs, 0);
   if (diff === 0) return "Expired";
@@ -95,6 +97,7 @@ export function LivePriceStripChart({
   onSelectDepthSize,
 }: LivePriceStripChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const tfGroupRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
@@ -123,7 +126,6 @@ export function LivePriceStripChart({
   const spot = pythPrice?.price ?? strip?.anchorPrice ?? 61.0;
   const impliedVol = solution?.impliedVol ?? 0.72;
 
-  // Compute Pyth Gaussian fair probabilities for ladder edge readouts
   const fairProbs = useMemo(() => {
     if (!strip) return [];
     return computeGaussianFairProbabilities(strip, spot, impliedVol);
@@ -134,7 +136,6 @@ export function LivePriceStripChart({
       ? focusedLegIdx
       : (highlightedBuckets[0] ?? 0);
 
-  // Virtual CLOB depth ladder rungs for focused leg
   const virtualRungs = useMemo(() => {
     if (!strip) return [];
     const leg = strip.legs[effectiveFocusIdx];
@@ -373,7 +374,6 @@ export function LivePriceStripChart({
       );
     });
 
-    // Build shaded profit/loss price corridors + BE pills from active solution curve
     if (bandsPrim && solution && solution.curve.length > 1) {
       const specs: PriceBandSpec[] = [];
       const curve = solution.curve;
@@ -438,17 +438,33 @@ export function LivePriceStripChart({
     candles.length,
   ]);
 
+  const handleTimeframeKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentIdx: number) => {
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (currentIdx + 1) % TIMEFRAMES.length;
+    else if (e.key === "ArrowLeft")
+      nextIdx = (currentIdx - 1 + TIMEFRAMES.length) % TIMEFRAMES.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = TIMEFRAMES.length - 1;
+    if (nextIdx === null) return;
+
+    e.preventDefault();
+    const nextTf = TIMEFRAMES[nextIdx];
+    onChangeInterval(nextTf);
+    const buttons = tfGroupRef.current?.querySelectorAll<HTMLButtonElement>("button");
+    buttons?.[nextIdx]?.focus({ preventScroll: true });
+  };
+
   const displayOhlc = hoverOhlc ?? (candles.length > 0 ? candles[candles.length - 1] : null);
   const safeIvPct = Math.max(0, Math.round(clampNegZero(impliedVol * 100)));
 
   return (
-    <div className="flex h-full min-h-[240px] flex-col border-b border-[#1D222D] bg-[#0B0D11]">
-      {/* Compact Chart Header Bar */}
+    <div className="pane-container-fill flex h-full min-h-[240px] flex-col border-b border-[#1D222D] bg-[#0B0D11]">
+      {/* Compact Chart Header Bar with Semantic H2 */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#1D222D] px-4 py-1.5">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <h1 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[#F3F5F8]">
+          <h2 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[#F3F5F8]">
             {strip ? strip.title : "Loading market…"}
-          </h1>
+          </h2>
           {strip && <ExpiryCountdown endTs={strip.endTs} />}
           <span
             className="hidden sm:inline-flex items-center rounded-[4px] border border-[#1D222D] bg-[#0F1218] px-1.5 py-0.5 font-num text-[10.5px] text-[#8E96A4]"
@@ -457,7 +473,7 @@ export function LivePriceStripChart({
             IV {safeIvPct}%
           </span>
           {displayOhlc && (
-            <div className="hidden xl:flex items-center gap-2 font-num text-[11px] text-[#8E96A4]">
+            <div className="chart-ohlc-readout items-center gap-2 font-num text-[11px] text-[#8E96A4]">
               <span>O {clampNegZero(displayOhlc.open).toFixed(dec)}</span>
               <span>H {clampNegZero(displayOhlc.high).toFixed(dec)}</span>
               <span>L {clampNegZero(displayOhlc.low).toFixed(dec)}</span>
@@ -479,7 +495,7 @@ export function LivePriceStripChart({
             aria-pressed={showCone}
             className={`hidden sm:inline-flex min-h-[26px] items-center rounded-[5px] border px-2.5 text-[11px] font-medium transition-colors ${
               showCone
-                ? "border-[#4C8DFF]/40 bg-[#4C8DFF]/15 text-[#9BC0FF]"
+                ? "border-[#4C8DFF]/45 bg-[#4C8DFF]/15 text-[#9BC0FF]"
                 : "border-[#1D222D] bg-[#0F1218] text-[#8E96A4] hover:text-[#D6DBE5]"
             }`}
             title="Toggle +-1sigma / +-2sigma volatility probability cone"
@@ -492,7 +508,7 @@ export function LivePriceStripChart({
               href={solscanAccount(strip.groupPda)}
               target="_blank"
               rel="noopener noreferrer"
-              className="hidden sm:inline-flex min-h-[26px] items-center gap-1 rounded-[5px] px-2 text-[11px] text-[#8E96A4] hover:bg-[#141821] hover:text-[#F3F5F8]"
+              className="hidden sm:inline-flex min-h-[26px] items-center gap-1 rounded-[5px] px-2 text-[11px] text-[#8E96A4] transition-colors hover:bg-[#141821] hover:text-[#F3F5F8]"
             >
               <span>Contract</span>
               <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -500,20 +516,22 @@ export function LivePriceStripChart({
           )}
 
           <div
+            ref={tfGroupRef}
             role="group"
             aria-label="Chart timeframe"
             className="flex items-center rounded-[5px] border border-[#1D222D] bg-[#0F1218] p-0.5"
           >
-            {(["1m", "5m", "15m", "1h"] as const).map((tf) => (
+            {TIMEFRAMES.map((tf, idx) => (
               <button
                 key={tf}
                 type="button"
                 aria-pressed={interval === tf}
                 onClick={() => onChangeInterval(tf)}
-                className={`inline-flex min-h-[26px] min-w-[30px] items-center justify-center rounded-[4px] px-2 font-num text-[11px] transition-colors ${
+                onKeyDown={(e) => handleTimeframeKeyDown(e, idx)}
+                className={`inline-flex min-h-[26px] min-w-[30px] items-center justify-center rounded-[4px] border px-2 font-num text-[11px] transition-colors ${
                   interval === tf
-                    ? "bg-[#1C2230] font-medium text-[#F3F5F8]"
-                    : "text-[#8E96A4] hover:text-[#D6DBE5]"
+                    ? "border-[#353F54] bg-[#1C2230] font-medium text-[#F3F5F8]"
+                    : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
                 }`}
               >
                 {tf}
@@ -523,21 +541,21 @@ export function LivePriceStripChart({
         </div>
       </div>
 
-      {/* TradingView Lightweight-Charts v5 Canvas + Interactive Probability & Virtual Depth Ladder */}
-      <div className="grid flex-1 min-h-0 grid-cols-1 xl:grid-cols-12 xl:grid-rows-[minmax(0,1fr)]">
-        <div className="relative h-[288px] xl:col-span-9 xl:h-full xl:min-h-[200px]">
+      {/* Size-Aware @container TradingView v5 Canvas + Interactive Probability & Virtual Depth Ladder */}
+      <div className="chart-stage-grid flex-1 min-h-0">
+        <div className="chart-canvas-cell">
           <div ref={containerRef} className="absolute inset-0 overflow-hidden" />
         </div>
 
         {/* Clickable Outcome Band Ladder (Click to sculpt weight, Shift+Click to flip Yes/No) */}
-        <div className="flex flex-col justify-between overflow-hidden border-t border-[#1D222D] bg-[#0D1016] xl:col-span-3 xl:h-full xl:min-h-[200px] xl:border-t-0 xl:border-l">
+        <div className="chart-ladder-cell flex flex-col justify-between overflow-hidden bg-[#0D1016]">
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex shrink-0 items-center justify-between border-b border-[#1D222D] px-3 py-1 text-[10.5px] leading-[1.3] text-[#8E96A4]">
               <span>Outcome band (click to sculpt)</span>
               <span>Implied</span>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain no-scrollbar">
-              <div className="grid grid-cols-2 divide-y divide-[#1D222D] sm:grid-cols-2 xl:grid-cols-1">
+              <div className="chart-bands-grid divide-y divide-[#1D222D]">
                 {strip
                   ? strip.legs
                       .slice()
@@ -552,6 +570,11 @@ export function LivePriceStripChart({
                         );
                         const edge = clampNegZero(fair - pct, 0.5);
                         const isFocused = effectiveFocusIdx === leg.index;
+                        const activeBorderClass = active
+                          ? alloc?.side === "no"
+                            ? "border-l-2 border-l-[#F0445A]"
+                            : "border-l-2 border-l-[#2BD47D]"
+                          : "border-l-2 border-l-transparent";
 
                         return (
                           <button
@@ -560,7 +583,7 @@ export function LivePriceStripChart({
                             onClick={(e) => onClickBand(leg.index, e.shiftKey)}
                             onMouseEnter={() => setFocusedLegIdx(leg.index)}
                             onFocus={() => setFocusedLegIdx(leg.index)}
-                            className={`relative flex min-h-[42px] w-full items-center justify-between px-3 py-1.5 text-left transition-colors xl:min-h-[36px] xl:py-1 ${
+                            className={`relative flex min-h-[42px] w-full items-center justify-between px-3 py-1.5 text-left transition-colors lg:min-h-[36px] lg:py-1 ${activeBorderClass} ${
                               active ? "bg-[#161B26]" : "hover:bg-[#131722]"
                             } ${isFocused ? "ring-1 ring-inset ring-[#4C8DFF]/40" : ""}`}
                             title="Click to cycle allocation weight; Shift+Click to flip Yes/No"
@@ -582,7 +605,7 @@ export function LivePriceStripChart({
                                   {leg.label}
                                 </span>
                               </div>
-                              <div className="mt-0.5 flex items-center gap-2 font-num text-[10px] leading-[1.25] text-[#8E96A4] xl:mt-0">
+                              <div className="mt-0.5 flex items-center gap-2 font-num text-[10px] leading-[1.25] text-[#8E96A4] lg:mt-0">
                                 <span>
                                   Depth ${Math.max(0, Math.round(leg.state.lEff / 1_000_000))}
                                 </span>
@@ -612,7 +635,7 @@ export function LivePriceStripChart({
           {/* Compact Virtual pm-AMM Depth Rung Strip for Focused Band (auto-hidden when vertical pane is <232px with 4+ legs) */}
           {!(chartHeight < 232 && (strip?.legs.length ?? 0) >= 4) &&
             (virtualRungs.length > 0 ? (
-              <div className="hidden xl:block shrink-0 border-t border-[#1D222D] bg-[#0B0D11] px-2.5 py-1">
+              <div className="chart-depth-footer shrink-0 border-t border-[#1D222D] bg-[#0B0D11] px-2.5 py-1">
                 <div className="mb-0.5 flex items-center justify-between text-[10px] leading-[1.2] text-[#8E96A4]">
                   <span className="truncate pr-1">
                     Depth ({strip?.legs[effectiveFocusIdx]?.label ?? "leg"})
@@ -629,7 +652,7 @@ export function LivePriceStripChart({
                         onClick={() =>
                           onSelectDepthSize?.(Math.min(250, Math.max(5, Math.round(r.cumUsdc))))
                         }
-                        className="min-h-[26px] rounded-[3px] border border-[#1D222D] bg-[#0F1218] px-1 py-0.5 text-center font-num text-[10px] leading-[1.15] text-[#D6DBE5] hover:border-[#4C8DFF]/60"
+                        className="min-h-[26px] rounded-[3px] border border-[#1D222D] bg-[#0F1218] px-1 py-0.5 text-center font-num text-[10px] leading-[1.15] text-[#D6DBE5] transition-colors hover:border-[#4C8DFF]/60"
                         title={`Push odds to ${(r.targetProb * 100).toFixed(1)}%: $${r.cumUsdc.toFixed(0)} for ${r.cumShares.toFixed(1)} sh`}
                       >
                         <div>
@@ -644,7 +667,7 @@ export function LivePriceStripChart({
             ) : (
               <div
                 aria-hidden="true"
-                className="hidden xl:block h-[48px] shrink-0 border-t border-[#1D222D] bg-[#0B0D11] px-2.5 py-1"
+                className="chart-depth-footer h-[48px] shrink-0 border-t border-[#1D222D] bg-[#0B0D11] px-2.5 py-1"
               />
             ))}
         </div>

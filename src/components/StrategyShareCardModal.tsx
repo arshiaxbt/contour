@@ -811,6 +811,10 @@ export function StrategyShareCardModal({
   shareUrl,
 }: StrategyShareCardModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const downloadBtnRef = useRef<HTMLButtonElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const timersRef = useRef<number[]>([]);
   const [downloaded, setDownloaded] = useState(false);
   const [copiedImg, setCopiedImg] = useState(false);
@@ -830,15 +834,66 @@ export function StrategyShareCardModal({
 
   useEffect(() => {
     if (!open) return;
+    const previousFocus =
+      typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+
+    const focusFrame = window.requestAnimationFrame(() => {
+      if (downloadBtnRef.current) {
+        downloadBtnRef.current.focus();
+      } else {
+        dialogRef.current?.focus();
+      }
+    });
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === "Tab" && dialogRef.current) {
+        const dialog = dialogRef.current;
+        const focusables = Array.from(
+          dialog.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => el.offsetParent !== null || el.getClientRects().length > 0);
+
+        if (focusables.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+
+        if (e.shiftKey) {
+          if (!active || active === first || !dialog.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (!active || active === last || !dialog.contains(active)) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
       }
     };
+
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      window.removeEventListener("keydown", onKeyDown);
+      if (
+        previousFocus &&
+        typeof previousFocus.focus === "function" &&
+        document.contains(previousFocus)
+      ) {
+        previousFocus.focus();
+      }
+    };
+  }, [open]);
 
   const timestampUtc = useMemo(() => {
     const now = new Date();
@@ -1103,16 +1158,18 @@ export function StrategyShareCardModal({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Share strategy card"
+        aria-labelledby="share-card-modal-title"
         data-testid="share-card-modal"
-        className="w-full max-w-[664px] rounded-[8px] border border-[#252C3A] bg-[#0F1218] p-4 shadow-2xl overscroll-contain"
+        tabIndex={-1}
+        className="surface-floating w-full max-w-[664px] rounded-[8px] border border-[#252C3A] bg-[#12161F] p-4 shadow-2xl overscroll-contain"
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between border-b border-[#1D222D] pb-3">
           <div>
-            <h2 className="text-[14px] font-semibold text-[#F3F5F8]">
+            <h2 id="share-card-modal-title" className="text-[15px] font-semibold text-[#F3F5F8]">
               Share strategy card
             </h2>
             <p className="mt-0.5 text-[11.5px] text-[#8E96A4]">
@@ -1144,6 +1201,7 @@ export function StrategyShareCardModal({
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <button
+              ref={downloadBtnRef}
               type="button"
               onClick={handleDownloadPng}
               className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[5px] bg-[#2BD47D] px-3.5 text-[12px] font-semibold text-[#08120C] transition-colors hover:bg-[#35de87]"

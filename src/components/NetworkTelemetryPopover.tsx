@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ExternalLink, RefreshCw, RotateCcw } from "lucide-react";
+import { ChevronDown, ExternalLink, RefreshCw, RotateCcw, X } from "lucide-react";
 import {
   DEVNET_PROGRAM_ID,
   PYTH_DEVNET_FEEDS,
@@ -90,6 +90,19 @@ const DEFAULT_HOSTS: Record<"orbitflare" | "helius" | "public" | "custom", strin
   custom: "custom-rpc",
 };
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) =>
+      !el.hasAttribute("disabled") &&
+      el.getAttribute("aria-hidden") !== "true" &&
+      (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0),
+  );
+}
+
 function sanitizeHostOnly(endpointOrHost: string | undefined, fallback: string): string {
   if (!endpointOrHost) return fallback;
   const trimmed = endpointOrHost.trim();
@@ -131,6 +144,14 @@ export function NetworkTelemetryPopover({
   onResetOverrides,
 }: NetworkTelemetryPopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const triggerRefLatest = useRef(triggerRef);
+  triggerRefLatest.current = triggerRef;
+
   const [overridesOpen, setOverridesOpen] = useState(false);
   const [orbitflareKeyInput, setOrbitflareKeyInput] = useState("");
   const [heliusKeyInput, setHeliusKeyInput] = useState("");
@@ -146,9 +167,26 @@ export function NetworkTelemetryPopover({
     };
   }, []);
 
+  // Deterministic focus capture, initial focus placement, Tab/Shift+Tab trap, outside-click & Escape dismiss, and focus restoration.
+  // Depends strictly on [open] so live Pyth WebSocket ticks never reset user focus inside the popover.
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        const target = triggerRefLatest.current?.current ?? previousFocusRef.current;
+        target?.focus({ preventScroll: true });
+      }
+      return;
+    }
+
+    wasOpenRef.current = true;
+    previousFocusRef.current =
+      triggerRefLatest.current?.current ??
+      (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+
     setNowSec(Math.floor(Date.now() / 1000));
+    closeBtnRef.current?.focus({ preventScroll: true });
+
     const tickId = window.setInterval(() => {
       setNowSec(Math.floor(Date.now() / 1000));
     }, 2000);
@@ -157,13 +195,38 @@ export function NetworkTelemetryPopover({
       const target = e.target as Node | null;
       if (!target) return;
       if (popoverRef.current?.contains(target)) return;
-      if (triggerRef?.current?.contains(target)) return;
-      onClose();
+      if (triggerRefLatest.current?.current?.contains(target)) return;
+      onCloseRef.current();
     };
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
+        return;
+      }
+
+      if (e.key === "Tab") {
+        const focusables = getFocusableElements(popoverRef.current);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        const inside = Boolean(active && popoverRef.current?.contains(active));
+
+        if (e.shiftKey) {
+          if (!inside || active === first) {
+            e.preventDefault();
+            last.focus({ preventScroll: true });
+          }
+        } else if (!inside || active === last) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
       }
     };
 
@@ -174,7 +237,7 @@ export function NetworkTelemetryPopover({
       document.removeEventListener("mousedown", onMouseDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, onClose, triggerRef]);
+  }, [open]);
 
   const activePrimaryId = snapshot?.activePrimaryId ?? snapshot?.winnerId ?? "public";
   const activeWsProviderId = snapshot?.activeWsProviderId;
@@ -235,7 +298,6 @@ export function NetworkTelemetryPopover({
     });
   }, [snapshot, activePrimaryId, activeWsProviderId, fallbackLatencyMs]);
 
-  // If opened while a configured provider still lacks an initial RTT sample, trigger one probe.
   useEffect(() => {
     if (!open) {
       autoProbedOnOpenRef.current = false;
@@ -343,16 +405,20 @@ export function NetworkTelemetryPopover({
     <div
       ref={popoverRef}
       role="dialog"
-      aria-label="Network and oracle telemetry"
+      aria-modal="true"
+      aria-labelledby="network-telemetry-title"
       data-testid="network-telemetry-popover"
       style={{ transformOrigin: "top right" }}
       className="surface-floating absolute right-0 top-full z-50 mt-1.5 w-[388px] max-w-[calc(100vw-24px)] rounded-[8px] p-3.5 text-[#F3F5F8]"
     >
-      {/* Header: Title + Confirmed Slot & Sync Badge */}
+      {/* Header: Title + Confirmed Slot, Sync Badge & Close Button */}
       <div className="flex items-center justify-between gap-2 border-b border-[#1D222D] pb-2.5">
         <div>
-          <h2 className="text-[12.5px] font-semibold text-[#F3F5F8]">
-            Network &amp; oracle telemetry
+          <h2
+            id="network-telemetry-title"
+            className="text-[13px] font-semibold tracking-[-0.01em] text-[#F3F5F8]"
+          >
+            Network and oracle telemetry
           </h2>
           <div className="mt-0.5 font-num text-[11px] text-[#8E96A4]">
             {confirmedSlot
@@ -361,20 +427,32 @@ export function NetworkTelemetryPopover({
           </div>
         </div>
 
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 font-num text-[10.5px] font-medium ${
-            maxHealthyLag <= 15
-              ? "border-[#2BD47D]/35 bg-[#2BD47D]/12 text-[#2BD47D]"
-              : "border-[#EAB308]/35 bg-[#EAB308]/12 text-[#EAB308]"
-          }`}
-        >
+        <div className="flex shrink-0 items-center gap-1.5">
           <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              maxHealthyLag <= 15 ? "bg-[#2BD47D]" : "bg-[#EAB308]"
+            className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 font-num text-[10.5px] font-medium ${
+              maxHealthyLag <= 15
+                ? "border-[#2BD47D]/35 bg-[#2BD47D]/12 text-[#2BD47D]"
+                : "border-[#EAB308]/35 bg-[#EAB308]/12 text-[#EAB308]"
             }`}
-          />
-          {maxHealthyLag <= 15 ? "In sync" : `Lag +${maxHealthyLag}`}
-        </span>
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                maxHealthyLag <= 15 ? "bg-[#2BD47D]" : "bg-[#EAB308]"
+              }`}
+            />
+            {maxHealthyLag <= 15 ? "In sync" : `Lag +${maxHealthyLag}`}
+          </span>
+
+          <button
+            ref={closeBtnRef}
+            type="button"
+            onClick={onClose}
+            aria-label="Close network telemetry"
+            className="flex h-7 w-7 items-center justify-center rounded-[5px] text-[#8E96A4] transition-colors hover:bg-[#161A23] hover:text-[#F3F5F8]"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       {/* Dual-RPC Provider Latency & Failover Matrix */}
@@ -514,9 +592,9 @@ export function NetworkTelemetryPopover({
         </div>
 
         <div className="mt-2 flex items-center justify-between">
-          <span className="text-[11px] font-medium text-[#8E96A4]">
+          <h3 className="text-[11px] font-medium text-[#8E96A4]">
             Pyth PriceUpdateV2 oracles
-          </span>
+          </h3>
           <a
             href={solscanAccount(DEVNET_PROGRAM_ID)}
             target="_blank"
@@ -542,7 +620,7 @@ export function NetworkTelemetryPopover({
                   href={solscanAccount(cfg.account)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[26px] items-center gap-1 font-medium text-[#D6DBE5] hover:text-[#4C8DFF]"
+                  className="inline-flex min-h-[26px] items-center gap-1 font-medium text-[#D6DBE5] transition-colors hover:text-[#4C8DFF]"
                 >
                   <span>{cfg.symbol}</span>
                   <ExternalLink className="h-2.5 w-2.5 text-[#8E96A4]" aria-hidden="true" />
@@ -574,7 +652,7 @@ export function NetworkTelemetryPopover({
             type="button"
             onClick={() => setOverridesOpen((v) => !v)}
             aria-expanded={overridesOpen}
-            className="inline-flex min-h-[28px] items-center gap-1 rounded-[5px] px-2 text-[11.5px] font-medium text-[#D6DBE5] hover:bg-[#161A23] hover:text-[#F3F5F8]"
+            className="inline-flex min-h-[28px] items-center gap-1 rounded-[5px] px-2 text-[11.5px] font-medium text-[#D6DBE5] transition-colors hover:bg-[#161A23] hover:text-[#F3F5F8]"
           >
             <span>Runtime RPC overrides</span>
             <ChevronDown
@@ -600,7 +678,9 @@ export function NetworkTelemetryPopover({
         </div>
 
         {savedNotice && (
-          <p className="mt-1.5 px-2 text-[11px] text-[#2BD47D]">{savedNotice}</p>
+          <p role="status" className="mt-1.5 px-2 text-[11px] text-[#2BD47D]">
+            {savedNotice}
+          </p>
         )}
 
         {overridesOpen && (
@@ -626,7 +706,7 @@ export function NetworkTelemetryPopover({
                       ? "Override active (enter to replace)"
                       : "Enter OrbitFlare Devnet key"
                 }
-                className="mt-1 min-h-[32px] w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1 font-num text-[16px] text-[#F3F5F8] placeholder:text-[#7A8394] lg:text-[11.5px]"
+                className="mt-1 min-h-[32px] w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1 font-num text-[16px] text-[#F3F5F8] placeholder:text-[#8E96A4] lg:text-[11.5px]"
               />
             </div>
 
@@ -651,7 +731,7 @@ export function NetworkTelemetryPopover({
                       ? "Override active (enter to replace)"
                       : "Enter Helius Devnet key"
                 }
-                className="mt-1 min-h-[32px] w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1 font-num text-[16px] text-[#F3F5F8] placeholder:text-[#7A8394] lg:text-[11.5px]"
+                className="mt-1 min-h-[32px] w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1 font-num text-[16px] text-[#F3F5F8] placeholder:text-[#8E96A4] lg:text-[11.5px]"
               />
             </div>
 
@@ -674,7 +754,7 @@ export function NetworkTelemetryPopover({
                     ? "Custom endpoint active (enter to replace)"
                     : "https://api.devnet.solana.com"
                 }
-                className="mt-1 min-h-[32px] w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1 font-num text-[16px] text-[#F3F5F8] placeholder:text-[#7A8394] lg:text-[11.5px]"
+                className="mt-1 min-h-[32px] w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1 font-num text-[16px] text-[#F3F5F8] placeholder:text-[#8E96A4] lg:text-[11.5px]"
               />
             </div>
 
@@ -682,7 +762,7 @@ export function NetworkTelemetryPopover({
               <button
                 type="button"
                 onClick={() => void handleReset()}
-                className="inline-flex min-h-[30px] items-center gap-1 rounded-[5px] border border-[#252C3A] bg-[#161A23] px-2.5 text-[11.5px] font-medium text-[#D6DBE5] hover:bg-[#1C212D]"
+                className="inline-flex min-h-[30px] items-center gap-1 rounded-[5px] border border-[#252C3A] bg-[#161A23] px-2.5 text-[11.5px] font-medium text-[#D6DBE5] transition-colors hover:bg-[#1C212D]"
               >
                 <RotateCcw className="h-3 w-3" aria-hidden="true" />
                 <span>Reset</span>
@@ -690,7 +770,7 @@ export function NetworkTelemetryPopover({
 
               <button
                 type="submit"
-                className="min-h-[30px] rounded-[5px] bg-[#F3F5F8] px-3 text-[11.5px] font-semibold text-[#0B0D11] hover:bg-white"
+                className="min-h-[30px] rounded-[5px] bg-[#F3F5F8] px-3 text-[11.5px] font-semibold text-[#0B0D11] transition-colors hover:bg-white"
               >
                 Save overrides
               </button>

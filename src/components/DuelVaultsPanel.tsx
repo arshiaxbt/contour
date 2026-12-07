@@ -248,16 +248,25 @@ export function DuelVaultsPanel() {
   };
 
   return (
-    <div className="divide-y divide-[#1D222D]">
+    <div className="@container w-full min-w-0 divide-y divide-[#1D222D]">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-        <p className="text-[12px] text-[#8E96A4]">
-          Peer-to-peer BetVault v2 pools where crowd stakes set launch odds and seed AMM liquidity.
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-[12.5px] font-semibold text-[#F3F5F8]">
+            Peer-to-peer BetVault duels
+          </h2>
+          <p className="text-[12px] text-[#8E96A4]">
+            Crowd stakes set launch odds and seed dynamic pm-AMM liquidity.
+          </p>
+        </div>
         <div className="flex items-center gap-2">
-          <label className="flex items-center gap-1.5 text-[12px] text-[#8E96A4]">
+          <label
+            htmlFor="duel-commit-stake"
+            className="flex items-center gap-1.5 text-[12px] text-[#8E96A4]"
+          >
             <span>Stake</span>
             <input
+              id="duel-commit-stake"
               type="number"
               min={1}
               max={250}
@@ -284,9 +293,9 @@ export function DuelVaultsPanel() {
       {showCreate && (
         <form
           onSubmit={handleCreateDuel}
-          className="grid grid-cols-1 gap-3 bg-[#131720] px-4 py-3 md:grid-cols-12"
+          className="grid grid-cols-1 gap-3 bg-[#131720] px-4 py-3 @[720px]:grid-cols-12"
         >
-          <div className="md:col-span-6">
+          <div className="@[720px]:col-span-6">
             <div className="flex items-center justify-between text-[11px]">
               <label htmlFor="duel-thesis" className="text-[#8E96A4]">
                 Question (max 64 UTF-8 bytes)
@@ -303,7 +312,7 @@ export function DuelVaultsPanel() {
               className="mt-1 w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1.5 text-[12px] text-[#F3F5F8]"
             />
           </div>
-          <div className="md:col-span-2">
+          <div className="@[720px]:col-span-2">
             <label htmlFor="duel-min" className="block text-[11px] text-[#8E96A4]">
               Min pot
             </label>
@@ -319,7 +328,7 @@ export function DuelVaultsPanel() {
               className="mt-1 w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1.5 font-num text-[12px] text-[#F3F5F8]"
             />
           </div>
-          <div className="md:col-span-2">
+          <div className="@[720px]:col-span-2">
             <label htmlFor="duel-lp" className="block text-[11px] text-[#8E96A4]">
               AMM LP share
             </label>
@@ -337,7 +346,7 @@ export function DuelVaultsPanel() {
               <option value={7500}>75%</option>
             </select>
           </div>
-          <div className="md:col-span-2 flex items-end">
+          <div className="flex items-end @[720px]:col-span-2">
             <button
               type="submit"
               disabled={creating || utf8Bytes > 64 || utf8Bytes === 0}
@@ -355,9 +364,10 @@ export function DuelVaultsPanel() {
           Loading BetVaults from Solana Devnet…
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#1D222D]">
+        <div className="grid grid-cols-1 divide-y divide-[#1D222D] @[680px]:grid-cols-2 @[680px]:divide-x @[680px]:divide-y-0">
           {vaults.map((v) => {
             const pdaStr = v.pda.toBase58();
+            const duelTitle = decodeOnChainName(v.account.name).replace(/^DUEL\|/i, "");
             const yesRaw = v.account.yesTotal.toNumber();
             const noRaw = v.account.noTotal.toNumber();
             const yesUsdc = yesRaw / USDC_MICRO;
@@ -428,14 +438,14 @@ export function DuelVaultsPanel() {
                         )}
                       </div>
                       <h3 className="mt-1 text-[13px] font-semibold text-[#F3F5F8]">
-                        {decodeOnChainName(v.account.name).replace(/^DUEL\|/i, "")}
+                        {duelTitle}
                       </h3>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
                         onClick={() => handleShare(pdaStr)}
-                        aria-label="Copy duel link"
+                        aria-label={`Copy duel link for ${duelTitle}`}
                         className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
                       >
                         {copiedPda === pdaStr ? (
@@ -448,7 +458,7 @@ export function DuelVaultsPanel() {
                         href={solscanAccount(pdaStr)}
                         target="_blank"
                         rel="noreferrer"
-                        aria-label="View vault on Solscan"
+                        aria-label={`View ${duelTitle} vault on Solscan`}
                         className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
                       >
                         <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -546,6 +556,7 @@ export function DuelVaultsPanel() {
                           href={solscanAccount(v.account.launched ? v.account.market : v.pda)}
                           target="_blank"
                           rel="noreferrer"
+                          aria-label={`Inspect pool for ${duelTitle}`}
                           className="inline-flex min-h-[24px] items-center gap-1 text-[11.5px] text-[#4C8DFF] hover:underline"
                         >
                           Inspect pool

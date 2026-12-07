@@ -64,6 +64,35 @@ function shortProviderName(id: string | undefined): string {
   return "Devnet";
 }
 
+function handleHorizontalButtonGroupKeyDown(e: React.KeyboardEvent<HTMLElement>) {
+  if (
+    e.key !== "ArrowRight" &&
+    e.key !== "ArrowLeft" &&
+    e.key !== "Home" &&
+    e.key !== "End"
+  ) {
+    return;
+  }
+  const buttons = Array.from(
+    e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+  ).filter((b) => b.offsetWidth > 0 || b.offsetHeight > 0);
+  if (buttons.length === 0) return;
+
+  const activeIdx = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  if (activeIdx === -1) return;
+
+  e.preventDefault();
+  let nextIdx = activeIdx;
+  if (e.key === "ArrowRight") nextIdx = (activeIdx + 1) % buttons.length;
+  else if (e.key === "ArrowLeft") nextIdx = (activeIdx - 1 + buttons.length) % buttons.length;
+  else if (e.key === "Home") nextIdx = 0;
+  else if (e.key === "End") nextIdx = buttons.length - 1;
+
+  const target = buttons[nextIdx];
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
 export function TopTelemetryBar({
   strips,
   activeStrip,
@@ -91,9 +120,9 @@ export function TopTelemetryBar({
 
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [telemetryOpen, setTelemetryOpen] = useState(false);
+  const walletTriggerRef = useRef<HTMLButtonElement>(null);
   const telemetryTriggerRef = useRef<HTMLButtonElement>(null);
 
-  // Close telemetry popover if wallet modal opens (and vice versa)
   useEffect(() => {
     if (walletModalOpen) setTelemetryOpen(false);
   }, [walletModalOpen]);
@@ -221,7 +250,7 @@ export function TopTelemetryBar({
   return (
     <header className="sticky top-0 z-30 shrink-0 border-b border-[#1D222D] bg-[#0F1218]">
       <div className="flex h-11 items-center justify-between gap-2.5 px-2.5 sm:px-4">
-        {/* Left: Wordmark + Pro/Express Desk Switch + Market Strip Tabs */}
+        {/* Left: Single Page H1 Wordmark + Pro/Express Switch + Market Strip Navigation */}
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
           <div className="flex shrink-0 items-center gap-1.5" translate="no">
             <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
@@ -234,36 +263,36 @@ export function TopTelemetryBar({
               />
               <circle cx="9" cy="4.5" r="2" fill="#4C8DFF" />
             </svg>
-            <span className="text-[14px] font-semibold tracking-[-0.02em] text-[#F3F5F8]">
+            <h1 className="text-[14.5px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#F3F5F8]">
               Contour
-            </span>
+            </h1>
           </div>
 
-          {/* Pro / Express Segmented Desk Mode Switch */}
+          {/* Pro / Express Segmented Desk Mode Switch (WCAG 2.5.3 Label-in-Name & 1.4.1 non-color border) */}
           <button
             type="button"
             role="switch"
             aria-checked={workspaceMode === "express"}
-            aria-label="Toggle Pro or Express workspace mode"
             data-testid="toggle-express-mode"
             onClick={handleToggleWorkspace}
             className="inline-flex h-7 shrink-0 items-center rounded-[6px] border border-[#252C3A] bg-[#0B0D11] p-0.5 text-[11px] font-medium"
             title="Switch between Pro split-pane workbench and Express thesis view"
           >
+            <span className="sr-only">Workspace mode: </span>
             <span
-              className={`inline-flex h-[22px] items-center rounded-[4px] px-1.5 sm:px-2 transition-colors ${
+              className={`inline-flex h-[22px] items-center rounded-[4px] border px-1.5 sm:px-2 transition-colors ${
                 workspaceMode === "pro"
-                  ? "bg-[#1C2230] text-[#F3F5F8]"
-                  : "text-[#8E96A4]"
+                  ? "border-[#353F54] bg-[#1C2230] text-[#F3F5F8]"
+                  : "border-transparent text-[#8E96A4]"
               }`}
             >
               Pro
             </span>
             <span
-              className={`inline-flex h-[22px] items-center rounded-[4px] px-1.5 sm:px-2 transition-colors ${
+              className={`inline-flex h-[22px] items-center rounded-[4px] border px-1.5 sm:px-2 transition-colors ${
                 workspaceMode === "express"
-                  ? "bg-[#1C2230] text-[#F3F5F8]"
-                  : "text-[#8E96A4]"
+                  ? "border-[#353F54] bg-[#1C2230] text-[#F3F5F8]"
+                  : "border-transparent text-[#8E96A4]"
               }`}
             >
               Express
@@ -272,9 +301,10 @@ export function TopTelemetryBar({
 
           <div className="hidden md:block h-4 w-px shrink-0 bg-[#1D222D]" aria-hidden="true" />
 
-          {/* Market Strip Tabs (Desktop) */}
+          {/* Market Strip Navigation (Desktop — supports ArrowLeft/ArrowRight/Home/End keyboard navigation) */}
           <nav
             aria-label="Markets"
+            onKeyDown={handleHorizontalButtonGroupKeyDown}
             className="hidden md:flex min-w-0 items-center gap-0.5 overflow-x-auto no-scrollbar"
           >
             {strips.map((strip) => {
@@ -283,10 +313,11 @@ export function TopTelemetryBar({
                 <button
                   key={strip.id}
                   type="button"
+                  aria-current={isActive ? "true" : undefined}
                   onClick={() => onSelectStrip(strip.id)}
-                  className={`flex h-7 items-center gap-1 rounded-[5px] px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
+                  className={`relative flex h-7 items-center gap-1 rounded-[5px] px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
                     isActive
-                      ? "bg-[#191F2C] text-[#F3F5F8]"
+                      ? "bg-[#191F2C] text-[#F3F5F8] after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[#4C8DFF]"
                       : "text-[#8E96A4] hover:bg-[#141821] hover:text-[#D6DBE5]"
                   }`}
                 >
@@ -298,10 +329,10 @@ export function TopTelemetryBar({
             <button
               type="button"
               onClick={onOpenCreateStrip}
-              aria-label="Create new strip"
-              className="flex h-7 min-w-[28px] items-center justify-center gap-1 rounded-[5px] px-2 text-[11.5px] text-[#8E96A4] hover:bg-[#141821] hover:text-[#F3F5F8] whitespace-nowrap"
+              className="flex h-7 min-w-[28px] items-center justify-center gap-1 rounded-[5px] px-2 text-[11.5px] text-[#8E96A4] transition-colors hover:bg-[#141821] hover:text-[#F3F5F8] whitespace-nowrap"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="sr-only xl:hidden">Create new strip</span>
               <span className="hidden xl:inline">New strip</span>
             </button>
           </nav>
@@ -313,7 +344,7 @@ export function TopTelemetryBar({
             href={solscanAccount(PYTH_DEVNET_FEEDS[activeAsset].account)}
             target="_blank"
             rel="noopener noreferrer"
-            className="hidden xl:inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2 text-[12px] text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
+            className="hidden xl:inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2 text-[12px] text-[#8E96A4] transition-colors hover:bg-[#161A23] hover:text-[#F3F5F8]"
             title={
               wsConnected
                 ? "Live Solana WebSocket Pyth PriceUpdateV2 stream (open Solscan)"
@@ -332,10 +363,10 @@ export function TopTelemetryBar({
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            aria-label="Open command palette"
-            className="hidden sm:inline-flex h-7 items-center gap-1.5 rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2 text-[11px] text-[#8E96A4] hover:border-[#353F54] hover:text-[#F3F5F8]"
+            className="hidden sm:inline-flex h-7 items-center gap-1.5 rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2 text-[11px] text-[#8E96A4] transition-colors hover:border-[#353F54] hover:text-[#F3F5F8]"
           >
             <Search className="h-3 w-3" aria-hidden="true" />
+            <span className="sr-only">Open command palette </span>
             <span className="font-num">⌘K</span>
           </button>
 
@@ -343,7 +374,7 @@ export function TopTelemetryBar({
             <button
               type="button"
               onClick={onJumpToArb}
-              className="hidden lg:inline-flex h-7 items-center rounded-[5px] border border-[#EAB308]/35 bg-[#EAB308]/12 px-2 font-num text-[11px] font-medium text-[#EAB308] hover:bg-[#EAB308]/20"
+              className="hidden lg:inline-flex h-7 items-center rounded-[5px] border border-[#EAB308]/35 bg-[#EAB308]/12 px-2 font-num text-[11px] font-medium text-[#EAB308] transition-colors hover:bg-[#EAB308]/20"
             >
               Arb +{safeArbPct.toFixed(1)}%
             </button>
@@ -353,7 +384,7 @@ export function TopTelemetryBar({
             type="button"
             onClick={onManualRefresh}
             aria-label="Refresh on-chain data"
-            className="hidden sm:flex h-7 w-7 items-center justify-center rounded-[5px] text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
+            className="hidden sm:flex h-7 w-7 items-center justify-center rounded-[5px] text-[#8E96A4] transition-colors hover:bg-[#161A23] hover:text-[#F3F5F8]"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-[#4C8DFF]" : ""}`}
@@ -363,6 +394,7 @@ export function TopTelemetryBar({
 
           {/* Unified Wallet & Collateral Pill */}
           <button
+            ref={walletTriggerRef}
             type="button"
             data-testid="wallet-collateral-trigger"
             aria-haspopup="dialog"
@@ -370,6 +402,7 @@ export function TopTelemetryBar({
             onClick={() => setWalletModalOpen(true)}
             className="surface-pill inline-flex h-7 items-center gap-1.5 rounded-[5px] px-2 sm:px-2.5 text-[11px] sm:text-[12px]"
           >
+            <span className="sr-only">Wallet and collateral: </span>
             {adapterIcon ? (
               <img
                 src={adapterIcon}
@@ -403,10 +436,10 @@ export function TopTelemetryBar({
               data-testid="network-telemetry-trigger"
               aria-haspopup="dialog"
               aria-expanded={telemetryOpen}
-              aria-label="Network and oracle telemetry"
               onClick={() => setTelemetryOpen((v) => !v)}
               className="surface-pill inline-flex h-7 items-center gap-1.5 rounded-[5px] px-1.5 sm:px-2 font-num text-[11px] text-[#D6DBE5]"
             >
+              <span className="sr-only">Network telemetry: </span>
               <span
                 className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                   primaryProviderInfo.degraded
@@ -445,6 +478,7 @@ export function TopTelemetryBar({
       {/* Mobile Market Switcher + Live Pyth Spot Bar (< 768px) */}
       <nav
         aria-label="Mobile markets"
+        onKeyDown={handleHorizontalButtonGroupKeyDown}
         className="flex md:hidden items-center justify-between gap-2 border-t border-[#1D222D] bg-[#0B0D11] px-3 py-1"
       >
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto no-scrollbar pr-1">
@@ -454,10 +488,11 @@ export function TopTelemetryBar({
               <button
                 key={strip.id}
                 type="button"
+                aria-current={isActive ? "true" : undefined}
                 onClick={() => onSelectStrip(strip.id)}
-                className={`inline-flex min-h-[28px] items-center rounded-[5px] px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
+                className={`relative inline-flex min-h-[28px] items-center rounded-[5px] px-2.5 text-[11.5px] font-medium whitespace-nowrap transition-colors ${
                   isActive
-                    ? "bg-[#191F2C] text-[#F3F5F8]"
+                    ? "bg-[#191F2C] text-[#F3F5F8] after:absolute after:inset-x-2 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[#4C8DFF]"
                     : "text-[#8E96A4] hover:bg-[#141821] hover:text-[#D6DBE5]"
                 }`}
               >
@@ -475,6 +510,7 @@ export function TopTelemetryBar({
       <HeadlessWalletModal
         open={walletModalOpen}
         onClose={() => setWalletModalOpen(false)}
+        triggerRef={walletTriggerRef}
       />
     </header>
   );

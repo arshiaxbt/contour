@@ -38,6 +38,7 @@ const CWV_BUDGETS = {
 const REQUIRED_FEATURES = [
   "payoffScrub",
   "payoffOptimizers",
+  "rovingTabsAndFocusTrap",
   "cmdKPalette",
   "payoffHeatmap",
   "preflightXRay",
@@ -215,6 +216,76 @@ async function runA11yAudit(page, surfaceName, isMobile = false) {
       const htmlDump = document.documentElement.innerHTML || "";
       if (/[?&]api[-_]key=[A-Za-z0-9_-]{6,}|\bORBIT-[A-Z0-9]{6,}\b/i.test(htmlDump)) {
         globalIssues.push("Leaked API key or api_key query param detected in DOM");
+      }
+
+      // Heading hierarchy check (h1 -> h2 -> h3, no skipped levels, >=1 page h1 when background is not inert behind a portal modal)
+      const hasPortalModalHidingBackground =
+        Array.from(document.querySelectorAll("h1")).some((h) =>
+          Boolean(h.closest('[aria-hidden="true"], [inert]')),
+        ) &&
+        Array.from(
+          document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"]'),
+        ).some((dlg) => isVisible(dlg));
+
+      const pageHeadings = Array.from(document.querySelectorAll("h1, h2, h3, h4, h5, h6")).filter(
+        (h) => isVisible(h) && !h.closest('dialog, [role="dialog"], [role="alertdialog"]'),
+      );
+      const h1Count = pageHeadings.filter((h) => h.tagName === "H1").length;
+      if (!hasPortalModalHidingBackground) {
+        if (h1Count === 0) {
+          globalIssues.push("Missing visible page <h1>");
+        } else if (h1Count > 1) {
+          globalIssues.push(`Multiple visible page <h1> elements (${h1Count})`);
+        }
+      }
+      let prevHeadingLevel = 0;
+      for (const h of pageHeadings) {
+        const lvl = Number(h.tagName.slice(1));
+        if (prevHeadingLevel > 0 && lvl > prevHeadingLevel + 1) {
+          globalIssues.push(
+            `Skipped heading level h${prevHeadingLevel} -> h${lvl} at ${describeEl(h)}`,
+          );
+          break;
+        }
+        prevHeadingLevel = lvl;
+      }
+
+      // Lighthouse ARIA & tabindex integrity checks
+      for (const tl of document.querySelectorAll('[role="tablist"]')) {
+        if (!isVisible(tl)) continue;
+        for (const child of tl.querySelectorAll("button, a[href], input, select")) {
+          if (!isVisible(child)) continue;
+          if (child.getAttribute("role") !== "tab" && !child.closest('[role="tab"]')) {
+            globalIssues.push(
+              `Non-tab interactive element inside [role="tablist"]: ${describeEl(child)}`,
+            );
+            break;
+          }
+        }
+      }
+
+      for (const refEl of document.querySelectorAll("[aria-controls], [aria-labelledby]")) {
+        if (!isVisible(refEl)) continue;
+        for (const attr of ["aria-controls", "aria-labelledby"]) {
+          const val = refEl.getAttribute(attr)?.trim();
+          if (!val) continue;
+          for (const id of val.split(/\s+/)) {
+            if (id && !document.getElementById(id)) {
+              globalIssues.push(
+                `Broken ${attr}="${id}" (target ID not in DOM) on ${describeEl(refEl)}`,
+              );
+              break;
+            }
+          }
+        }
+      }
+
+      for (const posTab of document.querySelectorAll("[tabindex]")) {
+        const ti = parseInt(posTab.getAttribute("tabindex") || "0", 10);
+        if (ti > 0 && isVisible(posTab)) {
+          globalIssues.push(`Positive tabindex="${ti}" on ${describeEl(posTab)}`);
+          break;
+        }
       }
 
       const getAccessibleName = (el) => {
@@ -575,6 +646,90 @@ try {
       status: "missing",
       reason: `Missing optimizer button(s): equalize=${Boolean(equalizeBtn)}, kelly=${Boolean(kellyBtn)}`,
     };
+  }
+
+  // 2c. WAI-ARIA Keyboard Roving Tab Navigation (ArrowRight / Home) & Modal Focus Trap + Return-Focus
+  try {
+    const blotterTablist = page.locator('[role="tablist"][aria-label*="blotter" i]').first();
+    if ((await blotterTablist.count()) === 0) {
+      throw new Error('Blotter [role="tablist"] not found');
+    }
+    const initialTab = blotterTablist.locator('[role="tab"][aria-selected="true"]').first();
+    await initialTab.scrollIntoViewIfNeeded();
+    await initialTab.focus();
+    const initialTabText = ((await initialTab.innerText()) || "").trim();
+
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(200);
+    const afterRight = await page.evaluate(() => {
+      const ae = document.activeElement;
+      return {
+        role: ae?.getAttribute("role") || "",
+        ariaSelected: ae?.getAttribute("aria-selected") || "",
+        text: (ae?.textContent || "").trim(),
+        inBlotter: Boolean(ae?.closest('[role="tablist"]')),
+      };
+    });
+
+    // Return to first blotter tab (Positions) via Home key
+    await page.keyboard.press("Home");
+    await page.waitForTimeout(200);
+
+    if (!afterRight.inBlotter || afterRight.role !== "tab" || afterRight.text === initialTabText) {
+      throw new Error(
+        `Blotter ArrowRight roving focus failed (before="${initialTabText}", after=${JSON.stringify(afterRight)})`,
+      );
+    }
+
+    // Verify modal Tab focus-trap & Escape focus restoration on HeadlessWalletModal
+    const walletTrigger = await firstVisible(page, [page.getByTestId("wallet-collateral-trigger")]);
+    if (!walletTrigger) {
+      throw new Error('[data-testid="wallet-collateral-trigger"] not found for focus-trap check');
+    }
+    await walletTrigger.focus();
+    await walletTrigger.click();
+    const walletDialog = page
+      .locator('[data-testid="headless-wallet-modal"], dialog[open], [role="dialog"]')
+      .first();
+    await walletDialog.waitFor({ state: "visible", timeout: 5_000 });
+    await page.waitForTimeout(200);
+    report.a11y.push(await runA11yAudit(page, "desktop-wallet-modal", false));
+
+    let escapedTrap = false;
+    for (let step = 0; step < 10; step++) {
+      await page.keyboard.press("Tab");
+      const inside = await walletDialog.evaluate((dlg) =>
+        Boolean(document.activeElement && dlg.contains(document.activeElement)),
+      );
+      if (!inside) {
+        escapedTrap = true;
+        break;
+      }
+    }
+    if (escapedTrap) {
+      await page.keyboard.press("Escape").catch(() => {});
+      throw new Error("Tab focus escaped HeadlessWalletModal focus trap");
+    }
+
+    await page.keyboard.press("Escape");
+    await walletDialog.waitFor({ state: "hidden", timeout: 5_000 });
+    await page.waitForTimeout(100);
+    const restoredTestId = await page.evaluate(
+      () => document.activeElement?.getAttribute("data-testid") || "",
+    );
+    if (restoredTestId !== "wallet-collateral-trigger") {
+      throw new Error(
+        `Focus did not restore to wallet-collateral-trigger on Escape (active testid="${restoredTestId}")`,
+      );
+    }
+
+    report.features.rovingTabsAndFocusTrap = { status: "passed" };
+  } catch (err) {
+    report.features.rovingTabsAndFocusTrap = {
+      status: "failed",
+      reason: err.message,
+    };
+    await page.keyboard.press("Escape").catch(() => {});
   }
 
   // 3. Cmd+K Command Palette (wait for lazy chunk hydration before fallback; Escape + wait hidden)
@@ -1140,7 +1295,7 @@ try {
   const reportPath = path.join(OUT_DIR, "qa-report.json");
   fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
 
-  console.log("\n=== CONTOUR v4 QA, CORE WEB VITALS & WCAG 2.1 AA BENCHMARK ===");
+  console.log("\n=== CONTOUR v5 QA, CORE WEB VITALS & WCAG 2.1 AA BENCHMARK ===");
   console.table({
     "TTFB (ms)": { value: report.coreWebVitals.ttfbMs, budget: `<= ${CWV_BUDGETS.ttfbMs}` },
     "FCP (ms)": { value: report.coreWebVitals.fcpMs, budget: `<= ${CWV_BUDGETS.fcpMs}` },

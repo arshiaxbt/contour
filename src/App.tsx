@@ -1,4 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { PublicKey } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { mapAnchorError, type GroupMarketAccount, type MarketAccount } from "@pm-amm/sdk";
@@ -123,7 +124,7 @@ const MobileVaulOrderDrawer = React.lazy(async () => {
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+            <div className="scroll-pane flex-1 min-h-0 overflow-y-auto overscroll-contain">
               <AtomicExecutionTicket {...ticketProps} inputId="order-size-input-mobile" />
             </div>
           </Drawer.Content>
@@ -255,10 +256,11 @@ export function App() {
     return () => mql.removeEventListener("change", onChange);
   }, []);
 
-  // Warm-preload CommandPaletteModal post-LCP so first Cmd/Ctrl+K opens in 0ms
+  // Warm-preload CommandPaletteModal & ExpressThesisPanel post-LCP so first Cmd+K and View Transition are instant
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void import("./components/CommandPaletteModal");
+      void import("./components/ExpressThesisPanel");
     }, 1200);
     return () => window.clearTimeout(timer);
   }, []);
@@ -365,6 +367,59 @@ export function App() {
   const [shareCardOpen, setShareCardOpen] = useState(false);
   const [shareCardSource, setShareCardSource] = useState<ShareCardSource | null>(null);
   const [toasterReady, setToasterReady] = useState(false);
+  const [politeAnnouncement, setPoliteAnnouncement] = useState("");
+  const blotterTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const runWithViewTransition = useCallback((updateFn: () => void, afterFocus?: () => void) => {
+    const docWithVt =
+      typeof document !== "undefined"
+        ? (document as Document & {
+            startViewTransition?: (cb: () => void) => { finished: Promise<void> };
+          })
+        : null;
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (!docWithVt?.startViewTransition || prefersReduced) {
+      flushSync(updateFn);
+      afterFocus?.();
+      return;
+    }
+    try {
+      const vt = docWithVt.startViewTransition(() => {
+        flushSync(updateFn);
+      });
+      afterFocus?.();
+      void vt.finished.catch(() => {});
+    } catch {
+      updateFn();
+      afterFocus?.();
+    }
+  }, []);
+
+  const switchWorkspaceMode = useCallback(
+    (nextMode: WorkspaceMode, routeFocusToToggle = false) => {
+      runWithViewTransition(
+        () => {
+          setWorkspaceMode(nextMode);
+          setPoliteAnnouncement(
+            nextMode === "express"
+              ? "Switched to Express thesis mode"
+              : "Switched to Pro workbench mode",
+          );
+        },
+        routeFocusToToggle
+          ? () => {
+              document
+                .querySelector<HTMLButtonElement>('[data-testid="toggle-express-mode"]')
+                ?.focus({ preventScroll: true });
+            }
+          : undefined,
+      );
+    },
+    [runWithViewTransition],
+  );
 
   const notify = useCallback(
     (
@@ -373,6 +428,7 @@ export function App() {
       options?: { action?: { label: string; onClick: () => void } },
     ) => {
       setToasterReady(true);
+      setPoliteAnnouncement(message);
       void import("sonner").then(({ toast }) => {
         window.setTimeout(() => {
           toast[kind](message, options);
@@ -865,8 +921,27 @@ export function App() {
   );
 
   const handleSelectLowerTab = useCallback(
-    (nextTab: LowerTab) => {
-      setLowerTab(nextTab);
+    (nextTab: LowerTab, focusTabIndex?: number) => {
+      const tabAnnouncements: Record<LowerTab, string> = {
+        portfolio: "Opened Positions and on-chain tape blotter",
+        scanner: "Opened Cross-asset Arbitrage and Pyth alpha scanner",
+        backtest: "Opened 72-hour wick liquidation backtester",
+        duels: "Opened peer-to-peer oracle duels",
+        quant: "Opened liquidity and LVR analytics lab",
+      };
+      runWithViewTransition(
+        () => {
+          setLowerTab(nextTab);
+          setPoliteAnnouncement(tabAnnouncements[nextTab]);
+        },
+        focusTabIndex !== undefined
+          ? () => {
+              const btn = blotterTabRefs.current[focusTabIndex];
+              btn?.focus({ preventScroll: true });
+              btn?.scrollIntoView({ block: "nearest", inline: "nearest" });
+            }
+          : undefined,
+      );
       if (
         nextTab === "scanner" ||
         nextTab === "backtest" ||
@@ -875,9 +950,15 @@ export function App() {
       ) {
         blotterPanelRef.current?.resize("44%");
         setBlotterExpanded(true);
+      } else if (nextTab === "portfolio") {
+        const api = blotterPanelRef.current;
+        if (api && api.getSize().asPercentage > 36) {
+          api.resize("28%");
+        }
+        setBlotterExpanded(false);
       }
     },
-    [blotterPanelRef],
+    [blotterPanelRef, runWithViewTransition],
   );
 
   // If deep-linked directly onto a rich blotter tab, expand blotter to 44% on mount
@@ -905,12 +986,14 @@ export function App() {
     if (!activeStrip) return;
     const next = solveEqualPayoutWeights(activeStrip, allocations, stakeUsdc);
     handleApplyAllocations(next);
+    setPoliteAnnouncement("Equalized wing payouts across active bands");
   }, [activeStrip, allocations, stakeUsdc, handleApplyAllocations]);
 
   const handleOptimizeKelly = useCallback(() => {
     if (!activeStrip) return;
     const next = solveKellyEdgeWeights(activeStrip, stakeUsdc, liveSpot);
     handleApplyAllocations(next);
+    setPoliteAnnouncement("Applied Pyth oracle Kelly EV weights");
   }, [activeStrip, stakeUsdc, liveSpot, handleApplyAllocations]);
 
   const handleChangeAllocation = (legIndex: number, patch: Partial<LegAllocationInput>) => {
@@ -1074,15 +1157,18 @@ export function App() {
     await runBundle(card.label, card.specs, preflightOnly, card.targetStrip);
   };
 
-  const handleOpenInProDesk = useCallback((card: ExpressThesisCardModel) => {
-    setActiveStripId(card.targetStrip.id);
-    setTicketMode(card.ticketMode);
-    if (card.preset) {
-      setPreset(card.preset);
-    }
-    setWorkspaceMode("pro");
-    setLastError(null);
-  }, []);
+  const handleOpenInProDesk = useCallback(
+    (card: ExpressThesisCardModel) => {
+      setActiveStripId(card.targetStrip.id);
+      setTicketMode(card.ticketMode);
+      if (card.preset) {
+        setPreset(card.preset);
+      }
+      setLastError(null);
+      switchWorkspaceMode("pro", true);
+    },
+    [switchWorkspaceMode],
+  );
 
   const handleSellPosition = async (pos: HeldLegPosition) => {
     if (pos.simulated) {
@@ -1285,7 +1371,7 @@ export function App() {
       else if (k === "x") setXrayOpen((v) => !v);
       else if (k === "t") setTicketMode("strategy");
       else if (k === "a") setTicketMode("coherence");
-      else if (k === "e") setWorkspaceMode((m) => (m === "pro" ? "express" : "pro"));
+      else if (k === "e") switchWorkspaceMode(workspaceMode === "pro" ? "express" : "pro");
       else if (k === "w") handleSelectLowerTab("backtest");
       else if (k === "s") handleCopyShareUrl();
       else if (k === "n") setCreateModalOpen(true);
@@ -1305,6 +1391,8 @@ export function App() {
     shareCardOpen,
     strips,
     activeStrip,
+    workspaceMode,
+    switchWorkspaceMode,
     handleCopyShareUrl,
     handleSelectLowerTab,
   ]);
@@ -1382,24 +1470,50 @@ export function App() {
     { id: "quant", label: "Liquidity & LVR" },
   ];
 
+  const activeBlotterTabId = `blotter-tab-${lowerTab}`;
+  const activeBlotterPanelId = `blotter-tabpanel-${lowerTab}`;
+
   const renderBlotterHeader = (showResizeButton: boolean) => (
     <div className="flex shrink-0 items-center justify-between border-b border-[#1D222D] bg-[#0F1218] px-4">
       <div
         role="tablist"
-        aria-label="Workbench blotter"
+        aria-label="Workbench blotter views"
         className="flex items-center gap-1 overflow-x-auto no-scrollbar"
       >
-        {blotterTabs.map((tab) => {
+        {blotterTabs.map((tab, idx) => {
           const active = lowerTab === tab.id;
+          const tabId = `blotter-tab-${tab.id}`;
           return (
             <button
               key={tab.id}
+              id={tabId}
+              ref={(el) => {
+                blotterTabRefs.current[idx] = el;
+              }}
               type="button"
               role="tab"
               data-testid={tab.testId}
               aria-selected={active}
+              aria-controls={active ? activeBlotterPanelId : undefined}
+              tabIndex={active ? 0 : -1}
               onClick={() => handleSelectLowerTab(tab.id)}
-              className={`min-h-[36px] border-b-2 px-3 py-2 text-[12px] font-medium whitespace-nowrap transition-colors ${
+              onKeyDown={(e) => {
+                let nextIdx: number | null = null;
+                if (e.key === "ArrowRight") {
+                  nextIdx = (idx + 1) % blotterTabs.length;
+                } else if (e.key === "ArrowLeft") {
+                  nextIdx = (idx - 1 + blotterTabs.length) % blotterTabs.length;
+                } else if (e.key === "Home") {
+                  nextIdx = 0;
+                } else if (e.key === "End") {
+                  nextIdx = blotterTabs.length - 1;
+                }
+                if (nextIdx !== null) {
+                  e.preventDefault();
+                  handleSelectLowerTab(blotterTabs[nextIdx].id, nextIdx);
+                }
+              }}
+              className={`min-h-[36px] shrink-0 border-b-2 px-3 py-2 text-[12px] font-medium whitespace-nowrap transition-colors ${
                 active
                   ? "border-[#F3F5F8] text-[#F3F5F8]"
                   : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
@@ -1427,8 +1541,10 @@ export function App() {
                 setBlotterExpanded(true);
               }
             }}
-            aria-label={blotterExpanded ? "Restore default blotter height" : "Expand blotter height"}
-            className="inline-flex min-h-[26px] items-center justify-center rounded-[4px] border border-[#252C3A] bg-[#161A23] px-2 text-[11px] font-medium text-[#8E96A4] hover:text-[#F3F5F8]"
+            aria-label={
+              blotterExpanded ? "Compact blotter height" : "Expand blotter height"
+            }
+            className="inline-flex min-h-[26px] items-center justify-center rounded-[4px] border border-[#252C3A] bg-[#161A23] px-2 text-[11px] font-medium text-[#8E96A4] transition-colors hover:text-[#F3F5F8]"
           >
             {blotterExpanded ? "Compact" : "Expand"}
           </button>
@@ -1569,12 +1685,13 @@ export function App() {
 
   return (
     <div className="min-h-dvh lg:h-dvh lg:max-h-dvh lg:overflow-hidden bg-[#0B0D11] text-[#F3F5F8] flex flex-col">
-      <a
-        href="#main-workbench"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-[5px] focus:bg-[#4C8DFF] focus:px-3 focus:py-1.5 focus:text-[12px] focus:font-semibold focus:text-[#070D19]"
-      >
-        Skip to trading workbench
+      <a href="#main-workbench" className="skip-link">
+        Skip to main workbench
       </a>
+
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {politeAnnouncement}
+      </div>
 
       {(toasterReady ||
         createModalOpen ||
@@ -1615,11 +1732,11 @@ export function App() {
         onResetRpcOverrides={wallet.resetRpcOverrides}
         workspaceMode={workspaceMode}
         onToggleWorkspaceMode={() =>
-          setWorkspaceMode((m) => (m === "pro" ? "express" : "pro"))
+          switchWorkspaceMode(workspaceMode === "pro" ? "express" : "pro")
         }
-        onChangeWorkspaceMode={setWorkspaceMode}
+        onChangeWorkspaceMode={(mode) => switchWorkspaceMode(mode)}
         onJumpToArb={() => {
-          setWorkspaceMode("pro");
+          if (workspaceMode !== "pro") switchWorkspaceMode("pro");
           setTicketMode("coherence");
         }}
         onOpenCreateStrip={() => setCreateModalOpen(true)}
@@ -1646,83 +1763,88 @@ export function App() {
               style={{ overflow: "hidden" }}
               className="flex flex-col min-h-0 min-w-0"
             >
-              {workspaceMode === "express" ? (
-                <div className="h-full overflow-y-auto overscroll-contain bg-[#0B0D11]">
-                  {renderExpressWorkbench()}
-                </div>
-              ) : (
-                <Group
-                  id="contour-v3-h"
-                  orientation="horizontal"
-                  defaultLayout={hLayout.defaultLayout}
-                  onLayoutChanged={hLayout.onLayoutChanged}
-                  resizeTargetMinimumSize={{ fine: 10, coarse: 20 }}
-                >
-                  {/* Left Analytics Stack: Flex-Resizable TradingView v5 Chart + Payoff Sculptor */}
-                  <Panel
-                    id="analytics-pane"
-                    defaultSize="74%"
-                    minSize={560}
-                    style={{ overflow: "hidden" }}
-                    className="flex flex-col min-w-0 min-h-0"
+              <div
+                style={{ viewTransitionName: "workbench-stage" }}
+                className="flex h-full min-h-0 min-w-0 flex-col"
+              >
+                {workspaceMode === "express" ? (
+                  <div className="pane-container-fill scroll-pane overflow-y-auto bg-[#0B0D11]">
+                    {renderExpressWorkbench()}
+                  </div>
+                ) : (
+                  <Group
+                    id="contour-v3-h"
+                    orientation="horizontal"
+                    defaultLayout={hLayout.defaultLayout}
+                    onLayoutChanged={hLayout.onLayoutChanged}
+                    resizeTargetMinimumSize={{ fine: 10, coarse: 20 }}
                   >
-                    <div className="flex h-full min-w-0 flex-col overflow-y-auto overscroll-contain">
-                      <div className="flex-1 min-h-[240px]">
-                        <LivePriceStripChart
-                          strip={activeStrip}
-                          pythPrice={activePyth}
-                          candles={candles}
-                          interval={interval}
-                          onChangeInterval={setIntervalTf}
-                          highlightedBuckets={highlightedBuckets}
-                          allocations={allocations}
-                          solution={solution}
-                          onClickBand={handleClickBand}
-                          onSelectDepthSize={(sz) => setStakeUsdc(sz)}
-                        />
+                    {/* Left Analytics Stack: Flex-Resizable TradingView v5 Chart + Payoff Sculptor */}
+                    <Panel
+                      id="analytics-pane"
+                      defaultSize="74%"
+                      minSize={560}
+                      style={{ overflow: "hidden" }}
+                      className="flex flex-col min-w-0 min-h-0"
+                    >
+                      <div className="pane-container-fill scroll-pane flex flex-col overflow-y-auto">
+                        <div className="flex-1 min-h-[240px]">
+                          <LivePriceStripChart
+                            strip={activeStrip}
+                            pythPrice={activePyth}
+                            candles={candles}
+                            interval={interval}
+                            onChangeInterval={setIntervalTf}
+                            highlightedBuckets={highlightedBuckets}
+                            allocations={allocations}
+                            solution={solution}
+                            onClickBand={handleClickBand}
+                            onSelectDepthSize={(sz) => setStakeUsdc(sz)}
+                          />
+                        </div>
+                        <div className="shrink-0">
+                          <PayoffContourCanvas
+                            strip={activeStrip}
+                            spotPrice={liveSpot}
+                            preset={preset}
+                            onSelectPreset={setPreset}
+                            allocations={allocations}
+                            onChangeAllocation={handleChangeAllocation}
+                            onApplyAllocations={handleApplyAllocations}
+                            onOptimizeEqualize={handleOptimizeEqualize}
+                            onOptimizeKelly={handleOptimizeKelly}
+                            stakeUsdc={stakeUsdc}
+                            solution={solution}
+                            showPerpComparison={showPerpComparison}
+                            onTogglePerpComparison={() => setShowPerpComparison((v) => !v)}
+                            viewMode={payoffViewMode}
+                            onChangeViewMode={setPayoffViewMode}
+                            onShareStrategy={handleCopyShareUrl}
+                            onOpenShareCard={openStrategyShareCard}
+                          />
+                        </div>
                       </div>
-                      <div className="shrink-0">
-                        <PayoffContourCanvas
-                          strip={activeStrip}
-                          spotPrice={liveSpot}
-                          preset={preset}
-                          onSelectPreset={setPreset}
-                          allocations={allocations}
-                          onChangeAllocation={handleChangeAllocation}
-                          onApplyAllocations={handleApplyAllocations}
-                          onOptimizeEqualize={handleOptimizeEqualize}
-                          onOptimizeKelly={handleOptimizeKelly}
-                          stakeUsdc={stakeUsdc}
-                          solution={solution}
-                          showPerpComparison={showPerpComparison}
-                          onTogglePerpComparison={() => setShowPerpComparison((v) => !v)}
-                          viewMode={payoffViewMode}
-                          onChangeViewMode={setPayoffViewMode}
-                          onShareStrategy={handleCopyShareUrl}
-                          onOpenShareCard={openStrategyShareCard}
-                        />
+                    </Panel>
+
+                    <Separator className="workbench-separator" />
+
+                    {/* Right Execution Dock: Pixel-Preserved Resizable Order Ticket */}
+                    <Panel
+                      id="order-dock"
+                      defaultSize={368}
+                      minSize={328}
+                      maxSize={440}
+                      groupResizeBehavior="preserve-pixel-size"
+                      style={{ overflow: "hidden" }}
+                      className="flex flex-col min-h-0 bg-[#0F1218]"
+                    >
+                      <div className="pane-container-fill scroll-pane overflow-y-auto bg-[#0F1218]">
+                        <AtomicExecutionTicket {...ticketSharedProps} inputId="order-size-input" />
                       </div>
-                    </div>
-                  </Panel>
-
-                  <Separator className="workbench-separator" />
-
-                  {/* Right Execution Dock: Pixel-Preserved Resizable Order Ticket */}
-                  <Panel
-                    id="order-dock"
-                    defaultSize={368}
-                    minSize={328}
-                    maxSize={440}
-                    groupResizeBehavior="preserve-pixel-size"
-                    style={{ overflow: "hidden" }}
-                    className="flex flex-col min-h-0 bg-[#0F1218]"
-                  >
-                    <div className="h-full overflow-y-auto overscroll-contain bg-[#0F1218]">
-                      <AtomicExecutionTicket {...ticketSharedProps} inputId="order-size-input" />
-                    </div>
-                  </Panel>
-                </Group>
-              )}
+                    </Panel>
+                  </Group>
+                )}
+              </div>
             </Panel>
 
             <Separator className="workbench-separator" />
@@ -1738,7 +1860,13 @@ export function App() {
               className="flex flex-col min-h-0 min-w-0 bg-[#0B0D11]"
             >
               {renderBlotterHeader(true)}
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+              <div
+                id={activeBlotterPanelId}
+                role="tabpanel"
+                aria-labelledby={activeBlotterTabId}
+                style={{ viewTransitionName: "blotter-panel" }}
+                className="pane-container scroll-pane flex-1 min-h-0 overflow-y-auto"
+              >
                 {renderBlotterBody()}
               </div>
             </Panel>
@@ -1751,47 +1879,57 @@ export function App() {
             id="main-workbench"
             className="flex flex-1 flex-col pb-[calc(76px+env(safe-area-inset-bottom))]"
           >
-            {workspaceMode === "express" ? (
-              <div className="border-b border-[#1D222D]">{renderExpressWorkbench()}</div>
-            ) : (
-              <div className="flex flex-col min-w-0 border-b border-[#1D222D]">
-                <LivePriceStripChart
-                  strip={activeStrip}
-                  pythPrice={activePyth}
-                  candles={candles}
-                  interval={interval}
-                  onChangeInterval={setIntervalTf}
-                  highlightedBuckets={highlightedBuckets}
-                  allocations={allocations}
-                  solution={solution}
-                  onClickBand={handleClickBand}
-                  onSelectDepthSize={(sz) => setStakeUsdc(sz)}
-                />
-                <PayoffContourCanvas
-                  strip={activeStrip}
-                  spotPrice={liveSpot}
-                  preset={preset}
-                  onSelectPreset={setPreset}
-                  allocations={allocations}
-                  onChangeAllocation={handleChangeAllocation}
-                  onApplyAllocations={handleApplyAllocations}
-                  onOptimizeEqualize={handleOptimizeEqualize}
-                  onOptimizeKelly={handleOptimizeKelly}
-                  stakeUsdc={stakeUsdc}
-                  solution={solution}
-                  showPerpComparison={showPerpComparison}
-                  onTogglePerpComparison={() => setShowPerpComparison((v) => !v)}
-                  viewMode={payoffViewMode}
-                  onChangeViewMode={setPayoffViewMode}
-                  onShareStrategy={handleCopyShareUrl}
-                  onOpenShareCard={openStrategyShareCard}
-                />
-              </div>
-            )}
+            <div style={{ viewTransitionName: "workbench-stage" }} className="pane-container">
+              {workspaceMode === "express" ? (
+                <div className="border-b border-[#1D222D]">{renderExpressWorkbench()}</div>
+              ) : (
+                <div className="flex flex-col min-w-0 border-b border-[#1D222D]">
+                  <LivePriceStripChart
+                    strip={activeStrip}
+                    pythPrice={activePyth}
+                    candles={candles}
+                    interval={interval}
+                    onChangeInterval={setIntervalTf}
+                    highlightedBuckets={highlightedBuckets}
+                    allocations={allocations}
+                    solution={solution}
+                    onClickBand={handleClickBand}
+                    onSelectDepthSize={(sz) => setStakeUsdc(sz)}
+                  />
+                  <PayoffContourCanvas
+                    strip={activeStrip}
+                    spotPrice={liveSpot}
+                    preset={preset}
+                    onSelectPreset={setPreset}
+                    allocations={allocations}
+                    onChangeAllocation={handleChangeAllocation}
+                    onApplyAllocations={handleApplyAllocations}
+                    onOptimizeEqualize={handleOptimizeEqualize}
+                    onOptimizeKelly={handleOptimizeKelly}
+                    stakeUsdc={stakeUsdc}
+                    solution={solution}
+                    showPerpComparison={showPerpComparison}
+                    onTogglePerpComparison={() => setShowPerpComparison((v) => !v)}
+                    viewMode={payoffViewMode}
+                    onChangeViewMode={setPayoffViewMode}
+                    onShareStrategy={handleCopyShareUrl}
+                    onOpenShareCard={openStrategyShareCard}
+                  />
+                </div>
+              )}
+            </div>
 
             <section className="flex-1 bg-[#0B0D11]">
               {renderBlotterHeader(false)}
-              {renderBlotterBody()}
+              <div
+                id={activeBlotterPanelId}
+                role="tabpanel"
+                aria-labelledby={activeBlotterTabId}
+                style={{ viewTransitionName: "blotter-panel" }}
+                className="pane-container"
+              >
+                {renderBlotterBody()}
+              </div>
             </section>
           </main>
 
@@ -1919,7 +2057,7 @@ export function App() {
             onRedeemPairs={() => void handleRedeemPairs()}
             onUseFundedDemo={() => wallet.loadFundedDemoWallet()}
             onToggleWorkspaceMode={() =>
-              setWorkspaceMode((m) => (m === "pro" ? "express" : "pro"))
+              switchWorkspaceMode(workspaceMode === "pro" ? "express" : "pro")
             }
             onOpenWickBacktester={() => handleSelectLowerTab("backtest")}
             onOpenShareCard={openStrategyShareCard}

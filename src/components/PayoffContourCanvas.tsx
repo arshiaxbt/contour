@@ -43,6 +43,8 @@ const PRESET_ORDER: Array<{ id: StrategyPresetId; label: string; keycap: string 
   { id: "custom", label: "Custom", keycap: "5" },
 ];
 
+const VIEW_MODE_ORDER: ReadonlyArray<"curve" | "heatmap"> = ["curve", "heatmap"];
+
 const W = 760;
 const H = 166;
 const padL = 44;
@@ -229,8 +231,15 @@ export function PayoffContourCanvas({
   const profitClipId = `profit-clip-${uid}`;
   const pillarJadeGradId = `pillar-jade-${uid}`;
   const pillarCrimsonGradId = `pillar-crimson-${uid}`;
+  const presetPanelId = `preset-panel-${uid}`;
+  const curveTabId = `view-tab-curve-${uid}`;
+  const heatmapTabId = `view-tab-heatmap-${uid}`;
+  const curvePanelId = `view-panel-curve-${uid}`;
+  const heatmapPanelId = `view-panel-heatmap-${uid}`;
 
   const rootRef = useRef<HTMLDivElement>(null);
+  const presetTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const viewTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const svgRef = useRef<SVGSVGElement>(null);
   const heatmapCanvasRef = useRef<HTMLCanvasElement>(null);
   const crosshairGroupRef = useRef<SVGGElement>(null);
@@ -1306,6 +1315,46 @@ export function PayoffContourCanvas({
     ],
   );
 
+  const handlePresetTabKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+      const count = PRESET_ORDER.length;
+      let nextIdx: number | null = null;
+      if (e.key === "ArrowRight") nextIdx = (idx + 1) % count;
+      else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + count) % count;
+      else if (e.key === "Home") nextIdx = 0;
+      else if (e.key === "End") nextIdx = count - 1;
+      if (nextIdx === null) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      cancelDiscreteRoll();
+      const target = PRESET_ORDER[nextIdx];
+      onSelectPreset(target.id);
+      const btn = presetTabRefs.current[nextIdx];
+      btn?.focus();
+      btn?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    },
+    [cancelDiscreteRoll, onSelectPreset],
+  );
+
+  const handleViewTabKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+      const count = VIEW_MODE_ORDER.length;
+      let nextIdx: number | null = null;
+      if (e.key === "ArrowRight") nextIdx = (idx + 1) % count;
+      else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + count) % count;
+      else if (e.key === "Home") nextIdx = 0;
+      else if (e.key === "End") nextIdx = count - 1;
+      if (nextIdx === null) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      onChangeViewMode(VIEW_MODE_ORDER[nextIdx]);
+      viewTabRefs.current[nextIdx]?.focus();
+    },
+    [onChangeViewMode],
+  );
+
   const analytics = solution?.analytics;
   const presetTagline =
     preset === "custom"
@@ -1313,38 +1362,53 @@ export function PayoffContourCanvas({
       : STRATEGY_PRESETS[preset].tagline;
 
   return (
-    <div ref={rootRef} className="flex flex-col border-b border-[#1D222D] bg-[#0B0D11]">
-      {/* Row 1 (36px): Payoff Header, Preset Tabs 1-5, Quant Optimizers, [Curve|Heatmap], 10x perp, Share */}
-      <div className="flex min-h-[36px] flex-wrap items-center justify-between gap-2 border-b border-[#1D222D] px-3.5 py-[2.5px] lg:h-[36px] lg:flex-nowrap">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[12px] font-semibold text-[#F3F5F8] whitespace-nowrap">
-            Payoff<span className="hidden xl:inline"> profile</span>
+    <div
+      ref={rootRef}
+      style={{ containerType: "inline-size" }}
+      className="@container flex w-full min-w-0 flex-col border-b border-[#1D222D] bg-[#0B0D11]"
+    >
+      {/* Row 1 (36px): Payoff Header, Roving Preset Tabs 1-5, Quant Optimizers, [Curve|Heatmap], 10x perp, Share */}
+      <div className="flex min-h-[36px] flex-wrap items-center justify-between gap-2 border-b border-[#1D222D] px-3.5 py-[2.5px] @[820px]:h-[36px] @[820px]:flex-nowrap">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 @[820px]:flex-nowrap">
+          <h2 className="text-[12px] font-semibold tracking-[-0.01em] text-[#F3F5F8] whitespace-nowrap">
+            Payoff<span className="sr-only @[940px]:not-sr-only"> profile</span>
           </h2>
           <div
             role="tablist"
             aria-label="Strategy presets"
-            className="flex flex-wrap items-center rounded-[5px] border border-[#1D222D] bg-[#0F1218] p-[2px]"
+            className="flex max-w-full items-center overflow-x-auto no-scrollbar rounded-[5px] border border-[#1D222D] bg-[#0F1218] p-[2px]"
           >
-            {PRESET_ORDER.map((item) => {
+            {PRESET_ORDER.map((item, idx) => {
               const active = preset === item.id;
               return (
                 <button
                   key={item.id}
+                  ref={(el) => {
+                    presetTabRefs.current[idx] = el;
+                  }}
+                  id={`preset-tab-${item.id}-${uid}`}
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  aria-controls={active ? presetPanelId : undefined}
+                  aria-keyshortcuts={item.keycap}
+                  tabIndex={active ? 0 : -1}
+                  onKeyDown={(e) => handlePresetTabKeyDown(e, idx)}
                   onClick={(e) => {
                     if (e.detail > 0) triggerDiscreteRoll();
                     else cancelDiscreteRoll();
                     onSelectPreset(item.id);
                   }}
-                  className={`flex h-[24px] min-h-[24px] min-w-[24px] items-center gap-1 rounded-[3.5px] px-1.5 xl:px-2 text-[11px] font-medium transition-colors ${
-                    active ? "bg-[#1C2230] text-[#F3F5F8]" : "text-[#8E96A4] hover:text-[#D6DBE5]"
+                  className={`relative flex h-[24px] min-h-[24px] min-w-[24px] shrink-0 items-center gap-1 rounded-[3.5px] px-1.5 @[900px]:px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
+                    active
+                      ? "bg-[#1C2230] text-[#F3F5F8] after:pointer-events-none after:absolute after:inset-x-1.5 after:bottom-0 after:border-b-2 after:border-[#4C8DFF]"
+                      : "text-[#8E96A4] hover:text-[#D6DBE5]"
                   }`}
                 >
                   <span>{item.label}</span>
                   <span
-                    className={`hidden xl:inline font-num text-[10px] ${
+                    aria-hidden="true"
+                    className={`hidden @[980px]:inline font-num text-[10px] ${
                       active ? "text-[#A7B0C0]" : "text-[#8E96A4]"
                     }`}
                   >
@@ -1355,14 +1419,14 @@ export function PayoffContourCanvas({
             })}
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               data-testid="optimize-equalize"
               title="Balance leg weights for equal dollar payout across target zones"
               disabled={!strip}
               onClick={handleEqualizeClick}
-              className="inline-flex h-[24px] min-h-[24px] min-w-[24px] items-center justify-center rounded-[4px] border border-[#252C3A] bg-[#0F1218] px-2 text-[11px] font-medium text-[#D6DBE5] transition-colors hover:border-[#4C8DFF]/60 hover:bg-[#151C2B] hover:text-[#F3F5F8] disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex h-[24px] min-h-[24px] min-w-[24px] items-center justify-center rounded-[4px] border border-[#252C3A] bg-[#0F1218] px-2 text-[11px] font-medium text-[#D6DBE5] transition-colors duration-[120ms] hover:border-[#4C8DFF]/60 hover:bg-[#151C2B] hover:text-[#F3F5F8] disabled:cursor-not-allowed disabled:opacity-45"
             >
               Equalize
             </button>
@@ -1372,39 +1436,57 @@ export function PayoffContourCanvas({
               title="Allocate weights to mispriced bands vs live Pyth oracle fair value"
               disabled={!strip}
               onClick={handleKellyClick}
-              className="inline-flex h-[24px] min-h-[24px] min-w-[24px] items-center justify-center rounded-[4px] border border-[#2BD47D]/30 bg-[#0F1D18] px-2 text-[11px] font-medium text-[#2BD47D] transition-colors hover:border-[#2BD47D]/60 hover:bg-[#132820] disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex h-[24px] min-h-[24px] min-w-[24px] items-center justify-center rounded-[4px] border border-[#2BD47D]/30 bg-[#0F1D18] px-2 text-[11px] font-medium text-[#2BD47D] transition-colors duration-[120ms] hover:border-[#2BD47D]/60 hover:bg-[#132820] disabled:cursor-not-allowed disabled:opacity-45"
             >
               Kelly EV
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 @[820px]:flex-nowrap">
           <div
             role="tablist"
             aria-label="Payoff visualization"
             className="flex items-center rounded-[5px] border border-[#1D222D] bg-[#0F1218] p-[2px]"
           >
             <button
+              ref={(el) => {
+                viewTabRefs.current[0] = el;
+              }}
+              id={curveTabId}
               type="button"
               role="tab"
               aria-selected={viewMode === "curve"}
+              aria-controls={viewMode === "curve" ? curvePanelId : undefined}
+              tabIndex={viewMode === "curve" ? 0 : -1}
               data-testid="toggle-curve"
+              onKeyDown={(e) => handleViewTabKeyDown(e, 0)}
               onClick={() => onChangeViewMode("curve")}
-              className={`h-[24px] min-h-[24px] min-w-[24px] rounded-[3.5px] px-2 text-[11px] font-medium ${
-                viewMode === "curve" ? "bg-[#1C2230] text-[#F3F5F8]" : "text-[#8E96A4] hover:text-[#D6DBE5]"
+              className={`relative h-[24px] min-h-[24px] min-w-[24px] rounded-[3.5px] px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
+                viewMode === "curve"
+                  ? "bg-[#1C2230] text-[#F3F5F8] after:pointer-events-none after:absolute after:inset-x-1.5 after:bottom-0 after:border-b-2 after:border-[#4C8DFF]"
+                  : "text-[#8E96A4] hover:text-[#D6DBE5]"
               }`}
             >
               Curve
             </button>
             <button
+              ref={(el) => {
+                viewTabRefs.current[1] = el;
+              }}
+              id={heatmapTabId}
               type="button"
               role="tab"
               aria-selected={viewMode === "heatmap"}
+              aria-controls={viewMode === "heatmap" ? heatmapPanelId : undefined}
+              tabIndex={viewMode === "heatmap" ? 0 : -1}
               data-testid="toggle-heatmap"
+              onKeyDown={(e) => handleViewTabKeyDown(e, 1)}
               onClick={() => onChangeViewMode("heatmap")}
-              className={`h-[24px] min-h-[24px] min-w-[24px] rounded-[3.5px] px-2 text-[11px] font-medium ${
-                viewMode === "heatmap" ? "bg-[#1C2230] text-[#F3F5F8]" : "text-[#8E96A4] hover:text-[#D6DBE5]"
+              className={`relative h-[24px] min-h-[24px] min-w-[24px] rounded-[3.5px] px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
+                viewMode === "heatmap"
+                  ? "bg-[#1C2230] text-[#F3F5F8] after:pointer-events-none after:absolute after:inset-x-1.5 after:bottom-0 after:border-b-2 after:border-[#4C8DFF]"
+                  : "text-[#8E96A4] hover:text-[#D6DBE5]"
               }`}
             >
               Heatmap
@@ -1416,7 +1498,7 @@ export function PayoffContourCanvas({
               type="button"
               aria-pressed={showPerpComparison}
               onClick={onTogglePerpComparison}
-              className={`inline-flex h-[24px] min-h-[24px] min-w-[24px] items-center gap-1.5 rounded-[4px] border px-2 text-[11px] font-medium transition-colors ${
+              className={`inline-flex h-[24px] min-h-[24px] min-w-[24px] items-center gap-1.5 rounded-[4px] border px-2 text-[11px] font-medium transition-colors duration-[120ms] ${
                 showPerpComparison
                   ? "border-[#F0445A]/45 bg-[#221116] text-[#F3F5F8]"
                   : "border-[#1D222D] bg-[#0F1218] text-[#8E96A4] hover:border-[#2B3242] hover:text-[#D6DBE5]"
@@ -1437,16 +1519,23 @@ export function PayoffContourCanvas({
             data-testid="open-share-card"
             onClick={() => (onOpenShareCard ? onOpenShareCard() : onShareStrategy())}
             aria-label="Share strategy card"
-            className="inline-flex h-[24px] min-h-[24px] min-w-[28px] items-center justify-center gap-1 rounded-[4px] border border-[#1D222D] bg-[#0F1218] px-2 text-[11px] font-medium text-[#8E96A4] transition-colors hover:border-[#2B3242] hover:text-[#F3F5F8]"
+            className="inline-flex h-[24px] min-h-[24px] min-w-[28px] items-center justify-center gap-1 rounded-[4px] border border-[#1D222D] bg-[#0F1218] px-2 text-[11px] font-medium text-[#8E96A4] transition-colors duration-[120ms] hover:border-[#2B3242] hover:text-[#F3F5F8]"
           >
             <Share2 className="h-3 w-3" aria-hidden="true" />
-            <span className="hidden sm:inline">Share</span>
+            <span className="hidden @[620px]:inline">Share</span>
           </button>
         </div>
       </div>
 
+      {/* Strategy Preset Tabpanel Body (Always mounted -> aria-controls always resolves cleanly) */}
+      <div
+        id={presetPanelId}
+        role="tabpanel"
+        aria-labelledby={`preset-tab-${preset}-${uid}`}
+        className="flex flex-col"
+      >
       {/* Row 2 (28px): Unified Live Scrub Readout & 3 Clickable Scenario Pin Pills */}
-      <div className="flex min-h-[28px] items-center justify-between gap-2 overflow-x-auto no-scrollbar border-b border-[#1D222D]/70 bg-[#0D1016] px-3.5 py-[1.5px] text-[11px] lg:h-[28px]">
+      <div className="flex min-h-[28px] items-center justify-between gap-2 overflow-x-auto no-scrollbar border-b border-[#1D222D]/70 bg-[#0D1016] px-3.5 py-[1.5px] text-[11px] @[820px]:h-[28px]">
         {viewMode === "heatmap" ? (
           heatmapHover ? (
             <div className="flex items-center gap-3 whitespace-nowrap font-num text-[11px]">
@@ -1480,7 +1569,7 @@ export function PayoffContourCanvas({
                         key={sc.id}
                         type="button"
                         aria-pressed={isPinned}
-                        aria-label={`Pin ${sc.label} scenario at $${fmtPriceVal(sc.targetPrice)}`}
+                        title={`${sc.label} ($${fmtPriceVal(sc.targetPrice)})`}
                         onClick={() => {
                           if (isPinned) {
                             clearCrosshairCompletely();
@@ -1494,14 +1583,15 @@ export function PayoffContourCanvas({
                           setPinnedNorm(norm);
                           applyCrosshairAtNorm(norm, false);
                         }}
-                        className={`inline-flex h-[24px] min-h-[24px] min-w-[24px] shrink-0 items-center gap-1.5 rounded-[4px] border px-2 font-num text-[10.5px] transition-colors ${
+                        className={`inline-flex h-[24px] min-h-[24px] min-w-[24px] shrink-0 items-center gap-1.5 rounded-[4px] border px-2 font-num text-[10.5px] transition-colors duration-[120ms] ${
                           isPinned
                             ? "border-[#4C8DFF] bg-[#151C2B] text-[#F3F5F8]"
                             : "border-[#1D222D] bg-[#0F1218] text-[#D6DBE5] hover:border-[#2B3242] hover:bg-[#141822]"
                         }`}
                       >
+                        <span className="sr-only">Pin scenario </span>
                         <span className="font-sans font-medium">{shortMove}</span>
-                        <span className="hidden sm:inline text-[#8E96A4]">
+                        <span className="hidden @[560px]:inline text-[#8E96A4]">
                           ${fmtPriceVal(sc.targetPrice)}
                         </span>
                         <span
@@ -1514,7 +1604,7 @@ export function PayoffContourCanvas({
                       </button>
                     );
                   })}
-                  <span className="hidden 2xl:inline truncate pl-1.5 text-[11px] text-[#8E96A4]">
+                  <span className="hidden @[1140px]:inline truncate pl-1.5 text-[11px] text-[#8E96A4]">
                     {presetTagline}
                   </span>
                 </>
@@ -1537,7 +1627,7 @@ export function PayoffContourCanvas({
           </>
         )}
 
-        <div className="hidden md:flex shrink-0 items-center gap-2.5 font-num text-[10.5px] text-[#8E96A4]">
+        <div className="hidden @[680px]:flex shrink-0 items-center gap-2.5 font-num text-[10.5px] text-[#8E96A4]">
           {viewMode === "curve" && (
             <>
               <span className="inline-flex items-center gap-1">
@@ -1548,7 +1638,7 @@ export function PayoffContourCanvas({
                 <span className="inline-block h-0.5 w-2.5 bg-[#4C8DFF]" />
                 Early exit now
               </span>
-              <span className="hidden xl:inline-flex items-center gap-1">
+              <span className="hidden @[980px]:inline-flex items-center gap-1">
                 <span className="inline-block h-2 w-2.5 rounded-[1px] border-t border-[#2BD47D] bg-[#2BD47D]/25" />
                 Pyth PDF
               </span>
@@ -1560,7 +1650,12 @@ export function PayoffContourCanvas({
 
       {/* Row 3 (Locked 170px Stage in BOTH Curve & Heatmap -> 0.0000 CLS) */}
       {viewMode === "curve" ? (
-        <div className="relative h-[170px] bg-[#0B0D11] px-2 pt-1">
+        <div
+          id={curvePanelId}
+          role="tabpanel"
+          aria-labelledby={curveTabId}
+          className="relative h-[170px] bg-[#0B0D11] px-2 pt-1"
+        >
           <svg
             ref={svgRef}
             data-testid="payoff-svg"
@@ -1986,8 +2081,10 @@ export function PayoffContourCanvas({
         </div>
       ) : (
         <div
+          id={heatmapPanelId}
+          role="tabpanel"
+          aria-labelledby={heatmapTabId}
           data-testid="payoff-heatmap"
-          aria-label="2D Price versus Time-to-Expiry early exit PnL heatmap"
           className="relative flex h-[170px] flex-col justify-between bg-[#0B0D11] px-4 py-1.5"
         >
           <div className="flex h-[141px] items-stretch gap-2">
@@ -2027,14 +2124,16 @@ export function PayoffContourCanvas({
       )}
 
       <NumberFlowGroup>
-        {/* Row 4 (54px): Compact Single-Row Fluid Allocation Strip (Zero 4x4 Button Matrix) */}
+        {/* Row 4 (54px): Compact Single-Row Fluid Allocation Strip (@container responsive) */}
         {strip ? (
           <div
-            className={`grid min-h-[54px] divide-y sm:divide-y-0 sm:divide-x divide-[#1D222D] border-t border-[#1D222D] bg-[#0F1218] lg:h-[54px] ${
-              strip.legs.length === 3 ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2 lg:grid-cols-4"
+            className={`grid min-h-[54px] border-t border-[#1D222D] bg-[#0F1218] @[820px]:h-[54px] ${
+              strip.legs.length === 3
+                ? "grid-cols-1 divide-y divide-[#1D222D] @[520px]:grid-cols-3 @[520px]:divide-y-0 @[520px]:divide-x"
+                : "grid-cols-2 @[720px]:grid-cols-4"
             }`}
           >
-            {strip.legs.map((leg) => {
+            {strip.legs.map((leg, cellIdx) => {
               const alloc = allocations.find((a) => a.legIndex === leg.index) ?? {
                 legIndex: leg.index,
                 weight: 0,
@@ -2045,9 +2144,22 @@ export function PayoffContourCanvas({
               const hasOrders = Boolean(solution && solution.orders.length > 0);
               const clampedWeight = Math.max(0, Math.min(100, Math.round(alloc.weight)));
               const isYes = alloc.side === "yes";
+              const fourColBorder =
+                strip.legs.length !== 3
+                  ? `${cellIdx >= 2 ? "border-t border-[#1D222D] @[720px]:border-t-0" : ""} ${
+                      cellIdx % 2 === 1
+                        ? "border-l border-[#1D222D]"
+                        : cellIdx > 0
+                          ? "@[720px]:border-l @[720px]:border-[#1D222D]"
+                          : ""
+                    }`
+                  : "";
 
               return (
-                <div key={leg.index} className="flex flex-col justify-between px-2.5 pt-[3px] pb-[2px]">
+                <div
+                  key={leg.index}
+                  className={`flex flex-col justify-between px-2.5 pt-[3px] pb-[2px] ${fourColBorder}`}
+                >
                   {/* Micro-row 1 (24px): Short label, implied odds %, rolling net PnL, 1-tap Yes/No pill */}
                   <div className="flex h-[24px] items-center justify-between gap-1.5">
                     <div className="flex min-w-0 items-center gap-1.5">
@@ -2081,13 +2193,13 @@ export function PayoffContourCanvas({
                       )}
                       <button
                         type="button"
-                        aria-label={`Toggle ${leg.label} side, currently ${alloc.side}`}
+                        aria-label={`${isYes ? "Yes" : "No"} side for ${leg.shortLabel || leg.label}`}
                         onClick={(e) => {
                           if (e.detail > 0) triggerDiscreteRoll();
                           else cancelDiscreteRoll();
                           onChangeAllocation(leg.index, { side: isYes ? "no" : "yes" });
                         }}
-                        className={`inline-flex h-[24px] min-h-[24px] min-w-[34px] items-center justify-center rounded-[4px] px-1.5 text-[10.5px] font-semibold transition-colors ${
+                        className={`inline-flex h-[24px] min-h-[24px] min-w-[34px] items-center justify-center rounded-[4px] px-1.5 text-[10.5px] font-semibold transition-colors duration-[120ms] ${
                           isYes
                             ? "bg-[#2BD47D]/15 text-[#2BD47D] hover:bg-[#2BD47D]/25"
                             : "bg-[#F0445A]/15 text-[#FF5C70] hover:bg-[#F0445A]/25"
@@ -2104,6 +2216,7 @@ export function PayoffContourCanvas({
                       role="slider"
                       tabIndex={0}
                       aria-label={`${leg.label} allocation weight`}
+                      aria-orientation="horizontal"
                       aria-valuemin={0}
                       aria-valuemax={100}
                       aria-valuenow={clampedWeight}
@@ -2178,7 +2291,7 @@ export function PayoffContourCanvas({
         ) : (
           <div
             aria-hidden="true"
-            className="grid min-h-[54px] grid-cols-2 divide-x divide-[#1D222D] border-t border-[#1D222D] bg-[#0F1218] lg:h-[54px] lg:grid-cols-4"
+            className="grid min-h-[54px] grid-cols-2 divide-x divide-[#1D222D] border-t border-[#1D222D] bg-[#0F1218] @[720px]:grid-cols-4 @[820px]:h-[54px]"
           >
             <div className="px-2.5 py-1.5" />
             <div className="px-2.5 py-1.5" />
@@ -2187,9 +2300,9 @@ export function PayoffContourCanvas({
           </div>
         )}
 
-        {/* Row 5 (42px): 6-Metric Institutional <NumberFlow> Greeks & Tail-Risk Ribbon */}
+        {/* Row 5 (42px): 6-Metric Institutional <NumberFlow> Greeks & Tail-Risk Ribbon (@container responsive) */}
         {analytics ? (
-          <div className="grid min-h-[42px] grid-cols-3 divide-x divide-[#1D222D] border-t border-[#1D222D] bg-[#0B0D11] text-[11px] sm:grid-cols-6 lg:h-[42px]">
+          <div className="grid min-h-[42px] grid-cols-3 border-t border-[#1D222D] bg-[#0B0D11] text-[11px] @[540px]:grid-cols-6 @[820px]:h-[42px]">
             <div className="flex flex-col justify-center px-3 py-1">
               <div className="text-[10px] leading-[13px] text-[#7A8394]">Win prob.</div>
               <NumberFlow
@@ -2207,7 +2320,7 @@ export function PayoffContourCanvas({
               />
             </div>
 
-            <div className="flex flex-col justify-center px-3 py-1">
+            <div className="flex flex-col justify-center border-l border-[#1D222D] px-3 py-1">
               <div className="text-[10px] leading-[13px] text-[#7A8394]">Pyth EV</div>
               <NumberFlow
                 value={safeFlowNum(analytics.evUsdc, 0.005)}
@@ -2225,7 +2338,7 @@ export function PayoffContourCanvas({
               />
             </div>
 
-            <div className="flex flex-col justify-center px-3 py-1">
+            <div className="flex flex-col justify-center border-l border-[#1D222D] px-3 py-1">
               <div className="text-[10px] leading-[13px] text-[#7A8394]">Delta (Δ/1%)</div>
               <NumberFlow
                 value={safeFlowNum(analytics.netDeltaPerPct, 0.005)}
@@ -2241,7 +2354,7 @@ export function PayoffContourCanvas({
               />
             </div>
 
-            <div className="flex flex-col justify-center px-3 py-1">
+            <div className="flex flex-col justify-center border-t border-[#1D222D] px-3 py-1 @[540px]:border-t-0 @[540px]:border-l">
               <div className="text-[10px] leading-[13px] text-[#7A8394]">Gamma (Γ)</div>
               <NumberFlow
                 value={safeFlowNum(analytics.netGamma, 0.005)}
@@ -2259,7 +2372,7 @@ export function PayoffContourCanvas({
               />
             </div>
 
-            <div className="flex flex-col justify-center px-3 py-1">
+            <div className="flex flex-col justify-center border-t border-l border-[#1D222D] px-3 py-1 @[540px]:border-t-0">
               <div className="text-[10px] leading-[13px] text-[#7A8394]">Theta (Θ/d)</div>
               <NumberFlow
                 value={safeFlowNum(analytics.netThetaPerDay, 0.005)}
@@ -2277,7 +2390,7 @@ export function PayoffContourCanvas({
               />
             </div>
 
-            <div className="flex flex-col justify-center px-3 py-1">
+            <div className="flex flex-col justify-center border-t border-l border-[#1D222D] px-3 py-1 @[540px]:border-t-0">
               <div className="text-[10px] leading-[13px] text-[#7A8394]">10x wick liq</div>
               <div className="font-num text-[11.5px] leading-[16px] font-semibold text-[#FF5C70]">
                 <NumberFlow
@@ -2299,7 +2412,7 @@ export function PayoffContourCanvas({
         ) : (
           <div
             aria-hidden="true"
-            className="grid min-h-[42px] grid-cols-3 divide-x divide-[#1D222D] border-t border-[#1D222D] bg-[#0B0D11] sm:grid-cols-6 lg:h-[42px]"
+            className="grid min-h-[42px] grid-cols-3 divide-x divide-[#1D222D] border-t border-[#1D222D] bg-[#0B0D11] @[540px]:grid-cols-6 @[820px]:h-[42px]"
           >
             <div className="px-3 py-1" />
             <div className="px-3 py-1" />
@@ -2310,6 +2423,7 @@ export function PayoffContourCanvas({
           </div>
         )}
       </NumberFlowGroup>
+      </div>
     </div>
   );
 }

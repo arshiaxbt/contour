@@ -597,10 +597,9 @@ export function ExpressThesisPanel({
   };
 
   return (
-    <section
+    <div
       data-testid="express-mode-panel"
-      aria-label="Express thesis workbench"
-      className="flex h-full flex-col bg-[#0B0D11] overscroll-contain"
+      className="@container flex h-full w-full min-w-0 flex-col bg-[#0B0D11] overscroll-contain"
     >
       {/* Top Express Control Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1D222D] bg-[#0F1218] px-4 py-2">
@@ -687,7 +686,7 @@ export function ExpressThesisPanel({
         </div>
       ) : (
         <NumberFlowGroup>
-          <div className="grid flex-1 grid-cols-1 gap-px bg-[#1D222D] md:grid-cols-2">
+          <div className="grid flex-1 grid-cols-1 gap-px bg-[#1D222D] @[680px]:grid-cols-2">
             {cards.map((card) => {
               const cardBal = getBalanceForStrip
                 ? getBalanceForStrip(card.targetStrip)
@@ -821,7 +820,7 @@ export function ExpressThesisPanel({
                       ))}
                     </div>
 
-                    <div className="flex flex-1 items-center justify-end gap-1.5 min-w-[210px]">
+                    <div className="flex min-w-[210px] flex-1 items-center justify-end gap-1.5">
                       <button
                         type="button"
                         disabled={executing || !card.canExecute}
@@ -854,6 +853,7 @@ export function ExpressThesisPanel({
 
                       <button
                         type="button"
+                        aria-label={`Open in Pro Desk (${card.title})`}
                         onClick={() => onOpenInProDesk(card)}
                         className="inline-flex min-h-[30px] shrink-0 items-center justify-center rounded-[5px] border border-[#252C3A] bg-[#161A23] px-2.5 text-[11.5px] font-medium text-[#D6DBE5] transition-colors hover:border-[#353F54] hover:text-[#F3F5F8]"
                       >
@@ -867,7 +867,7 @@ export function ExpressThesisPanel({
           </div>
         </NumberFlowGroup>
       )}
-    </section>
+    </div>
   );
 }
 

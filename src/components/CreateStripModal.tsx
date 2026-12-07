@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { useUnifiedWallet } from "../context/WalletContext";
@@ -27,15 +27,75 @@ export function CreateStripModal({
   const [creating, setCreating] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const assetSelectRef = useRef<HTMLSelectElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const creatingRef = useRef(creating);
+  creatingRef.current = creating;
 
   useEffect(() => {
     if (!open) return;
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !creating) onClose();
+    const previousFocus =
+      typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null;
+
+    const focusFrame = window.requestAnimationFrame(() => {
+      if (assetSelectRef.current) {
+        assetSelectRef.current.focus();
+      } else {
+        dialogRef.current?.focus();
+      }
+    });
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !creatingRef.current) {
+        e.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key === "Tab" && dialogRef.current) {
+        const dialog = dialogRef.current;
+        const focusables = Array.from(
+          dialog.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => el.offsetParent !== null || el.getClientRects().length > 0);
+
+        if (focusables.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+
+        if (e.shiftKey) {
+          if (!active || active === first || !dialog.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (!active || active === last || !dialog.contains(active)) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
     };
-    window.addEventListener("keydown", onEsc);
-    return () => window.removeEventListener("keydown", onEsc);
-  }, [open, creating, onClose]);
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      window.removeEventListener("keydown", onKeyDown);
+      if (
+        previousFocus &&
+        typeof previousFocus.focus === "function" &&
+        document.contains(previousFocus)
+      ) {
+        previousFocus.focus();
+      }
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -89,14 +149,16 @@ export function CreateStripModal({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-strip-title"
         data-testid="create-strip-modal"
-        className="w-full max-w-lg rounded-[8px] border border-[#252C3A] bg-[#0F1218] p-5 shadow-2xl overscroll-contain"
+        tabIndex={-1}
+        className="surface-floating w-full max-w-lg rounded-[8px] border border-[#252C3A] bg-[#12161F] p-5 shadow-2xl overscroll-contain"
       >
         <div className="flex items-center justify-between pb-3 border-b border-[#1D222D]">
-          <h2 id="create-strip-title" className="text-[14px] font-semibold text-[#F3F5F8]">
+          <h2 id="create-strip-title" className="text-[15px] font-semibold text-[#F3F5F8]">
             Deploy 4-leg outcome strip
           </h2>
           <button
@@ -116,6 +178,7 @@ export function CreateStripModal({
               Asset
             </label>
             <select
+              ref={assetSelectRef}
               id="strip-asset"
               value={asset}
               onChange={(e) => setAsset(e.target.value as SupportedAsset)}

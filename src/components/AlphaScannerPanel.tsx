@@ -159,13 +159,16 @@ export function AlphaScannerPanel({
   }, [rows]);
 
   return (
-    <div data-testid="alpha-scanner-panel" className="divide-y divide-[#1D222D] bg-[#0B0D11]">
+    <div
+      data-testid="alpha-scanner-panel"
+      className="@container w-full min-w-0 divide-y divide-[#1D222D] bg-[#0B0D11]"
+    >
       {/* Top Summary Ribbon: Cross-Asset Implied Volatility & Oracle Dispersion */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0D1016] px-4 py-2 text-[11.5px]">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="font-semibold text-[#F3F5F8]">
+          <h2 className="text-[12px] font-semibold text-[#F3F5F8]">
             Cross-asset IV and Pyth dispersion
-          </span>
+          </h2>
 
           {(["SOL", "BTC", "ETH"] as SupportedAsset[]).map((asset) => {
             const ivPct = summary.ivByAsset[asset];
@@ -218,6 +221,9 @@ export function AlphaScannerPanel({
           </div>
         ) : (
           <table className="w-full text-left text-[12px]">
+            <caption className="sr-only">
+              Cross-asset coherence arbitrage and Pyth fair-value edge across Devnet market strips
+            </caption>
             <thead className="border-b border-[#1D222D] text-[11px] font-medium text-[#7A8394]">
               <tr>
                 <th scope="col" className="px-4 py-2 font-medium">
@@ -356,6 +362,7 @@ export function AlphaScannerPanel({
                         {hasCoherenceAction && (
                           <button
                             type="button"
+                            aria-label={`Load arb for ${strip.shortTitle}`}
                             onClick={() => onLoadArb(strip.id)}
                             className={`inline-flex min-h-[26px] items-center justify-center rounded-[4px] px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors ${
                               arb.isRiskFreeDutchBook
@@ -369,6 +376,7 @@ export function AlphaScannerPanel({
 
                         <button
                           type="button"
+                          aria-label={`Load Pyth edge for ${strip.shortTitle}`}
                           onClick={() => onLoadPythEdge(strip.id, row.kellyAllocations)}
                           className="inline-flex min-h-[26px] items-center justify-center rounded-[4px] border border-[#4C8DFF]/45 bg-[#4C8DFF]/14 px-2.5 text-[11px] font-medium whitespace-nowrap text-[#9BC0FF] transition-colors hover:bg-[#4C8DFF]/24 hover:text-[#F3F5F8]"
                         >

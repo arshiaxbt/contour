@@ -982,13 +982,16 @@ export function WickBacktesterPanel({
   const badgeY = Math.max(padT + 4, Math.min(liqY - badgeH - 8, H - padB - badgeH - 4));
 
   return (
-    <div data-testid="wick-backtester" className="divide-y divide-[#1D222D] bg-[#0B0D11]">
+    <div
+      data-testid="wick-backtester"
+      className="@container w-full min-w-0 divide-y divide-[#1D222D] bg-[#0B0D11]"
+    >
       {/* Control Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0D1016] px-4 py-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[12px] font-semibold text-[#F3F5F8]">
+          <h2 className="text-[12px] font-semibold text-[#F3F5F8]">
             Historical wick backtester: {strategyLabel} vs {activeLev}x {sim.perpDirection} perp
-          </span>
+          </h2>
           <span className="rounded-[4px] border border-[#1D222D] bg-[#0B0D11] px-2 py-0.5 font-num text-[10.5px] text-[#8E96A4]">
             {feedBadgeText}
           </span>
@@ -1093,7 +1096,7 @@ export function WickBacktesterPanel({
           <div
             role="group"
             aria-label="Perp benchmark side"
-            className="hidden xl:flex items-center rounded-[5px] border border-[#1D222D] bg-[#0B0D11] p-0.5"
+            className="hidden items-center rounded-[5px] border border-[#1D222D] bg-[#0B0D11] p-0.5 @[1120px]:flex"
           >
             {(
               [
@@ -1121,9 +1124,9 @@ export function WickBacktesterPanel({
       </div>
 
       {/* Main Split: Left 8 Cols Dual-Line + Spot Wick SVG | Right 4 Cols 2x2 Summary KPI Grid */}
-      <div className="grid grid-cols-1 divide-y divide-[#1D222D] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+      <div className="grid grid-cols-1 divide-y divide-[#1D222D] @[860px]:grid-cols-12 @[860px]:divide-x @[860px]:divide-y-0">
         {/* Left 8 Cols */}
-        <div className="flex flex-col justify-between px-4 py-2 lg:col-span-8">
+        <div className="flex flex-col justify-between px-4 py-2 @[860px]:col-span-8">
           <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <span ref={scrubTextRef} className="truncate font-num text-[#8E96A4]">
               {defaultSummaryText}
@@ -1379,7 +1382,7 @@ export function WickBacktesterPanel({
         </div>
 
         {/* Right 4 Cols: 4 Summary KPI Cells + Structural Liquidation Proof Footer */}
-        <div className="flex flex-col justify-between divide-y divide-[#1D222D] lg:col-span-4">
+        <div className="flex flex-col justify-between divide-y divide-[#1D222D] @[860px]:col-span-4">
           <div className="grid flex-1 grid-cols-2 divide-x divide-y divide-[#1D222D]">
             {/* KPI 1: Contour Return */}
             <div className="p-3">

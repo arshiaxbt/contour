@@ -1,14 +1,50 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: dark;
+
+  /* Foundation Surfaces (DESIGN.md verified) */
   --bg-canvas: #0b0d11;
   --bg-pane: #0f1218;
   --bg-elevated: #12161f;
   --bg-surface: #161a23;
   --bg-hover: #1c212d;
+  --bg-selection: #191f2c;
   --rule: #1d222d;
   --rule-strong: #252c3a;
   --rule-hover: #353f54;
+
+  /* Institutional Palette (WCAG 2.1 AA >= 4.5:1 verified) */
+  --ink: #f3f5f8;
+  --ink-subtle: #d6dbe5;
+  --ink-secondary: #8e96a4;
+  --ink-tertiary: #7a8394; /* >= 4.91:1 on #0B0D11/#0F1218 and 4.56:1 on #161A23 */
+  --ink-muted: #5c6472; /* Strictly disabled controls & decorative rules */
+  --jade: #2bd47d;
+  --on-jade: #08120c;
+  --crimson: #f0445a;
+  --crimson-bright: #ff5c70;
+  --cobalt: #4c8dff;
+  --cobalt-bright: #9bc0ff;
+  --on-cobalt: #070d19;
+  --gold: #eab308;
+  --on-gold: #141004;
+
+  /* Perceptually uniform semantic tints (strictly in oklab, never oklch with neutrals) */
+  --jade-tint: color-mix(in oklab, var(--jade) 13%, var(--bg-canvas));
+  --jade-border: color-mix(in oklab, var(--jade) 38%, var(--bg-canvas));
+  --crimson-tint: color-mix(in oklab, var(--crimson) 14%, var(--bg-canvas));
+  --crimson-border: color-mix(in oklab, var(--crimson) 40%, var(--bg-canvas));
+  --cobalt-tint: color-mix(in oklab, var(--cobalt) 15%, var(--bg-canvas));
+  --cobalt-border: color-mix(in oklab, var(--cobalt) 42%, var(--bg-canvas));
+  --gold-tint: color-mix(in oklab, var(--gold) 14%, var(--bg-canvas));
+  --gold-border: color-mix(in oklab, var(--gold) 38%, var(--bg-canvas));
+  --selection-tint: color-mix(in oklab, var(--cobalt) 28%, transparent);
+
+  /* Scrollbar tokens (>= 3.17:1 WCAG 1.4.11 non-text contrast against #0B0D11/#0F1218) */
+  --scrollbar-thumb: #5e6778;
+  --scrollbar-thumb-hover: #7a8394;
+  --scrollbar-track: #0b0d11;
 
   /* Institutional surface lighting & floating depth */
   --surface-specular: inset 0 1px 0 rgba(255, 255, 255, 0.055);
@@ -24,16 +60,9 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
-  /* Institutional palette (WCAG 2.1 AA >= 4.5:1 verified) */
-  --ink: #f3f5f8;
-  --ink-secondary: #8e96a4;
-  --ink-tertiary: #7a8394; /* WCAG 2.1 AA >= 4.91:1 on #0B0D11/#0F1218 and 4.56:1 on #161A23 */
-  --ink-muted: #5c6472; /* Strictly disabled controls & decorative rules */
-  --jade: #2bd47d;
-  --crimson: #f0445a;
-  --crimson-bright: #ff5c70;
-  --cobalt: #4c8dff;
-  --gold: #eab308;
+  accent-color: var(--cobalt);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 * {
@@ -54,14 +83,163 @@ body,
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Baseline typographic wrapping discipline (targeted, never global) */
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li,
+blockquote {
+  text-wrap: pretty;
+}
+
 ::selection {
-  background-color: rgba(76, 141, 255, 0.28);
+  background-color: var(--selection-tint);
   color: var(--ink);
 }
 
 .font-num {
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-variant-numeric: tabular-nums;
+}
+
+/* Accessible skip-to-main navigation link */
+.skip-link {
+  position: fixed;
+  top: 6px;
+  left: 8px;
+  z-index: 100;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--cobalt);
+  background-color: var(--bg-elevated);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--shadow-floating);
+  transform: translateY(-160%);
+  transition: transform 120ms var(--ease-out);
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  transform: translateY(0);
+}
+
+/* Size-aware @container wrappers for inner resizable split-pane stages (never directly on [data-panel]) */
+.pane-container {
+  container-type: inline-size;
+  width: 100%;
+  min-width: 0;
+}
+
+.pane-container-fill {
+  container-type: inline-size;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* LivePriceStripChart @container responsive split (side-by-side >= 780px pane width, stacked when splitter narrows) */
+.chart-stage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.chart-canvas-cell {
+  position: relative;
+  height: 288px;
+}
+
+.chart-ladder-cell {
+  border-top: 1px solid var(--rule);
+}
+
+.chart-bands-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.chart-ohlc-readout {
+  display: none;
+}
+
+.chart-depth-footer {
+  display: none;
+}
+
+@container (min-width: 780px) {
+  .chart-stage-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .chart-canvas-cell {
+    grid-column: span 9 / span 9;
+    height: 100%;
+    min-height: 200px;
+  }
+
+  .chart-ladder-cell {
+    grid-column: span 3 / span 3;
+    height: 100%;
+    min-height: 200px;
+    border-top: 0;
+    border-left: 1px solid var(--rule);
+  }
+
+  .chart-bands-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chart-depth-footer {
+    display: block;
+  }
+}
+
+@container (min-width: 820px) {
+  .chart-ohlc-readout {
+    display: flex;
+  }
+}
+
+/* Stable scrollbar gutter for scrollable panes & tables */
+.scroll-pane {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  overscroll-behavior: contain;
+}
+
+/* Legacy WebKit scrollbar fallback strictly isolated for browsers without scrollbar-color */
+@supports not (scrollbar-color: auto) {
+  :root,
+  .scroll-pane {
+    scrollbar-width: auto;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 3px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
 }
 
 .no-scrollbar {
@@ -77,6 +255,10 @@ body,
   border: 1px solid var(--rule-strong);
   box-shadow: var(--surface-specular);
   -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 120ms var(--ease-out),
+    border-color 120ms var(--ease-out),
+    color 120ms var(--ease-out);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -86,12 +268,35 @@ body,
   }
 }
 
-/* Floating popover and modal surface */
+/* Top-layer floating dialog / popover surface with Baseline @starting-style entry */
 .surface-floating {
   background-color: var(--bg-elevated);
   border: 1px solid var(--rule-strong);
   box-shadow: var(--shadow-floating);
   overscroll-behavior: contain;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 130ms var(--ease-out),
+    transform 130ms var(--ease-out);
+}
+
+@starting-style {
+  .surface-floating {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+}
+
+.dialog-backdrop {
+  opacity: 1;
+  transition: opacity 130ms var(--ease-out);
+}
+
+@starting-style {
+  .dialog-backdrop {
+    opacity: 0;
+  }
 }
 
 button,
@@ -102,8 +307,8 @@ select {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* High-contrast dual focus ring visible even on filled Cobalt/Jade buttons */
-:where(button, a, input, select, [tabindex="0"]):focus-visible {
+/* High-contrast dual focus ring visible even on filled Cobalt/Jade/Gold buttons (>= 3:1 non-text contrast) */
+:where(button, a, input, select, [tabindex="0"], [role="tab"], [role="slider"]):focus-visible {
   outline: 2px solid var(--cobalt);
   outline-offset: 2px;
   box-shadow: 0 0 0 1px var(--bg-canvas);
@@ -124,7 +329,7 @@ select {
   background-color: var(--rule);
   user-select: none;
   outline: none;
-  transition: background-color 120ms ease;
+  transition: background-color 120ms var(--ease-out);
 }
 
 [data-separator][aria-orientation="vertical"],
@@ -164,6 +369,35 @@ select {
   opacity: 0.85;
 }
 
+/* Same-document View Transitions for Pro <-> Express mode & Blotter switches */
+::view-transition-old(root),
+::view-transition-new(root),
+::view-transition-old(workbench-stage),
+::view-transition-new(workbench-stage),
+::view-transition-old(blotter-panel),
+::view-transition-new(blotter-panel) {
+  animation-duration: 140ms;
+  animation-timing-function: var(--ease-out);
+}
+
+/* Forced Colors / Windows High Contrast Mode structural & state preservation */
+@media (forced-colors: active) {
+  .surface-pill,
+  .surface-floating {
+    border: 1px solid ButtonBorder;
+  }
+
+  [role="tab"][aria-selected="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  :where(button, a, input, select, [tabindex="0"], [role="tab"], [role="slider"]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -171,26 +405,21 @@ select {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
-}
 
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: #222835;
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #323a4d;
+  .surface-floating {
+    transform: none !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
 }
 
 select {
-  background-color: #0b0d11;
-  color: #f3f5f8;
+  background-color: var(--bg-canvas);
+  color: var(--ink);
 }
 
 /* Command Palette (cmdk) institutional dark styling */
@@ -202,6 +431,6 @@ select {
 }
 
 [cmdk-item][data-selected="true"] {
-  background-color: #191f2c;
-  color: #f3f5f8;
+  background-color: var(--bg-selection);
+  color: var(--ink);
 }

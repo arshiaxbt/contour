@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import type { LpPositionAccount } from "@pm-amm/sdk";
@@ -28,6 +28,31 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
   const [lpAccount, setLpAccount] = useState<LpPositionAccount | null>(null);
   const [depositing, setDepositing] = useState(false);
   const [claimingResiduals, setClaimingResiduals] = useState(false);
+  const uid = useId();
+  const depositTabRef = useRef<HTMLButtonElement | null>(null);
+  const withdrawTabRef = useRef<HTMLButtonElement | null>(null);
+
+  const selectAndFocusLpTab = (next: "deposit" | "withdraw") => {
+    setLpMode(next);
+    if (next === "deposit") {
+      depositTabRef.current?.focus();
+    } else {
+      withdrawTabRef.current?.focus();
+    }
+  };
+
+  const handleLpTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      selectAndFocusLpTab(lpMode === "deposit" ? "withdraw" : "deposit");
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      selectAndFocusLpTab("deposit");
+    } else if (e.key === "End") {
+      e.preventDefault();
+      selectAndFocusLpTab("withdraw");
+    }
+  };
 
   const leg = strip?.legs[selectedLegIdx] ?? strip?.legs[0] ?? null;
 
@@ -235,16 +260,21 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
       )
       .join(" ") ?? "";
 
+  const depositTabId = `${uid}-lp-tab-deposit`;
+  const withdrawTabId = `${uid}-lp-tab-withdraw`;
+  const lpPanelId = `${uid}-lp-tabpanel`;
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#1D222D]">
-      {/* Left 7 Cols: Dynamic L_eff & Uniform LVR Trajectory */}
-      <div className="lg:col-span-7 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-[13px] font-semibold text-[#F3F5F8]">
-                Dynamic liquidity decay and LVR profile
-              </h3>
+    <div className="@container w-full min-w-0">
+      <div className="grid grid-cols-1 divide-y divide-[#1D222D] @[820px]:grid-cols-12 @[820px]:divide-x @[820px]:divide-y-0">
+        {/* Left 7 Cols: Dynamic L_eff & Uniform LVR Trajectory */}
+        <div className="p-4 @[820px]:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-[13px] font-semibold text-[#F3F5F8]">
+                  Dynamic liquidity decay and LVR profile
+                </h2>
               {lpAccount && quantData && quantData.userShares > 0 && quantData.lpPnl && (
                 <button
                   type="button"
@@ -362,28 +392,46 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
       </div>
 
       {/* Right 5 Cols: Passive LP Deposit, Withdraw & Residual Yield Claim */}
-      <div className="lg:col-span-5 flex flex-col justify-between p-4">
+      <div className="flex flex-col justify-between p-4 @[820px]:col-span-5">
         <div>
+          <h3 className="sr-only">Liquidity provider position and actions</h3>
           <div className="flex items-center justify-between gap-2">
-            <div role="tablist" aria-label="Liquidity action" className="flex items-center rounded-[5px] border border-[#1D222D] bg-[#0B0D11] p-0.5">
+            <div
+              role="tablist"
+              aria-label="Liquidity action"
+              onKeyDown={handleLpTabKeyDown}
+              className="flex items-center rounded-[5px] border border-[#1D222D] bg-[#0B0D11] p-0.5"
+            >
               <button
+                ref={depositTabRef}
+                id={depositTabId}
                 type="button"
                 role="tab"
+                tabIndex={lpMode === "deposit" ? 0 : -1}
                 aria-selected={lpMode === "deposit"}
+                aria-controls={lpMode === "deposit" ? lpPanelId : undefined}
                 onClick={() => setLpMode("deposit")}
-                className={`min-h-[26px] rounded-[4px] px-2.5 py-1 text-[11.5px] font-medium ${
-                  lpMode === "deposit" ? "bg-[#1C2230] text-[#F3F5F8]" : "text-[#8E96A4]"
+                className={`min-h-[26px] rounded-[4px] border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                  lpMode === "deposit"
+                    ? "border-[#353F54] bg-[#1C2230] text-[#F3F5F8]"
+                    : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
                 }`}
               >
                 Deposit
               </button>
               <button
+                ref={withdrawTabRef}
+                id={withdrawTabId}
                 type="button"
                 role="tab"
+                tabIndex={lpMode === "withdraw" ? 0 : -1}
                 aria-selected={lpMode === "withdraw"}
+                aria-controls={lpMode === "withdraw" ? lpPanelId : undefined}
                 onClick={() => setLpMode("withdraw")}
-                className={`min-h-[26px] rounded-[4px] px-2.5 py-1 text-[11.5px] font-medium ${
-                  lpMode === "withdraw" ? "bg-[#1C2230] text-[#F3F5F8]" : "text-[#8E96A4]"
+                className={`min-h-[26px] rounded-[4px] border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                  lpMode === "withdraw"
+                    ? "border-[#353F54] bg-[#1C2230] text-[#F3F5F8]"
+                    : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
                 }`}
               >
                 Withdraw
@@ -391,6 +439,12 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
             </div>
             <span className="truncate text-[11.5px] text-[#8E96A4]">{leg?.label ?? "--"}</span>
           </div>
+
+          <div
+            id={lpPanelId}
+            role="tabpanel"
+            aria-labelledby={lpMode === "deposit" ? depositTabId : withdrawTabId}
+          >
 
           {lpMode === "deposit" ? (
             <>
@@ -488,6 +542,7 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
               )}
             </div>
           )}
+          </div>
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-2">
@@ -531,6 +586,7 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
             )}
           </button>
         </div>
+      </div>
       </div>
     </div>
   );

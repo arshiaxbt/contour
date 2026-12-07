@@ -9,6 +9,7 @@ import { clampNegZero } from "../lib/number-format";
 export interface HeadlessWalletModalProps {
   open: boolean;
   onClose: () => void;
+  triggerRef?: React.RefObject<HTMLElement | null>;
 }
 
 type ModalSection = "devnet" | "browser";
@@ -19,6 +20,19 @@ const FALLBACK_WALLET_LINKS: ReadonlyArray<{ name: string; url: string; tag: str
   { name: "Phantom", url: "https://phantom.app/download", tag: "P" },
   { name: "Solflare", url: "https://solflare.com/download", tag: "S" },
 ];
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) =>
+      !el.hasAttribute("disabled") &&
+      el.getAttribute("aria-hidden") !== "true" &&
+      (el.offsetWidth > 0 || el.offsetHeight > 0 || el.getClientRects().length > 0),
+  );
+}
 
 function isSafeIconUrl(icon: unknown): icon is string {
   return (
@@ -36,7 +50,11 @@ function fmtTokenBalance(val: number | null | undefined, decimals = 2): string {
   });
 }
 
-export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps) {
+export function HeadlessWalletModal({
+  open,
+  onClose,
+  triggerRef,
+}: HeadlessWalletModalProps) {
   const unified = useUnifiedWallet();
   const { wallets, wallet, select, connect, disconnect, connected, connecting, publicKey } =
     useWallet();
@@ -50,6 +68,17 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
   const [connectingTarget, setConnectingTarget] = useState<string | null>(null);
   const [connectError, setConnectError] = useState<string | null>(null);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const devnetTabRef = useRef<HTMLButtonElement>(null);
+  const browserTabRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const triggerRefLatest = useRef(triggerRef);
+  triggerRefLatest.current = triggerRef;
+
   const pendingWalletNameRef = useRef<WalletName | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const faucetTimerRef = useRef<number | null>(null);
@@ -61,18 +90,60 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
     };
   }, []);
 
+  // Deterministic focus capture, initial focus placement, Tab/Shift+Tab trap, Escape dismiss, and focus restoration.
+  // Depends strictly on [open] so live Pyth WebSocket re-renders never reset focus mid-dialog.
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        const target = triggerRefLatest.current?.current ?? previousFocusRef.current;
+        target?.focus({ preventScroll: true });
+      }
+      return;
+    }
+
+    wasOpenRef.current = true;
+    previousFocusRef.current =
+      triggerRefLatest.current?.current ??
+      (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setConnectError(null);
+
+    closeBtnRef.current?.focus({ preventScroll: true });
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
+        return;
+      }
+
+      if (e.key === "Tab") {
+        const focusables = getFocusableElements(dialogRef.current);
+        if (focusables.length === 0) {
+          e.preventDefault();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        const inside = Boolean(active && dialogRef.current?.contains(active));
+
+        if (e.shiftKey) {
+          if (!inside || active === first) {
+            e.preventDefault();
+            last.focus({ preventScroll: true });
+          }
+        } else if (!inside || active === last) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
       }
     };
+
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open]);
 
   // Race-free Wallet Standard connection when autoConnect={false}:
   // Waits until WalletProvider commits the selected adapter before invoking connect().
@@ -125,6 +196,22 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
       ).length,
     [orderedWallets],
   );
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, current: ModalSection) => {
+    let next: ModalSection | null = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      next = current === "devnet" ? "browser" : "devnet";
+    } else if (e.key === "Home") {
+      next = "devnet";
+    } else if (e.key === "End") {
+      next = "browser";
+    }
+    if (!next) return;
+    e.preventDefault();
+    setSection(next);
+    const btn = next === "devnet" ? devnetTabRef.current : browserTabRef.current;
+    btn?.focus({ preventScroll: true });
+  };
 
   const handleWalletClick = (entry: AdapterWalletEntry) => {
     setConnectError(null);
@@ -206,12 +293,13 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4"
+      className="dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/72 p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="headless-wallet-modal-title"
@@ -223,21 +311,22 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
           <div>
             <h2
               id="headless-wallet-modal-title"
-              className="text-[14px] font-semibold tracking-[-0.01em] text-[#F3F5F8]"
+              className="text-[15px] font-semibold tracking-[-0.015em] text-[#F3F5F8]"
             >
               Wallet and collateral
             </h2>
-            <p className="mt-0.5 text-[11.5px] text-[#8E96A4]">
+            <p className="mt-0.5 text-[12px] text-[#8E96A4]">
               {isAdapterActive
                 ? `Signing with ${wallet?.adapter.name ?? "browser wallet"} on Solana Devnet`
                 : "Instant non-custodial Devnet trading account active"}
             </p>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label="Close wallet dialog"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-[#8E96A4] transition-colors hover:bg-[#161A23] hover:text-[#F3F5F8]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -246,7 +335,7 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
         {/* Active Signer & Collateral Summary */}
         <div className="mt-3 rounded-[6px] border border-[#1D222D] bg-[#0B0D11] p-3">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
               <span
                 className={`h-2 w-2 shrink-0 rounded-full ${
                   isAdapterActive || unified.burnerStatus === "ready"
@@ -267,7 +356,7 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
                 href={solscanAccount(activePubkeyStr)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-[4px] px-1.5 font-num text-[11.5px] text-[#4C8DFF] hover:bg-[#161A23] hover:underline"
+                className="inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-[4px] px-1.5 font-num text-[11.5px] text-[#4C8DFF] transition-colors hover:bg-[#161A23] hover:underline"
               >
                 {shortenAddr(activePubkeyStr, 4)}
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -277,19 +366,19 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
 
           <div className="mt-2.5 grid grid-cols-3 gap-2 border-t border-[#1D222D] pt-2.5">
             <div>
-              <div className="text-[11px] text-[#7A8394]">cUSDC</div>
+              <div className="text-[11px] text-[#8E96A4]">cUSDC</div>
               <div className="mt-0.5 font-num text-[12.5px] font-semibold text-[#F3F5F8]">
                 {fmtTokenBalance(unified.balances?.cusdc, 0)}
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-[#7A8394]">mUSDC</div>
+              <div className="text-[11px] text-[#8E96A4]">mUSDC</div>
               <div className="mt-0.5 font-num text-[12.5px] font-semibold text-[#F3F5F8]">
                 {fmtTokenBalance(unified.balances?.musdc, 0)}
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-[#7A8394]">Devnet SOL</div>
+              <div className="text-[11px] text-[#8E96A4]">Devnet SOL</div>
               <div className="mt-0.5 font-num text-[12.5px] font-medium text-[#D6DBE5]">
                 {fmtTokenBalance(unified.balances?.sol, 3)}
               </div>
@@ -297,34 +386,44 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
           </div>
         </div>
 
-        {/* Segmented Mode Tabs */}
+        {/* WAI-ARIA Roving Segmented Mode Tabs */}
         <div
           role="tablist"
           aria-label="Account connection method"
           className="mt-3 grid grid-cols-2 gap-1 rounded-[6px] border border-[#1D222D] bg-[#0B0D11] p-1"
         >
           <button
+            ref={devnetTabRef}
+            id="wallet-tab-devnet"
             type="button"
             role="tab"
             aria-selected={section === "devnet"}
+            aria-controls={section === "devnet" ? "wallet-tabpanel-devnet" : undefined}
+            tabIndex={section === "devnet" ? 0 : -1}
             onClick={() => setSection("devnet")}
-            className={`min-h-[30px] rounded-[4px] px-2.5 text-[12px] font-medium transition-colors ${
+            onKeyDown={(e) => handleTabKeyDown(e, "devnet")}
+            className={`relative min-h-[30px] rounded-[4px] border px-2.5 text-[12px] font-medium transition-colors ${
               section === "devnet"
-                ? "bg-[#191F2C] text-[#F3F5F8]"
-                : "text-[#8E96A4] hover:text-[#D6DBE5]"
+                ? "border-[#353F54] bg-[#191F2C] text-[#F3F5F8] after:absolute after:inset-x-3 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[#4C8DFF]"
+                : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
             }`}
           >
             Devnet account
           </button>
           <button
+            ref={browserTabRef}
+            id="wallet-tab-browser"
             type="button"
             role="tab"
             aria-selected={section === "browser"}
+            aria-controls={section === "browser" ? "wallet-tabpanel-browser" : undefined}
+            tabIndex={section === "browser" ? 0 : -1}
             onClick={() => setSection("browser")}
-            className={`min-h-[30px] rounded-[4px] px-2.5 text-[12px] font-medium transition-colors ${
+            onKeyDown={(e) => handleTabKeyDown(e, "browser")}
+            className={`relative min-h-[30px] rounded-[4px] border px-2.5 text-[12px] font-medium transition-colors ${
               section === "browser"
-                ? "bg-[#191F2C] text-[#F3F5F8]"
-                : "text-[#8E96A4] hover:text-[#D6DBE5]"
+                ? "border-[#353F54] bg-[#191F2C] text-[#F3F5F8] after:absolute after:inset-x-3 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[#4C8DFF]"
+                : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
             }`}
           >
             {detectedCount > 0 ? `Browser wallets (${detectedCount})` : "Browser wallets"}
@@ -333,7 +432,12 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
 
         {/* Tab A: Instant Devnet Trading Account */}
         {section === "devnet" && (
-          <div className="mt-3 space-y-2.5">
+          <div
+            id="wallet-tabpanel-devnet"
+            role="tabpanel"
+            aria-labelledby="wallet-tab-devnet"
+            className="mt-3 space-y-2.5"
+          >
             {unified.mode !== "burner" && (
               <button
                 type="button"
@@ -341,7 +445,7 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
                   unified.setMode("burner");
                   onClose();
                 }}
-                className="min-h-[34px] w-full rounded-[6px] border border-[#4C8DFF]/45 bg-[#4C8DFF]/15 px-3 text-[12px] font-medium text-[#9BC0FF] hover:bg-[#4C8DFF]/22"
+                className="min-h-[34px] w-full rounded-[6px] border border-[#4C8DFF]/45 bg-[#4C8DFF]/15 px-3 text-[12px] font-medium text-[#9BC0FF] transition-colors hover:bg-[#4C8DFF]/22"
               >
                 Switch active signer to Devnet account
               </button>
@@ -394,13 +498,13 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
                   href={solscanAccount(burnerPubkeyStr)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[28px] items-center gap-1 rounded-[4px] px-1.5 text-[11.5px] text-[#8E96A4] hover:text-[#F3F5F8]"
+                  className="inline-flex min-h-[28px] items-center gap-1 rounded-[4px] px-1.5 text-[11.5px] text-[#8E96A4] transition-colors hover:text-[#F3F5F8]"
                 >
                   <span>View Devnet account on Solscan</span>
                   <ExternalLink className="h-3 w-3" aria-hidden="true" />
                 </a>
               ) : (
-                <span className="text-[11.5px] text-[#7A8394]">Initializing keypair…</span>
+                <span className="text-[11.5px] text-[#8E96A4]">Initializing keypair…</span>
               )}
 
               <button
@@ -408,7 +512,7 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
                 onClick={() => {
                   unified.resetBurnerKey();
                 }}
-                className="min-h-[28px] rounded-[4px] px-2 text-[11.5px] text-[#8E96A4] hover:bg-[#161A23] hover:text-[#FF5C70]"
+                className="min-h-[28px] rounded-[4px] px-2 text-[11.5px] text-[#8E96A4] transition-colors hover:bg-[#161A23] hover:text-[#FF5C70]"
               >
                 Reset keypair
               </button>
@@ -418,7 +522,12 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
 
         {/* Tab B: Headless Wallet Standard Browser Wallets */}
         {section === "browser" && (
-          <div className="mt-3 space-y-2">
+          <div
+            id="wallet-tabpanel-browser"
+            role="tabpanel"
+            aria-labelledby="wallet-tab-browser"
+            className="mt-3 space-y-2"
+          >
             {connectError && (
               <div
                 role="alert"
@@ -429,7 +538,7 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
             )}
 
             {orderedWallets.length > 0 ? (
-              <div className="max-h-[220px] space-y-1.5 overflow-y-auto overscroll-contain pr-0.5">
+              <div className="scroll-pane max-h-[220px] space-y-1.5 overflow-y-auto pr-0.5">
                 {orderedWallets.map((entry) => {
                   const name = entry.adapter.name;
                   const isDetected =
@@ -538,7 +647,7 @@ export function HeadlessWalletModal({ open, onClose }: HeadlessWalletModalProps)
                       unified.setMode("burner");
                     });
                   }}
-                  className="inline-flex min-h-[28px] items-center gap-1.5 rounded-[5px] px-2 text-[11.5px] font-medium text-[#8E96A4] hover:bg-[#161A23] hover:text-[#FF5C70]"
+                  className="inline-flex min-h-[28px] items-center gap-1.5 rounded-[5px] px-2 text-[11.5px] font-medium text-[#8E96A4] transition-colors hover:bg-[#161A23] hover:text-[#FF5C70]"
                 >
                   <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Disconnect</span>

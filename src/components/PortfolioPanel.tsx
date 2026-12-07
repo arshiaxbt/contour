@@ -227,13 +227,16 @@ export function PortfolioPanel({
   }, [globalTape, sessionTrades]);
 
   return (
-    <div className="grid grid-cols-1 divide-y divide-[#1D222D] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-      {/* Col 1 (5 Cols): Portfolio Header, Open Positions & Session Fills */}
-      <div className="flex flex-col divide-y divide-[#1D222D] lg:col-span-5">
-        {/* Portfolio Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0D1016] px-4 py-2 text-[11.5px]">
-          <div className="flex items-center gap-2.5 font-num">
-            <span className="font-sans text-[#8E96A4]">Est. exit value</span>
+    <div className="@container w-full min-w-0">
+      <h2 className="sr-only">Positions, on-chain pm-AMM tape, and Pyth oracle proofs</h2>
+      <div className="grid grid-cols-1 divide-y divide-[#1D222D] @[900px]:grid-cols-12 @[900px]:divide-x @[900px]:divide-y-0">
+        {/* Col 1 (5 Cols): Portfolio Header, Open Positions & Session Fills */}
+        <div className="flex flex-col divide-y divide-[#1D222D] @[900px]:col-span-5">
+          {/* Portfolio Header Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0D1016] px-4 py-2 text-[11.5px]">
+            <div className="flex items-center gap-2.5 font-num">
+              <h3 className="sr-only">Open outcome positions</h3>
+              <span className="font-sans text-[#8E96A4]">Est. exit value</span>
             <span className="font-semibold text-[#2BD47D]">{fmtUsd(totalExitValue)}</span>
           </div>
 
@@ -289,6 +292,9 @@ export function PortfolioPanel({
             </div>
           ) : (
             <table className="w-full text-left text-[12px]">
+              <caption className="sr-only">
+                Open outcome positions and mark-to-market exit values
+              </caption>
               <thead className="border-b border-[#1D222D] text-[11px] font-medium text-[#7A8394]">
                 <tr>
                   <th scope="col" className="px-4 py-2 font-medium">
@@ -435,7 +441,7 @@ export function PortfolioPanel({
       {/* Col 2 (4 Cols): Live pm-AMM On-Chain Tape */}
       <div
         data-testid="pm-amm-global-tape"
-        className="flex flex-col divide-y divide-[#1D222D] lg:col-span-4"
+        className="flex flex-col divide-y divide-[#1D222D] @[900px]:col-span-4"
       >
         <div className="flex items-center justify-between bg-[#0D1016] px-4 py-2">
           <div className="flex items-center gap-2">
@@ -443,9 +449,9 @@ export function PortfolioPanel({
               className="inline-block h-1.5 w-1.5 rounded-full bg-[#2BD47D]"
               aria-hidden="true"
             />
-            <span className="text-[12px] font-semibold text-[#F3F5F8]">
+            <h3 className="text-[12px] font-semibold text-[#F3F5F8]">
               Live pm-AMM on-chain tape
-            </span>
+            </h3>
           </div>
           <a
             href={solscanAccount(DEVNET_PROGRAM_ID)}
@@ -511,9 +517,9 @@ export function PortfolioPanel({
       </div>
 
       {/* Col 3 (3 Cols): On-Chain Pyth Oracles & Live Settlement Proofs */}
-      <div className="divide-y divide-[#1D222D] lg:col-span-3">
+      <div className="divide-y divide-[#1D222D] @[900px]:col-span-3">
         <div className="px-4 py-2.5">
-          <div className="text-[12px] font-semibold text-[#F3F5F8]">On-chain Pyth oracles</div>
+          <h3 className="text-[12px] font-semibold text-[#F3F5F8]">On-chain Pyth oracles</h3>
           <div className="mt-1.5 space-y-1 text-[12px]">
             {(["SOL", "BTC", "ETH"] as SupportedAsset[]).map((asset) => {
               const p = pythPrices[asset];
@@ -548,7 +554,7 @@ export function PortfolioPanel({
 
         <div className="px-4 py-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-[12px] font-semibold text-[#F3F5F8]">Recent settlements</span>
+            <h3 className="text-[12px] font-semibold text-[#F3F5F8]">Recent settlements</h3>
             {fastProof?.resolutionProof && (
               <span className="font-num text-[10.5px] text-[#2BD47D]">Verified on Devnet</span>
             )}
@@ -607,6 +613,7 @@ export function PortfolioPanel({
             ))}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );
