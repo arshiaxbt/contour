@@ -1,10 +1,194 @@
 {
-  "generatedAt": null,
+  "generatedAt": "2026-12-07T13:44:13.434Z",
   "programId": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y",
   "usdcMint": "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ",
-  "builderPubkey": null,
-  "strips": [],
-  "betVaults": [],
-  "fastPythMarket": null,
-  "seededSwaps": []
+  "collateralMint": "Dcxozy5tAVd1assBCfunBdQba9HaxYLVy1oxBasfpFp7",
+  "collateralSymbol": "cUSDC",
+  "builderPubkey": "NVCXZMUjVHfFXqBZjq5cu86WWZWNWeRQfTwoYwrrNg3",
+  "demoPlayerPubkey": "HqaBodJpCgBEAUAZngpsZiBHfa3q5ZfXfL5HypdHmMfR",
+  "demoPlayerSecretBase58": "3VijBaxWLT493JivHdrASJxQuBBwQKTtGP5rTTVKkdWidFHVdrRrdu3tNSaSfKctTCHy4KeKhj4vCRYZ98hyqRC7",
+  "strips": [
+    {
+      "asset": "SOL",
+      "groupId": 50090012386183,
+      "groupPda": "6WfmuvZ347C45x9gP2Nt4a7KCwvUNPVtXwjfA5YyfLtJ",
+      "groupName": "CTR|SOL|60.95|3.0|DEC16",
+      "collateralMint": "Dcxozy5tAVd1assBCfunBdQba9HaxYLVy1oxBasfpFp7",
+      "collateralSymbol": "cUSDC",
+      "anchorPrice": 60.95,
+      "halfSpanPct": 3,
+      "thresholds": [
+        59.12,
+        60.95,
+        62.78
+      ],
+      "pythAccount": "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+      "legMarketIds": [
+        52580593817470,
+        237402769722205,
+        83659154523365,
+        74489604148247
+      ],
+      "legPdas": [
+        "4ULXQ9Mg58TNanZnvvkyQtTHGcyi6diLw8pK8v3WiTqJ",
+        "BonC3FL17rBCp4WxexCYnxpm3dEd5Gu4NR5N2n8DtGyt",
+        "5vCbXoe19sRUmw81s6VcouQmfyQSSg5xynAH86yy3bLo",
+        "DzqxeDP6nDtMGfQ9UKtVKjQR659oa9bc4TAZFnuV6tUv"
+      ],
+      "legNames": [
+        "Crash <$59.12 (-3%)",
+        "Dip $59.12-$60.95",
+        "Rally $60.95-$62.78",
+        "Surge >$62.78 (+3%)"
+      ],
+      "createdAt": 1796650914,
+      "endTs": 1797428514
+    },
+    {
+      "asset": "BTC",
+      "groupId": 221449925748244,
+      "groupPda": "9HEh5NyMsEGF1Mm6aSFXruvJKsA3VvKK2WEsyShnCSPo",
+      "groupName": "CTR|BTC|46653|3.5|DEC16",
+      "collateralMint": "Dcxozy5tAVd1assBCfunBdQba9HaxYLVy1oxBasfpFp7",
+      "collateralSymbol": "cUSDC",
+      "anchorPrice": 46653,
+      "halfSpanPct": 3.5,
+      "thresholds": [
+        45020,
+        46653,
+        48286
+      ],
+      "pythAccount": "4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo",
+      "legMarketIds": [
+        199300035375136,
+        37885580545318,
+        132236434737316,
+        181159366531212
+      ],
+      "legPdas": [
+        "J94ZnRCoPPRRK8Kik5YwFxrb8x6NEvMEVY2ddaJBPRYx",
+        "Gqr6yoa5shRPXHXkSd7CTAPLrkJ8gWFg7gUNPcAbhgfz",
+        "FfZyqQJAixDG3v6J3ArW6sdKPBQ7v4WTXY8rcQDiFkm3",
+        "6dSoUaHhiMgWHjF4dhChQaGhcMFpk2uxDeMT45gWeu5b"
+      ],
+      "legNames": [
+        "Crash <$45020 (-3.5%)",
+        "Dip $45020-$46653",
+        "Rally $46653-$48286",
+        "Surge >$48286 (+3.5%)"
+      ],
+      "createdAt": 1796650920,
+      "endTs": 1797428520
+    },
+    {
+      "asset": "ETH",
+      "groupId": 76641645692745,
+      "groupPda": "7RzvFBLxsjAauavekt6hH4hyRWufJAsnsiTBgfxG8PFH",
+      "groupName": "CTR|ETH|1455.82|3.5|DEC16",
+      "collateralMint": "Dcxozy5tAVd1assBCfunBdQba9HaxYLVy1oxBasfpFp7",
+      "collateralSymbol": "cUSDC",
+      "anchorPrice": 1455.82,
+      "halfSpanPct": 3.5,
+      "thresholds": [
+        1404.87,
+        1455.82,
+        1506.77
+      ],
+      "pythAccount": "42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC",
+      "legMarketIds": [
+        142206990200500,
+        5137978105697,
+        64991800919802,
+        7553009706293
+      ],
+      "legPdas": [
+        "2ZqdJCxY42rBQkpaNJ5vzsT7CK1kPL9AH7jghGwdbaKq",
+        "4ahqGbrWATt6rGNHhReovGVDT4kN9uGtpbdQixM3Z7Yb",
+        "7799cQXNU2fYZpzpfGvzDixbj6S9FML4i7cQR3Xwpm18",
+        "Fwj22gH8pa3dkiKLtb2wqKEmwke4LrmimQPRX9k5SC5s"
+      ],
+      "legNames": [
+        "Crash <$1404.87 (-3.5%)",
+        "Dip $1404.87-$1455.82",
+        "Rally $1455.82-$1506.77",
+        "Surge >$1506.77 (+3.5%)"
+      ],
+      "createdAt": 1796650925,
+      "endTs": 1797428525
+    }
+  ],
+  "betVaults": [
+    {
+      "vaultId": 251940732264025,
+      "betVaultPda": "2Fw4SKhjwkhRe7VskpbNbN4swL9C56ZsMMYdrcLx2Pdk",
+      "name": "DUEL|SOL breaks $63.48 (+4%) before Dec 15?",
+      "asset": "SOL",
+      "strike": 63.48,
+      "collateralMint": "Dcxozy5tAVd1assBCfunBdQba9HaxYLVy1oxBasfpFp7",
+      "collateralSymbol": "cUSDC",
+      "pythAccount": "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+      "createSignature": "x7NuN8E29MLvLNZSTZUHhtVkX3X3YM4z5BDPTY21AQMGV8Gws1BwiuHseg9ZvrmFB13uuxF1LFQZdDKoMDcBpEs",
+      "yesCommitSignature": "2ysBCgpjRjkFQyAiJL6TMGtoYDmkcSYNweqXqkna3su3VawuXZW36kepmYg4A1UzN3k2sgU6sacR1crkF8D4nxkN",
+      "noCommitSignature": "4UM9BHDpmzYYbJ2BeUtZcusrfNoa3vc2X1eKcJ5Tc8HmKt3N1s71cN257iLmvTgmAePeXCrqnCtwgV5yAkmcmnyy"
+    },
+    {
+      "vaultId": 108857196319996,
+      "betVaultPda": "2mxFi5QXVuz9ptqmWnPXGYovFW5eGsRH5JCgsnCMVoaK",
+      "name": "DUEL|BTC tops $49,021 (+5%) by Dec 16?",
+      "asset": "BTC",
+      "strike": 49021,
+      "collateralMint": "Dcxozy5tAVd1assBCfunBdQba9HaxYLVy1oxBasfpFp7",
+      "collateralSymbol": "cUSDC",
+      "pythAccount": "4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo",
+      "createSignature": "3Cojttk5qA43zmDaAs47WBDKk3a5nqxAV6iZoNbnFDVgeRRyzCgPiJctvgFd3pZC3zGsjCkxrToGMmYkG6zUW9wF",
+      "yesCommitSignature": "JWR4Zq6FHbbSyopmANAfPC27Qvnd44bYN4rBRoof5J1rfQ374nS5hMayDXynsmnyNUX1Yp3RyrspyemhbBTeYLt",
+      "noCommitSignature": "2mzDQhTERAV7oqnYqY1kaaqZqTm33xcZPuTYCVgi2yVFbUE8wnGTAX5d1xW6kuNormxjC1bTuXrbhwa3pJSw389e"
+    }
+  ],
+  "fastPythMarket": {
+    "marketId": 192976823685723,
+    "marketPda": "EYPnpJdqG3gWsWSEVK5Szi8mh6sMM32uPiW2daACvZ8j",
+    "name": "CTR-PYTH|SOL>$61.04|5m Proof",
+    "asset": "SOL",
+    "strikePrice": 61.04,
+    "collateralMint": "Dcxozy5tAVd1assBCfunBdQba9HaxYLVy1oxBasfpFp7",
+    "pythAccount": "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+    "createSignature": "33buDP2aZZXJZTsCxggqLPwNAdrWaykrdbMZFdvkzwh3DWXPpr5RVAwVWTJXxuko2Mk4iuGaT4EsBsSJL7rqrrkQ",
+    "swapYesSignature": "nPPrxbDonCG3vjHKHCd9UJ17vwL5itymF3T5ckELGVcin6YPJYd6PYbDWMsq72WnipEewRZgo66VTxNpZQbyF2P",
+    "swapNoSignature": "3gU9iygU7j1mEoPGehSMR4t8pVNkPrhiHFqWi7ubFChD3QuFse2Xcyqo8V27bivc8VwQXaduVfDAJ5kjEV2S6ED6",
+    "createdAt": 1796651053,
+    "endTs": 1796651358,
+    "resolved": false,
+    "resolutionProof": null
+  },
+  "seededSwaps": [
+    {
+      "strategy": "SOL Breakout Straddle (Atomic 2-Leg)",
+      "asset": "SOL",
+      "amountUsdc": 50,
+      "signature": "4rmavtmdUYRRrwGH2AKTfFKnncMatH5QsMvsABsPGBNp5S8K7o8vtYg9dUst7RiL5329DGGhBE1TnZCVjjrEhbPK",
+      "timestamp": 1796651019
+    },
+    {
+      "strategy": "SOL Bull Momentum Skew (Atomic 2-Leg -> Live Coherence Arb)",
+      "asset": "SOL",
+      "amountUsdc": 105,
+      "signature": "3JRKrPEFj3FG6fUKRstqBWty9wQstxUPN58UP1JMDxgt1JpvpkzczhMdt6YqcvwAcGHuBQQvo9xNDeaF1uLjdyXy",
+      "timestamp": 1796651022
+    },
+    {
+      "strategy": "BTC Range Condor (Atomic 2-Leg)",
+      "asset": "BTC",
+      "amountUsdc": 60,
+      "signature": "5zt2UfChKQfpyapN2x5NRT1jibjQpunyU32wGGoaBGAYDT8t2EDY18iZ3ZNgKtYE1xxpxoMgnaKTd6ZaXjh2KDTE",
+      "timestamp": 1796651025
+    },
+    {
+      "strategy": "ETH Zero-Liq Bull Turbo (Atomic 2-Leg)",
+      "asset": "ETH",
+      "amountUsdc": 65,
+      "signature": "3mMCTins7upi7BvWSFnj4hvEhRmGXuLpmaMtsxDj488NtDyf6BmbMyFqXT9GEZS1cDi1x4dS9fqMgjSXae9xuUd",
+      "timestamp": 1796651033
+    }
+  ]
 }

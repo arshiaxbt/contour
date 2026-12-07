@@ -206,7 +206,7 @@ export function TopTelemetryBar({
                 {wallet.burnerStatus === "funding" || wallet.burnerStatus === "loading"
                   ? "Funding..."
                   : wallet.balances
-                    ? `${wallet.balances.usdc.toFixed(1)} mUSDC`
+                    ? `${wallet.balances.usdc.toLocaleString("en-US", { maximumFractionDigits: 1 })} ${wallet.activeCollateralSymbol}`
                     : "Ready"}
               </span>
             </button>
@@ -239,11 +239,21 @@ export function TopTelemetryBar({
                     )}
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-[#8A94A6]">mUSDC Balance</span>
+                    <span className="text-[#8A94A6]">{wallet.activeCollateralSymbol} Balance</span>
                     <span className="font-mono-num font-semibold text-[#E6EAF2]">
-                      {wallet.balances ? `${wallet.balances.usdc.toFixed(2)} mUSDC` : "—"}
+                      {wallet.balances
+                        ? `${wallet.balances.usdc.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${wallet.activeCollateralSymbol}`
+                        : "—"}
                     </span>
                   </div>
+                  {wallet.cusdcMint && (
+                    <div className="flex items-center justify-between text-[10px] text-[#5A6475]">
+                      <span>cUSDC / mUSDC</span>
+                      <span className="font-mono-num">
+                        {wallet.balances ? `${wallet.balances.cusdc.toFixed(0)} / ${wallet.balances.musdc.toFixed(0)}` : "—"}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between">
                     <span className="text-[#8A94A6]">Devnet SOL</span>
                     <span className="font-mono-num text-[#E6EAF2]">
@@ -276,13 +286,23 @@ export function TopTelemetryBar({
                   </button>
                   <button
                     onClick={() => {
+                      wallet.loadFundedDemoWallet();
+                      setBurnerMenuOpen(false);
+                    }}
+                    className="col-span-2 flex items-center justify-center gap-1 rounded-[3px] border border-[#00E599]/40 bg-[#00E599]/10 px-2 py-1 text-[10px] font-semibold text-[#00E599] hover:bg-[#00E599]/20"
+                  >
+                    <Zap className="h-3 w-3" />
+                    Load Pre-Funded Demo Wallet (25k cUSDC)
+                  </button>
+                  <button
+                    onClick={() => {
                       wallet.resetBurnerKey();
                       setBurnerMenuOpen(false);
                     }}
                     className="col-span-2 flex items-center justify-center gap-1 rounded-[3px] border border-[#1C212B] bg-[#08090C] px-2 py-1 text-[10px] text-[#8A94A6] hover:border-[#FF4D6A]/50 hover:text-[#FF4D6A]"
                   >
                     <RotateCcw className="h-3 w-3" />
-                    Generate Fresh Funded Burner
+                    Generate Fresh Random Burner
                   </button>
                 </div>
               </div>

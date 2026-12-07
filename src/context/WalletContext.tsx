@@ -9,7 +9,9 @@ import {
 } from "@solana/wallet-adapter-react";
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter, SolflareWalletAdapter } from "@solana/wallet-adapter-wallets";
+import seededManifestRaw from "../config/seeded-markets.json";
 import {
+  BURNER_STORAGE_KEY,
   DEVNET_PROGRAM_ID,
   DEVNET_USDC_MINT,
   getActiveRpcUrl,
@@ -27,6 +29,18 @@ import {
   type WalletBalances,
 } from "../lib/burner";
 
+interface SeededManifestLike {
+  collateralMint?: string | null;
+  collateralSymbol?: string | null;
+  demoPlayerSecretBase58?: string | null;
+}
+
+const seededManifest = seededManifestRaw as SeededManifestLike;
+const SEEDED_CUSDC_MINT = seededManifest.collateralMint
+  ? new PublicKey(seededManifest.collateralMint)
+  : null;
+const DEMO_PLAYER_SECRET = seededManifest.demoPlayerSecretBase58 || null;
+
 export type WalletMode = "burner" | "adapter";
 export type BurnerStatus = "loading" | "funding" | "ready" | "error";
 
@@ -35,9 +49,14 @@ export interface UnifiedWalletState {
   setMode: (mode: WalletMode) => void;
   rpcUrl: string;
   updateRpcUrl: (url: string | null) => void;
+  activeCollateralMint: PublicKey;
+  activeCollateralSymbol: string;
+  setActiveCollateral: (mint: PublicKey, symbol: string) => void;
+  cusdcMint: PublicKey | null;
   connection: Connection;
   readClient: PmAmmClient;
   client: PmAmmClient | null;
+  clientForMint: (mint: PublicKey) => PmAmmClient | null;
   publicKey: PublicKey | null;
   balances: WalletBalances | null;
   burnerStatus: BurnerStatus;
@@ -49,6 +68,7 @@ export interface UnifiedWalletState {
   signAllTransactions: (txs: Transaction[]) => Promise<Transaction[]>;
   exportBurnerKey: () => string | null;
   importBurnerKey: (secret: string) => void;
+  loadFundedDemoWallet: () => void;
   resetBurnerKey: () => void;
 }
 
@@ -65,23 +85,33 @@ function UnifiedWalletInner({
 }) {
   const adapter = useWallet();
   const [mode, setMode] = useState<WalletMode>("burner");
+  const [activeCollateralMint, setActiveCollateralMint] = useState<PublicKey>(
+    () => SEEDED_CUSDC_MINT ?? DEVNET_USDC_MINT,
+  );
+  const [activeCollateralSymbol, setActiveCollateralSymbol] = useState<string>(
+    () => seededManifest.collateralSymbol || "mUSDC",
+  );
   const [burnerKp, setBurnerKp] = useState<Keypair | null>(null);
   const [burnerStatus, setBurnerStatus] = useState<BurnerStatus>("loading");
   const [burnerError, setBurnerError] = useState<string | null>(null);
   const [balances, setBalances] = useState<WalletBalances | null>(null);
 
-  const connection = useMemo(() => new Connection(rpcUrl, "confirmed"), [rpcUrl]);
-  const readClient = useMemo(
-    () => PmAmmClient.readOnly(connection, DEVNET_PROGRAM_ID, DEVNET_USDC_MINT),
-    [connection],
-  );
-
-  // Load or generate browser Devnet burner on mount
-  useEffect(() => {
-    setBurnerKp(loadOrCreateBurner());
+  const setActiveCollateral = useCallback((mint: PublicKey, symbol: string) => {
+    setActiveCollateralMint((prev) => (prev.equals(mint) ? prev : mint));
+    setActiveCollateralSymbol(symbol);
   }, []);
 
-  // Switch automatically when user explicitly connects Solflare/Phantom
+  const connection = useMemo(() => new Connection(rpcUrl, "confirmed"), [rpcUrl]);
+  const readClient = useMemo(
+    () => PmAmmClient.readOnly(connection, DEVNET_PROGRAM_ID, activeCollateralMint),
+    [connection, activeCollateralMint],
+  );
+
+  // Load or initialize Devnet burner (defaults to funded Demo Player wallet so judges trade live immediately)
+  useEffect(() => {
+    setBurnerKp(loadOrCreateBurner(BURNER_STORAGE_KEY, DEMO_PLAYER_SECRET));
+  }, []);
+
   useEffect(() => {
     if (adapter.connected && adapter.publicKey) {
       setMode("adapter");
@@ -92,45 +122,57 @@ function UnifiedWalletInner({
 
   const burnerPubkey = useMemo(() => burnerKp?.publicKey ?? null, [burnerKp]);
 
-  const burnerClient = useMemo(
-    () => (burnerKp ? createKeypairPmAmmClient(connection, burnerKp) : null),
-    [connection, burnerKp],
+  const clientForMint = useCallback(
+    (mint: PublicKey): PmAmmClient | null => {
+      if (mode === "adapter") {
+        if (!adapter.connected || !adapter.publicKey || !adapter.signTransaction || !adapter.signAllTransactions) {
+          return null;
+        }
+        const anchorWallet = {
+          publicKey: adapter.publicKey,
+          signTransaction: adapter.signTransaction.bind(adapter) as <
+            T extends Transaction | VersionedTransaction,
+          >(
+            tx: T,
+          ) => Promise<T>,
+          signAllTransactions: adapter.signAllTransactions.bind(adapter) as <
+            T extends Transaction | VersionedTransaction,
+          >(
+            txs: T[],
+          ) => Promise<T[]>,
+        };
+        const provider = new AnchorProvider(connection, anchorWallet, { commitment: "confirmed" });
+        return PmAmmClient.fromProvider(provider, DEVNET_PROGRAM_ID, mint);
+      }
+      if (!burnerKp) return null;
+      return createKeypairPmAmmClient(connection, burnerKp, mint);
+    },
+    [mode, adapter, connection, burnerKp],
   );
 
-  const adapterClient = useMemo(() => {
-    if (!adapter.connected || !adapter.publicKey || !adapter.signTransaction || !adapter.signAllTransactions) {
-      return null;
-    }
-    const anchorWallet = {
-      publicKey: adapter.publicKey,
-      signTransaction: adapter.signTransaction.bind(adapter) as <
-        T extends Transaction | VersionedTransaction,
-      >(
-        tx: T,
-      ) => Promise<T>,
-      signAllTransactions: adapter.signAllTransactions.bind(adapter) as <
-        T extends Transaction | VersionedTransaction,
-      >(
-        txs: T[],
-      ) => Promise<T[]>,
-    };
-    const provider = new AnchorProvider(connection, anchorWallet, { commitment: "confirmed" });
-    return PmAmmClient.fromProvider(provider, DEVNET_PROGRAM_ID, DEVNET_USDC_MINT);
-  }, [adapter, connection]);
-
+  const activeClient = useMemo(
+    () => clientForMint(activeCollateralMint),
+    [clientForMint, activeCollateralMint],
+  );
   const activePubkey = mode === "adapter" && adapter.publicKey ? adapter.publicKey : burnerPubkey;
-  const activeClient = mode === "adapter" && adapterClient ? adapterClient : burnerClient;
 
-  // Auto-fund burner on first load if low
+  // Ensure burner is funded; if an old empty localStorage burner has 0 SOL & 0 collateral, auto-upgrade to funded demo player
   useEffect(() => {
     if (!burnerKp) return;
     let cancelled = false;
     setBurnerStatus("funding");
-    ensureBurnerFunded(connection, burnerKp.publicKey)
+    ensureBurnerFunded(connection, burnerKp.publicKey, activeCollateralMint, SEEDED_CUSDC_MINT)
       .then(({ balances: b, fund }) => {
         if (cancelled) return;
+        const empty = b.sol < 0.002 && b.usdc === 0 && b.cusdc === 0;
+        if (empty && DEMO_PLAYER_SECRET) {
+          const demoKp = importBurner(DEMO_PLAYER_SECRET, BURNER_STORAGE_KEY);
+          if (!demoKp.publicKey.equals(burnerKp.publicKey)) {
+            setBurnerKp(demoKp);
+            return;
+          }
+        }
         if (mode === "burner") setBalances(b);
-        const empty = b.sol === 0 || b.usdc === 0;
         if (fund && !fund.funded && empty) {
           setBurnerError(fund.reason ?? "Faucet unavailable");
           setBurnerStatus("error");
@@ -147,17 +189,22 @@ function UnifiedWalletInner({
     return () => {
       cancelled = true;
     };
-  }, [connection, burnerKp]);
+  }, [connection, burnerKp, activeCollateralMint]);
 
   const refreshBalances = useCallback(async () => {
     if (!activePubkey) return;
     try {
-      const b = await getWalletBalances(connection, activePubkey);
+      const b = await getWalletBalances(
+        connection,
+        activePubkey,
+        activeCollateralMint,
+        SEEDED_CUSDC_MINT,
+      );
       setBalances(b);
     } catch {
       // swallow transient RPC 429
     }
-  }, [connection, activePubkey]);
+  }, [connection, activePubkey, activeCollateralMint]);
 
   useEffect(() => {
     void refreshBalances();
@@ -198,9 +245,14 @@ function UnifiedWalletInner({
     setMode,
     rpcUrl,
     updateRpcUrl,
+    activeCollateralMint,
+    activeCollateralSymbol,
+    setActiveCollateral,
+    cusdcMint: SEEDED_CUSDC_MINT,
     connection,
     readClient,
     client: activeClient,
+    clientForMint,
     publicKey: activePubkey,
     balances,
     burnerStatus,
@@ -216,9 +268,16 @@ function UnifiedWalletInner({
       setBurnerKp(kp);
       setMode("burner");
     },
+    loadFundedDemoWallet: () => {
+      if (DEMO_PLAYER_SECRET) {
+        const kp = importBurner(DEMO_PLAYER_SECRET);
+        setBurnerKp(kp);
+        setMode("burner");
+      }
+    },
     resetBurnerKey: () => {
       resetBurner();
-      setBurnerKp(loadOrCreateBurner());
+      setBurnerKp(loadOrCreateBurner(BURNER_STORAGE_KEY, null));
       setMode("burner");
     },
   };

@@ -5,9 +5,9 @@
   "type": "module",
   "description": "CONTOUR — Structured Non-Linear Perps & Volatility Payoff Terminal powered by Solana pm-AMM and On-Chain Pyth Oracles",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --port 4173 --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --port 4173 --host 127.0.0.1",
+    "preview": "vite preview --port 4173 --host 0.0.0.0",
     "test": "vitest run",
     "seed:devnet": "node scripts/seed-devnet.cjs",
     "keeper:pyth": "node scripts/pyth-keeper.cjs"

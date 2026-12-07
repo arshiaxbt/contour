@@ -19,7 +19,9 @@ import {
 
 export interface WalletBalances {
   sol: number;
-  usdc: number;
+  usdc: number; // balance for currently active collateral mint
+  musdc: number;
+  cusdc: number;
 }
 
 export interface FundResult {
@@ -32,13 +34,25 @@ export interface FundResult {
 
 export const LOW_BALANCE = { sol: 0.003, usdc: 10 };
 
-export function loadOrCreateBurner(storageKey = BURNER_STORAGE_KEY): Keypair {
+export function loadOrCreateBurner(
+  storageKey = BURNER_STORAGE_KEY,
+  defaultSecretBase58?: string | null,
+): Keypair {
   const saved = window.localStorage.getItem(storageKey);
   if (saved) {
     try {
       return Keypair.fromSecretKey(bs58.decode(saved));
     } catch {
-      // fall through and regenerate corrupted key
+      // fall through
+    }
+  }
+  if (defaultSecretBase58) {
+    try {
+      const kp = Keypair.fromSecretKey(bs58.decode(defaultSecretBase58.trim()));
+      window.localStorage.setItem(storageKey, bs58.encode(kp.secretKey));
+      return kp;
+    } catch {
+      // fall through
     }
   }
   const kp = Keypair.generate();
@@ -60,25 +74,43 @@ export function resetBurner(storageKey = BURNER_STORAGE_KEY): void {
   window.localStorage.removeItem(storageKey);
 }
 
+function decodeSplAmount(data: Uint8Array | Buffer | undefined): number {
+  if (!data || data.length < 72) return 0;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  return Number(view.getBigUint64(64, true)) / 1_000_000;
+}
+
+/**
+ * Fetch SOL, official mUSDC, and CONTOUR cUSDC balances in ONE batched RPC call.
+ */
 export async function getWalletBalances(
   connection: Connection,
   owner: PublicKey,
+  activeCollateralMint: PublicKey = DEVNET_USDC_MINT,
+  cusdcMint?: PublicKey | null,
 ): Promise<WalletBalances> {
-  const ata = getAssociatedTokenAddressSync(DEVNET_USDC_MINT, owner);
-  const [lamports, ataInfo] = await Promise.all([
+  const musdcAta = getAssociatedTokenAddressSync(DEVNET_USDC_MINT, owner);
+  const cusdcAta = cusdcMint ? getAssociatedTokenAddressSync(cusdcMint, owner) : null;
+  const activeAta = getAssociatedTokenAddressSync(activeCollateralMint, owner);
+
+  const accountsToCheck: PublicKey[] = [musdcAta, activeAta];
+  if (cusdcAta) accountsToCheck.push(cusdcAta);
+
+  const [lamports, infos] = await Promise.all([
     connection.getBalance(owner, "confirmed"),
-    connection.getParsedAccountInfo(ata, "confirmed").catch(() => null),
+    connection.getMultipleAccountsInfo(accountsToCheck, "confirmed").catch(() => []),
   ]);
 
-  let usdc = 0;
-  const parsed = (
-    ataInfo?.value?.data as { parsed?: { info?: { tokenAmount?: { uiAmount?: number } } } } | null
-  )?.parsed;
-  if (parsed?.info?.tokenAmount?.uiAmount != null) {
-    usdc = Number(parsed.info.tokenAmount.uiAmount);
-  }
+  const musdc = decodeSplAmount(infos[0]?.data);
+  const activeBal = decodeSplAmount(infos[1]?.data);
+  const cusdc = cusdcAta ? decodeSplAmount(infos[2]?.data) : 0;
 
-  return { sol: lamports / LAMPORTS_PER_SOL, usdc };
+  return {
+    sol: lamports / LAMPORTS_PER_SOL,
+    usdc: activeBal,
+    musdc,
+    cusdc,
+  };
 }
 
 export async function requestBurnerFaucet(
@@ -119,13 +151,20 @@ export async function requestBurnerFaucet(
   }
 }
 
-export async function ensureBurnerFunded(connection: Connection, owner: PublicKey) {
-  const before = await getWalletBalances(connection, owner);
-  if (before.sol >= LOW_BALANCE.sol && before.usdc >= LOW_BALANCE.usdc) {
+export async function ensureBurnerFunded(
+  connection: Connection,
+  owner: PublicKey,
+  activeCollateralMint: PublicKey,
+  cusdcMint?: PublicKey | null,
+) {
+  const before = await getWalletBalances(connection, owner, activeCollateralMint, cusdcMint);
+  if (before.sol >= LOW_BALANCE.sol && (before.usdc >= LOW_BALANCE.usdc || before.cusdc >= LOW_BALANCE.usdc)) {
     return { balances: before, fund: null };
   }
   const fund = await requestBurnerFaucet(connection, owner);
-  const after = fund.funded ? await getWalletBalances(connection, owner) : before;
+  const after = fund.funded
+    ? await getWalletBalances(connection, owner, activeCollateralMint, cusdcMint)
+    : before;
   return { balances: after, fund };
 }
 
@@ -144,9 +183,13 @@ export function keypairAnchorWallet(kp: Keypair) {
   };
 }
 
-export function createKeypairPmAmmClient(connection: Connection, kp: Keypair): PmAmmClient {
+export function createKeypairPmAmmClient(
+  connection: Connection,
+  kp: Keypair,
+  collateralMint: PublicKey = DEVNET_USDC_MINT,
+): PmAmmClient {
   const provider = new AnchorProvider(connection, keypairAnchorWallet(kp), {
     commitment: "confirmed",
   });
-  return PmAmmClient.fromProvider(provider, DEVNET_PROGRAM_ID, DEVNET_USDC_MINT);
+  return PmAmmClient.fromProvider(provider, DEVNET_PROGRAM_ID, collateralMint);
 }

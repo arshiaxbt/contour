@@ -396,7 +396,7 @@ export function solveContourStrategy(
     profitableBuckets,
     breakevenSummary,
     impliedEffectiveLeverage,
-    canFitSingleAtomicTx: orders.length <= 3,
+    canFitSingleAtomicTx: orders.length <= 2,
   };
 }
 

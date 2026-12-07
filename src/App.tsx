@@ -72,10 +72,13 @@ export function App() {
 
   // On-chain live state
   const [strips, setStrips] = useState<ContourStrip[]>([]);
-  const [activeStripId, setActiveStripId] = useState<string>(CURATED_DEVNET_STRIPS[0].id);
-  const [customGroupPdas, setCustomGroupPdas] = useState<string[]>(() =>
-    (seededManifest.strips || []).map((s: { groupPda: string }) => s.groupPda),
+  const seededGroupPdasInit = ((seededManifest as { strips?: Array<{ groupPda: string }> }).strips || []).map(
+    (s) => s.groupPda,
   );
+  const [activeStripId, setActiveStripId] = useState<string>(
+    () => seededGroupPdasInit[0] ?? CURATED_DEVNET_STRIPS[0].id,
+  );
+  const [customGroupPdas, setCustomGroupPdas] = useState<string[]>(() => seededGroupPdasInit);
   const [pythPrices, setPythPrices] = useState<Record<SupportedAsset, PythOnChainPrice | null>>({
     SOL: null,
     BTC: null,
@@ -126,6 +129,14 @@ export function App() {
     () => strips.find((s) => s.id === activeStripId) ?? strips[0] ?? null,
     [strips, activeStripId],
   );
+
+  // Sync active strip's collateralMint into WalletContext so wallet balance & client match the active strip
+  useEffect(() => {
+    const legMint = activeStrip?.legs[0]?.market.collateralMint;
+    if (!legMint) return;
+    const isCusdc = wallet.cusdcMint ? legMint.equals(wallet.cusdcMint) : false;
+    wallet.setActiveCollateral(legMint, isCusdc ? "cUSDC" : "mUSDC");
+  }, [activeStrip?.id, activeStrip?.legs, wallet.cusdcMint, wallet.setActiveCollateral]);
 
   // Sync preset allocations whenever active strip changes or preset changes
   useEffect(() => {
@@ -543,6 +554,7 @@ export function App() {
               coherence={coherence}
               walletReady={wallet.burnerStatus === "ready" || wallet.adapterConnected}
               usdcBalance={wallet.balances?.usdc ?? 0}
+              collateralSymbol={wallet.activeCollateralSymbol}
               faucetError={wallet.burnerError}
               executing={executing}
               lastResult={lastResult}

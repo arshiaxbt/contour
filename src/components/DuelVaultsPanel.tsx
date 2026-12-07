@@ -12,8 +12,11 @@ import {
 import type { BetVaultAccount } from "@pm-amm/sdk";
 import { useUnifiedWallet } from "../context/WalletContext";
 import { CURATED_BET_VAULTS } from "../config/curated-devnet-strips";
-import { USDC_MICRO, shortenAddr, solscanAccount, solscanTx } from "../lib/constants";
+import seededManifestRaw from "../config/seeded-markets.json";
+import { DEVNET_USDC_MINT, USDC_MICRO, shortenAddr, solscanAccount, solscanTx } from "../lib/constants";
 import { decodeOnChainName } from "../lib/pm-amm-helpers";
+
+const seededBetVaults = ((seededManifestRaw as { betVaults?: Array<{ betVaultPda: string; asset: string }> }).betVaults || []);
 
 interface LoadedBetVault {
   pda: PublicKey;
@@ -42,8 +45,15 @@ export function DuelVaultsPanel() {
   const loadVaults = useCallback(async () => {
     setLoading(true);
     try {
+      const combined = [
+        ...seededBetVaults.map((v) => ({
+          pda: v.betVaultPda,
+          category: `CONTOUR ${v.asset} Duel`,
+        })),
+        ...CURATED_BET_VAULTS.map((v) => ({ pda: v.pda, category: v.category })),
+      ];
       const results = await Promise.all(
-        CURATED_BET_VAULTS.map(async (item) => {
+        combined.map(async (item) => {
           try {
             const pda = new PublicKey(item.pda);
             const account = await wallet.readClient.fetchBetVault(pda);
@@ -64,22 +74,26 @@ export function DuelVaultsPanel() {
   }, [loadVaults]);
 
   const handleCommit = async (v: LoadedBetVault, side: "yes" | "no") => {
-    if (!wallet.client) return;
+    const mintClient = wallet.clientForMint(v.account.collateralMint);
+    if (!mintClient) return;
     const key = `${v.pda.toBase58()}-${side}`;
     setBusyKey(key);
     setStatusMsg(null);
     try {
-      if ((wallet.balances?.usdc ?? 0) < commitAmount) {
+      const isCusdc = wallet.cusdcMint ? v.account.collateralMint.equals(wallet.cusdcMint) : false;
+      const avail = isCusdc ? (wallet.balances?.cusdc ?? 0) : (wallet.balances?.musdc ?? 0);
+      const sym = isCusdc ? "cUSDC" : "mUSDC";
+      if (avail < commitAmount) {
         setStatusMsg({
           ok: false,
-          text: `Need ${commitAmount} mUSDC to commit on-chain (wallet has ${(wallet.balances?.usdc ?? 0).toFixed(2)} mUSDC). Connect funded Solflare/Phantom or claim Devnet faucet when cap resets.`,
+          text: `Need ${commitAmount} ${sym} to commit on-chain (wallet has ${avail.toFixed(2)} ${sym}). Try our CONTOUR cUSDC duels above or connect funded Solflare/Phantom.`,
         });
         return;
       }
-      const sig = await wallet.client.send.betCommit(v.pda, side, commitAmount);
+      const sig = await mintClient.send.betCommit(v.pda, side, commitAmount);
       setStatusMsg({
         ok: true,
-        text: `Committed ${commitAmount} mUSDC to ${side.toUpperCase()} pot on BetVault v2!`,
+        text: `Committed ${commitAmount} ${sym} to ${side.toUpperCase()} pot on BetVault v2!`,
         tx: sig,
       });
       await Promise.all([loadVaults(), wallet.refreshBalances()]);
@@ -95,7 +109,9 @@ export function DuelVaultsPanel() {
 
   const handleCreateDuel = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!wallet.client) return;
+    const targetMint = wallet.cusdcMint ?? DEVNET_USDC_MINT;
+    const mintClient = wallet.clientForMint(targetMint);
+    if (!mintClient) return;
     setCreating(true);
     setStatusMsg(null);
     try {
@@ -106,12 +122,13 @@ export function DuelVaultsPanel() {
         });
         return;
       }
-      const res = await wallet.client.send.createBetVault({
+      const res = await mintClient.send.createBetVault({
         name: newName.trim().slice(0, 64),
         commitDurationSecs: 86400 * 2,
         marketDurationSecs: 86400 * 5,
         minTotal: newMinTotal,
         lpBps: newLpBps,
+        collateralMint: targetMint,
       });
       const pda = new PublicKey(res.betVaultPda);
       const acct = await wallet.readClient.fetchBetVault(pda);

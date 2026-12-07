@@ -10,7 +10,7 @@ import {
   createAssociatedTokenAccountIdempotentInstruction,
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
-import type { PmAmmClient, SwapDirection } from "@pm-amm/sdk";
+import { PROTOCOL_DAO, type PmAmmClient, type SwapDirection } from "@pm-amm/sdk";
 import type { StripLegDescriptor } from "./contour-strips";
 
 export interface AtomicSwapLegSpec {
@@ -32,6 +32,10 @@ export interface BundleExecutionResult {
 }
 
 const MAX_LEGACY_PACKET_BYTES = 1200;
+// Measured live on Devnet BPF: 1 pm_amm::swap = ~678k CU, 1 ATA init = ~14k CU, Solana max = 1,400k CU
+const MAX_TX_CU = 1_390_000;
+const EST_SWAP_CU = 685_000;
+const EST_ATA_CU = 15_000;
 
 export function estimateTransactionBytes(
   tx: Transaction,
@@ -61,18 +65,32 @@ async function compileAtomicTransactions(params: {
   const { client, connection, signerPubkey, legs } = params;
   if (legs.length === 0) throw new Error("No active legs to execute.");
 
-  const ataEntries: Array<{ mint: PublicKey; ata: PublicKey }> = [];
+  // 1. Collect all required ATAs: user YES/NO/collateral + PROTOCOL_DAO + creator collateral ATAs
+  const ataEntries: Array<{
+    key: string;
+    mint: PublicKey;
+    owner: PublicKey;
+    ata: PublicKey;
+  }> = [];
   const seenAta = new Set<string>();
+  const addAta = (owner: PublicKey, mint: PublicKey, allowOffCurve = false) => {
+    const ata = getAssociatedTokenAddressSync(mint, owner, allowOffCurve);
+    const key = ata.toBase58();
+    if (!seenAta.has(key)) {
+      seenAta.add(key);
+      ataEntries.push({ key, mint, owner, ata });
+    }
+    return key;
+  };
+
   for (const spec of legs) {
-    const yesMint = client.yesMint(spec.leg.marketPda);
-    const noMint = client.noMint(spec.leg.marketPda);
-    for (const mint of [yesMint, noMint]) {
-      const ata = getAssociatedTokenAddressSync(mint, signerPubkey);
-      const key = ata.toBase58();
-      if (!seenAta.has(key)) {
-        seenAta.add(key);
-        ataEntries.push({ mint, ata });
-      }
+    const collateralMint = spec.leg.market.collateralMint;
+    addAta(signerPubkey, client.yesMint(spec.leg.marketPda));
+    addAta(signerPubkey, client.noMint(spec.leg.marketPda));
+    addAta(signerPubkey, collateralMint);
+    addAta(PROTOCOL_DAO, collateralMint, true);
+    if (!spec.leg.market.authority.equals(signerPubkey)) {
+      addAta(spec.leg.market.authority, collateralMint, true);
     }
   }
 
@@ -80,39 +98,33 @@ async function compileAtomicTransactions(params: {
     ataEntries.map((e) => e.ata),
     "confirmed",
   );
-  const missingAtaByMint = new Map<string, TransactionInstruction>();
+  const missingAtaByKey = new Map<string, TransactionInstruction>();
   ataEntries.forEach((entry, idx) => {
     if (!existingInfos[idx]) {
-      missingAtaByMint.set(
-        entry.mint.toBase58(),
+      missingAtaByKey.set(
+        entry.key,
         createAssociatedTokenAccountIdempotentInstruction(
           signerPubkey,
           entry.ata,
-          signerPubkey,
+          entry.owner,
           entry.mint,
         ),
       );
     }
   });
-  const ataCreationsNeeded = missingAtaByMint.size;
+  const ataCreationsNeeded = missingAtaByKey.size;
 
-  const legGroups: TransactionInstruction[][] = [];
+  // 2. Separate missing ATAs into a lightweight pre-tx when >=2 swaps need >1.4M CU combined
+  const allMissingAtaIxs = Array.from(missingAtaByKey.values());
+  const singleSwapWithAtasCu = EST_SWAP_CU + allMissingAtaIxs.length * EST_ATA_CU;
+  const twoSwapsWithAtasCu = 2 * EST_SWAP_CU + allMissingAtaIxs.length * EST_ATA_CU;
+  const needsSeparateAtaTx =
+    allMissingAtaIxs.length > 0 &&
+    ((legs.length >= 2 && twoSwapsWithAtasCu > MAX_TX_CU) ||
+      (legs.length === 1 && singleSwapWithAtasCu > MAX_TX_CU));
+
+  const swapIxs: TransactionInstruction[] = [];
   for (const spec of legs) {
-    const groupIxs: TransactionInstruction[] = [];
-    const yesMintKey = client.yesMint(spec.leg.marketPda).toBase58();
-    const noMintKey = client.noMint(spec.leg.marketPda).toBase58();
-
-    const yesAtaIx = missingAtaByMint.get(yesMintKey);
-    if (yesAtaIx) {
-      groupIxs.push(yesAtaIx);
-      missingAtaByMint.delete(yesMintKey);
-    }
-    const noAtaIx = missingAtaByMint.get(noMintKey);
-    if (noAtaIx) {
-      groupIxs.push(noAtaIx);
-      missingAtaByMint.delete(noMintKey);
-    }
-
     const swapIx = await client.ix.swap({
       signer: signerPubkey,
       market: spec.leg.marketPda,
@@ -120,33 +132,77 @@ async function compileAtomicTransactions(params: {
       amountIn: new BN(Math.floor(spec.amountInRaw)),
       minOutput: new BN(Math.floor(spec.minOutRaw)),
       creatorAuthority: spec.leg.market.authority,
+      collateralMint: spec.leg.market.collateralMint,
     });
-    groupIxs.push(swapIx);
-    legGroups.push(groupIxs);
+    swapIxs.push(swapIx);
   }
 
+  // 3. Pack transactions respecting BOTH 1,200B legacy packet size AND 1.4M BPF CU ceiling
   const { blockhash, lastValidBlockHeight } =
     await connection.getLatestBlockhash("confirmed");
 
   const txs: Transaction[] = [];
   const serializedBytes: number[] = [];
 
-  const createEmptyTx = () => {
+  const createEmptyTx = (cuLimit = 1_400_000) => {
     const t = new Transaction();
     t.recentBlockhash = blockhash;
     t.feePayer = signerPubkey;
-    t.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }));
+    t.add(ComputeBudgetProgram.setComputeUnitLimit({ units: cuLimit }));
     return t;
   };
 
-  let current = createEmptyTx();
-  let currentHasLeg = false;
+  // Optional fast ATA pre-initialization tx (chunked under 1,200B if many ATAs)
+  if (needsSeparateAtaTx) {
+    let ataTx = createEmptyTx(400_000);
+    let hasAta = false;
+    for (const ataIx of allMissingAtaIxs) {
+      const candidate = new Transaction();
+      candidate.recentBlockhash = blockhash;
+      candidate.feePayer = signerPubkey;
+      candidate.add(...ataTx.instructions, ataIx);
+      let size = Infinity;
+      try {
+        size = candidate.serialize({ requireAllSignatures: false, verifySignatures: false }).length;
+      } catch {
+        size = Infinity;
+      }
+      if (size <= MAX_LEGACY_PACKET_BYTES || !hasAta) {
+        ataTx.add(ataIx);
+        hasAta = true;
+      } else {
+        serializedBytes.push(
+          ataTx.serialize({ requireAllSignatures: false, verifySignatures: false }).length,
+        );
+        txs.push(ataTx);
+        ataTx = createEmptyTx(400_000);
+        ataTx.add(ataIx);
+        hasAta = true;
+      }
+    }
+    if (hasAta) {
+      serializedBytes.push(
+        ataTx.serialize({ requireAllSignatures: false, verifySignatures: false }).length,
+      );
+      txs.push(ataTx);
+    }
+  }
 
-  for (const groupIxs of legGroups) {
+  // Pack pm_amm::swap instructions (up to 2 swaps = ~1.36M CU per atomic tx!)
+  let current = createEmptyTx(1_400_000);
+  let currentCu = 0;
+  let currentSwaps = 0;
+
+  if (!needsSeparateAtaTx && allMissingAtaIxs.length > 0) {
+    current.add(...allMissingAtaIxs);
+    currentCu += allMissingAtaIxs.length * EST_ATA_CU;
+  }
+
+  for (const swapIx of swapIxs) {
     const candidate = new Transaction();
     candidate.recentBlockhash = blockhash;
     candidate.feePayer = signerPubkey;
-    candidate.add(...current.instructions, ...groupIxs);
+    candidate.add(...current.instructions, swapIx);
 
     let size = Infinity;
     try {
@@ -155,24 +211,29 @@ async function compileAtomicTransactions(params: {
         verifySignatures: false,
       }).length;
     } catch {
-      size = Infinity; // @solana/web3.js throws when serialized packet > 1232 bytes
+      size = Infinity;
     }
 
-    if (size <= MAX_LEGACY_PACKET_BYTES || !currentHasLeg) {
-      current.add(...groupIxs);
-      currentHasLeg = true;
+    const fitsCu = currentCu + EST_SWAP_CU <= MAX_TX_CU;
+    const fitsBytes = size <= MAX_LEGACY_PACKET_BYTES;
+
+    if ((fitsCu && fitsBytes) || currentSwaps === 0) {
+      current.add(swapIx);
+      currentCu += EST_SWAP_CU;
+      currentSwaps += 1;
     } else {
       serializedBytes.push(
         current.serialize({ requireAllSignatures: false, verifySignatures: false }).length,
       );
       txs.push(current);
-      current = createEmptyTx();
-      current.add(...groupIxs);
-      currentHasLeg = true;
+      current = createEmptyTx(1_400_000);
+      current.add(swapIx);
+      currentCu = EST_SWAP_CU;
+      currentSwaps = 1;
     }
   }
 
-  if (currentHasLeg) {
+  if (currentSwaps > 0) {
     serializedBytes.push(
       current.serialize({ requireAllSignatures: false, verifySignatures: false }).length,
     );
@@ -191,9 +252,6 @@ async function compileAtomicTransactions(params: {
   };
 }
 
-/**
- * Execute real atomic multi-leg pm-AMM swaps on Solana Devnet.
- */
 export async function buildAndExecuteAtomicBundle(params: {
   client: PmAmmClient;
   connection: Connection;
@@ -239,12 +297,6 @@ export async function buildAndExecuteAtomicBundle(params: {
   };
 }
 
-/**
- * Preflight compilation & verification when the public Devnet faucet is temporarily
- * at its daily cap (0 mUSDC in fresh browser burner): constructs the exact real Anchor
- * pm_amm::swap TransactionInstructions, verifies packet byte size against Solana's
- * 1,232-byte limit against live Devnet accounts & blockhash, and returns verified metrics.
- */
 export async function simulateAtomicBundlePreflight(params: {
   client: PmAmmClient;
   connection: Connection;

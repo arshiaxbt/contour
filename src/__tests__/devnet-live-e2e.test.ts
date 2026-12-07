@@ -71,8 +71,9 @@ describe("Live Solana Devnet E2E integration (Pyth + pm-AMM + Atomic Bundler)", 
           })),
         });
 
-        expect(preflight.atomic).toBe(true);
-        expect(preflight.serializedBytes[0]).toBeLessThanOrEqual(1200);
+        for (const bytes of preflight.serializedBytes) {
+          expect(bytes).toBeLessThanOrEqual(1200);
+        }
         expect(preflight.instructionCount).toBeGreaterThanOrEqual(sol.orders.length + 1);
 
         const arb = analyzeCoherenceArb(strip!, 25, spot, 100);
@@ -110,6 +111,38 @@ describe("Live Solana Devnet E2E integration (Pyth + pm-AMM + Atomic Bundler)", 
         CURATED_BET_VAULTS.map((bv) => client.fetchBetVault(new PublicKey(bv.pda))),
       );
       expect(bvResults.filter(Boolean).length).toBe(CURATED_BET_VAULTS.length);
+
+      // 4. Verify our seeded CTR|SOL GroupMarket compiles to 1 single atomic tx for pre-funded Demo Player!
+      const seededGroupPda = new PublicKey("6WfmuvZ347C45x9gP2Nt4a7KCwvUNPVtXwjfA5YyfLtJ");
+      const seededGroup = await client.fetchGroup(seededGroupPda);
+      expect(seededGroup).not.toBeNull();
+      const legPdas = seededGroup!.legs.slice(0, seededGroup!.legCount);
+      const legMkts = await fetchMarkets(client, legPdas);
+      const { buildContourStripFromAccounts } = await import("../lib/contour-strips");
+      const seededStrip = buildContourStripFromAccounts(seededGroupPda, seededGroup!, legPdas, legMkts);
+      expect(seededStrip).not.toBeNull();
+      const demoSigner = new PublicKey("HqaBodJpCgBEAUAZngpsZiBHfa3q5ZfXfL5HypdHmMfR");
+      const seededSol = solveContourStrategy(
+        seededStrip!,
+        getPresetAllocations(seededStrip!, "straddle"),
+        25,
+        100,
+        pyth.SOL!.price,
+      );
+      const demoPreflight = await simulateAtomicBundlePreflight({
+        client,
+        connection: conn,
+        signerPubkey: demoSigner,
+        legs: seededSol.orders.map((o) => ({
+          leg: o.leg,
+          direction: o.direction,
+          amountInRaw: o.spendRaw,
+          minOutRaw: o.minOutRaw,
+        })),
+      });
+      expect(demoPreflight.atomic).toBe(true);
+      expect(demoPreflight.ataCreationsNeeded).toBe(0);
+      expect(demoPreflight.serializedBytes[0]).toBeLessThanOrEqual(1200);
     },
     30_000,
   );

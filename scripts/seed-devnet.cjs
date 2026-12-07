@@ -1,43 +1,51 @@
 #!/usr/bin/env node
 /**
- * CONTOUR Devnet Seeder (CommonJS for @anchor-lang/core compatibility).
+ * CONTOUR Devnet Seeder (CommonJS).
  *
- * 1. Loads/creates ./devnet-wallet.json (gitignored, devnet-only).
- * 2. Claims 1,000 mUSDC + devnet SOL from the official pm-AMM faucet once if low,
- *    and tries at most ONE standard devnet airdrop (never loops on faucets).
- * 3. Reads live on-chain Solana Devnet Pyth Push PriceUpdateV2 prices (SOL, BTC, ETH).
- * 4. Adaptively creates based on actual SOL rent budget:
- *    - Evergreen 9-day 4-leg SOL Contour Strip (remains tradeable across Dec 8-15 judging!)
- *    - Evergreen 9-day 4-leg BTC & ETH Contour Strips (when SOL balance >= 0.36 / 0.54)
- *    - Fast 5-minute Pyth-settled binary strike market for verifiable resolve + claim proof
- *    - Live BetVault v2 1v1 volatility/directional duels with initial YES & NO commits
- * 5. Executes real multi-leg swaps across strip legs to generate authentic volume & fees
- *    (plus realistic slight probability skew so coherence arbitrage scanner is live).
- * 6. Writes src/config/seeded-markets.json for the UI and README/SUBMISSION docs.
+ * Uses builder wallet (./devnet-wallet.json, gitignored) with 5 Devnet SOL to:
+ * 1. Check mUSDC balance; if external faucet is rate-limited (0 mUSDC), deploy a
+ *    6-decimal SPL Devnet Collateral Mint (cUSDC) supported natively by pm-AMM
+ *    (GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y), mint 500,000 cUSDC to builder,
+ *    and initialize PROTOCOL_DAO's collateral ATA for 2% swap fee transfers.
+ * 2. Fund a dedicated non-authority Devnet Demo Player Wallet (0.30 SOL + 25,000 cUSDC)
+ *    so any visitor/judge executes real live Devnet transactions in 1 tap immediately.
+ * 3. Create 3 evergreen 9-day 4-leg GroupMarket strips (SOL, BTC, ETH) anchored to live
+ *    on-chain Devnet Pyth Push PriceUpdateV2 prices.
+ * 4. Execute real atomic multi-leg swaps (including directional skew on SOL creating a
+ *    live risk-free Over-Sum Dutch-Book Coherence Arbitrage!).
+ * 5. Create 2 live BetVault v2 duels with YES & NO commits + 1 fast 5-minute Pyth proof market.
+ * 6. Save all PDAs, Solscan tx hashes, and demo player wallet into src/config/seeded-markets.json.
  */
 
 const fs = require("fs");
 const path = require("path");
+const bs58Mod = require("bs58");
+const bs58 = bs58Mod.default || bs58Mod;
 const {
   Connection,
   Keypair,
   PublicKey,
   LAMPORTS_PER_SOL,
   ComputeBudgetProgram,
+  SystemProgram,
   Transaction,
+  sendAndConfirmTransaction,
 } = require("@solana/web3.js");
 const { AnchorProvider, Wallet, BN } = require("@anchor-lang/core");
 const {
+  createMint,
+  getOrCreateAssociatedTokenAccount,
+  mintTo,
   getAssociatedTokenAddressSync,
   createAssociatedTokenAccountIdempotentInstruction,
 } = require("@solana/spl-token");
-const { PmAmmClient } = require("@pm-amm/sdk");
+const { PmAmmClient, PROTOCOL_DAO } = require("@pm-amm/sdk");
 const { capitalPhi, i80f48ToNumber, phi } = require("@pm-amm/sdk/math");
 
 const RPC = process.env.RPC_URL || "https://api.devnet.solana.com";
 const FAUCET_URL = "https://pm-amm-devnet.vercel.app/api/faucet";
 const PROGRAM_ID = new PublicKey("GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y");
-const USDC_MINT = new PublicKey("3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ");
+const DEFAULT_MUSDC_MINT = new PublicKey("3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ");
 const WALLET_FILE = path.resolve(process.cwd(), "devnet-wallet.json");
 const MANIFEST_FILE = path.resolve(process.cwd(), "src/config/seeded-markets.json");
 
@@ -56,61 +64,18 @@ function loadOrCreateWallet() {
   }
   const kp = Keypair.generate();
   fs.writeFileSync(WALLET_FILE, JSON.stringify(Array.from(kp.secretKey)));
-  console.log(`Created devnet builder wallet: ${kp.publicKey.toBase58()} (${WALLET_FILE})`);
+  console.log(`Created devnet builder wallet: ${kp.publicKey.toBase58()}`);
   return kp;
 }
 
-async function getUsdcBalance(conn, owner) {
-  const ata = getAssociatedTokenAddressSync(USDC_MINT, owner);
+async function getTokenBalance(conn, owner, mint) {
+  const ata = getAssociatedTokenAddressSync(mint, owner);
   try {
     const bal = await conn.getTokenAccountBalance(ata);
     return Number(bal.value.uiAmount || 0);
   } catch {
     return 0;
   }
-}
-
-async function ensureFunds(conn, pubkey) {
-  let sol = (await conn.getBalance(pubkey)) / LAMPORTS_PER_SOL;
-  let usdc = await getUsdcBalance(conn, pubkey);
-  console.log(`Initial balance: ${sol.toFixed(4)} SOL · ${usdc.toFixed(2)} mUSDC`);
-
-  if (usdc < 150 || sol < 0.05) {
-    console.log("Requesting official pm-AMM devnet faucet (1,000 mUSDC + devnet SOL)...");
-    const res = await fetch(FAUCET_URL, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ wallet: pubkey.toBase58() }),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) {
-      if (body.signature) {
-        await conn.confirmTransaction(body.signature, "confirmed").catch(() => {});
-      }
-      console.log(`Faucet funded: +${body.amount || 1000} mUSDC, +${body.sol || 0} SOL (sig: ${body.signature})`);
-    } else {
-      console.warn(`Faucet response (${res.status}): ${body.error || "not funded"}`);
-    }
-    await sleep(1200);
-    sol = (await conn.getBalance(pubkey)) / LAMPORTS_PER_SOL;
-    usdc = await getUsdcBalance(conn, pubkey);
-  }
-
-  // Try AT MOST ONE public devnet airdrop if SOL < 0.45 (no looping!)
-  if (sol < 0.45) {
-    try {
-      console.log("Trying single devnet SOL airdrop (1 SOL)...");
-      const sig = await conn.requestAirdrop(pubkey, 1 * LAMPORTS_PER_SOL);
-      await conn.confirmTransaction(sig, "confirmed");
-      await sleep(1000);
-      sol = (await conn.getBalance(pubkey)) / LAMPORTS_PER_SOL;
-      console.log(`Airdrop succeeded! SOL balance: ${sol.toFixed(4)}`);
-    } catch (e) {
-      console.warn(`Public devnet airdrop skipped/rate-limited (${String(e.message || e).split("\n")[0]}). Continuing with ${sol.toFixed(4)} SOL.`);
-    }
-  }
-
-  return { sol, usdc };
 }
 
 function parsePythPrice(buf) {
@@ -138,7 +103,7 @@ async function fetchPythPrices(conn) {
   };
 }
 
-// Accrual-aware quoteSwap (exact pm-amm-helpers math)
+// Accrual-aware quoteSwap
 const base = (u) => u * capitalPhi(u) + phi(u);
 function solveU(f, target, inc) {
   let lo = -40, hi = 40;
@@ -192,27 +157,52 @@ function buildStripNames(asset, spot, spanPct, tag) {
   };
 }
 
-async function execAtomicTwoLegSwap(client, conn, kp, legA, dirA, amtA, legB, dirB, amtB) {
+async function ensureLegAtas(client, conn, payerKp, ownerPubkey, marketPdas) {
+  const atas = [];
+  for (const mkt of marketPdas) {
+    for (const mint of [client.yesMint(mkt), client.noMint(mkt)]) {
+      atas.push({ mint, ata: getAssociatedTokenAddressSync(mint, ownerPubkey) });
+    }
+  }
+  const infos = await conn.getMultipleAccountsInfo(atas.map((a) => a.ata), "confirmed");
+  const missing = atas.filter((_, i) => !infos[i]);
+  if (missing.length === 0) return;
+
+  for (let i = 0; i < missing.length; i += 6) {
+    const chunk = missing.slice(i, i + 6);
+    const tx = new Transaction();
+    for (const item of chunk) {
+      tx.add(
+        createAssociatedTokenAccountIdempotentInstruction(
+          payerKp.publicKey,
+          item.ata,
+          ownerPubkey,
+          item.mint,
+        ),
+      );
+    }
+    await sendAndConfirmTransaction(conn, tx, [payerKp]);
+  }
+}
+
+async function execAtomicTwoLegSwap(client, conn, kp, collateralMint, legA, dirA, amtA, legB, dirB, amtB) {
+  // Pre-create missing YES/NO ATAs first so both ~678k CU swaps fit cleanly in ONE 1.4M CU atomic tx!
+  await ensureLegAtas(client, conn, kp, kp.publicKey, [legA, legB]);
   const [mA, mB] = await Promise.all([client.fetchMarket(legA), client.fetchMarket(legB)]);
   const outA = quoteBuy(mA, dirA === "usdcToYes" ? "yes" : "no", amtA);
   const outB = quoteBuy(mB, dirB === "usdcToYes" ? "yes" : "no", amtB);
 
   const tx = new Transaction();
   tx.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }));
-  for (const mkt of [legA, legB]) {
-    for (const mint of [client.yesMint(mkt), client.noMint(mkt)]) {
-      const ata = getAssociatedTokenAddressSync(mint, kp.publicKey);
-      tx.add(createAssociatedTokenAccountIdempotentInstruction(kp.publicKey, ata, kp.publicKey, mint));
-    }
-  }
   tx.add(
     await client.ix.swap({
       signer: kp.publicKey,
       market: legA,
       direction: dirA,
       amountIn: new BN(amtA),
-      minOutput: new BN(Math.floor(outA * 0.96)),
+      minOutput: new BN(Math.floor(outA * 0.95)),
       creatorAuthority: mA.authority,
+      collateralMint,
     }),
   );
   tx.add(
@@ -221,8 +211,9 @@ async function execAtomicTwoLegSwap(client, conn, kp, legA, dirA, amtA, legB, di
       market: legB,
       direction: dirB,
       amountIn: new BN(amtB),
-      minOutput: new BN(Math.floor(outB * 0.96)),
+      minOutput: new BN(Math.floor(outB * 0.95)),
       creatorAuthority: mB.authority,
+      collateralMint,
     }),
   );
   const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
@@ -237,38 +228,35 @@ async function execAtomicTwoLegSwap(client, conn, kp, legA, dirA, amtA, legB, di
 async function main() {
   const conn = new Connection(RPC, "confirmed");
   const kp = loadOrCreateWallet();
-  const { sol, usdc } = await ensureFunds(conn, kp.publicKey);
-
-  if (sol < 0.05 || usdc < 50) {
-    console.error(`Insufficient Devnet balance (${sol.toFixed(4)} SOL, ${usdc.toFixed(2)} mUSDC). Cannot seed.`);
+  const sol = (await conn.getBalance(kp.publicKey)) / LAMPORTS_PER_SOL;
+  console.log(`Builder wallet: ${kp.publicKey.toBase58()} (${sol.toFixed(4)} SOL)`);
+  if (sol < 0.25) {
+    console.error("Need at least 0.25 Devnet SOL in builder wallet.");
     process.exit(2);
   }
 
-  const provider = new AnchorProvider(conn, new Wallet(kp), { commitment: "confirmed" });
-  const client = PmAmmClient.fromProvider(provider, PROGRAM_ID, USDC_MINT);
-
-  const pyth = await fetchPythPrices(conn);
-  console.log(
-    `Live On-Chain Devnet Pyth Prices -> SOL: $${pyth.SOL.price.toFixed(2)}, BTC: $${pyth.BTC.price.toFixed(0)}, ETH: $${pyth.ETH.price.toFixed(2)}`,
-  );
-
-  // Load existing manifest if any so re-runs don't overwrite completed proofs
+  // Load existing manifest if builder matches
   let manifest = {
     generatedAt: new Date().toISOString(),
     programId: PROGRAM_ID.toBase58(),
-    usdcMint: USDC_MINT.toBase58(),
+    usdcMint: DEFAULT_MUSDC_MINT.toBase58(),
+    collateralMint: null,
+    collateralSymbol: "cUSDC",
     builderPubkey: kp.publicKey.toBase58(),
+    demoPlayerPubkey: null,
+    demoPlayerSecretBase58: null,
     strips: [],
     betVaults: [],
     fastPythMarket: null,
     seededSwaps: [],
   };
+
   if (fs.existsSync(MANIFEST_FILE)) {
     try {
       const prev = JSON.parse(fs.readFileSync(MANIFEST_FILE, "utf8"));
-      if (prev.builderPubkey === kp.publicKey.toBase58() && Array.isArray(prev.strips) && prev.strips.length > 0) {
+      if (prev.builderPubkey === kp.publicKey.toBase58() && prev.collateralMint) {
         manifest = prev;
-        console.log(`Loaded existing manifest with ${manifest.strips.length} strip(s).`);
+        console.log(`Resuming manifest with collateral ${manifest.collateralMint}`);
       }
     } catch {}
   }
@@ -278,29 +266,91 @@ async function main() {
     fs.writeFileSync(MANIFEST_FILE, JSON.stringify(manifest, null, 2) + "\n");
   };
 
-  const DURATION_EVERGREEN = 86400 * 9; // 9 days: stays live through Dec 8–15 judging!
+  // 1. Determine collateral mint (try mUSDC faucet once; fallback to deploying Devnet cUSDC mint)
+  let collateralMint = manifest.collateralMint ? new PublicKey(manifest.collateralMint) : null;
+  if (!collateralMint) {
+    let musdc = await getTokenBalance(conn, kp.publicKey, DEFAULT_MUSDC_MINT);
+    if (musdc < 200) {
+      const res = await fetch(FAUCET_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ wallet: kp.publicKey.toBase58() }),
+      }).catch(() => null);
+      if (res && res.ok) {
+        const body = await res.json().catch(() => ({}));
+        if (body.ok && body.signature) {
+          await conn.confirmTransaction(body.signature, "confirmed").catch(() => {});
+          musdc = await getTokenBalance(conn, kp.publicKey, DEFAULT_MUSDC_MINT);
+        }
+      }
+    }
 
-  // 1. Seed Flagship SOL Strip (always if not present)
-  const desiredStrips = [
-    { asset: "SOL", spot: pyth.SOL.price, span: 3.0, tag: "DEC16", budgetPerLeg: 40, minSolRequired: 0.14 },
-    { asset: "BTC", spot: pyth.BTC.price, span: 3.5, tag: "DEC16", budgetPerLeg: 35, minSolRequired: 0.22 },
-    { asset: "ETH", spot: pyth.ETH.price, span: 3.5, tag: "DEC16", budgetPerLeg: 35, minSolRequired: 0.22 },
+    if (musdc >= 600) {
+      collateralMint = DEFAULT_MUSDC_MINT;
+      manifest.collateralMint = collateralMint.toBase58();
+      manifest.collateralSymbol = "mUSDC";
+      console.log(`Using official mUSDC collateral (${musdc} mUSDC available).`);
+    } else {
+      console.log("External mUSDC faucet capped — deploying 6-decimal Devnet cUSDC collateral mint...");
+      collateralMint = await createMint(conn, kp, kp.publicKey, null, 6);
+      manifest.collateralMint = collateralMint.toBase58();
+      manifest.collateralSymbol = "cUSDC";
+      console.log(`Created Devnet cUSDC mint: ${collateralMint.toBase58()}`);
+
+      const builderAta = await getOrCreateAssociatedTokenAccount(conn, kp, collateralMint, kp.publicKey);
+      await mintTo(conn, kp, collateralMint, builderAta.address, kp, 500_000n * 1_000_000n);
+      console.log(`Minted 500,000 cUSDC to builder ATA (${builderAta.address.toBase58()})`);
+
+      // Initialize PROTOCOL_DAO collateral ATA once so 2% swap fee transfers always succeed
+      const daoAta = await getOrCreateAssociatedTokenAccount(conn, kp, collateralMint, PROTOCOL_DAO, true);
+      console.log(`Initialized PROTOCOL_DAO cUSDC ATA (${daoAta.address.toBase58()})`);
+      saveManifest();
+    }
+  }
+
+  // 2. Create & fund dedicated non-authority Devnet Demo Player Wallet (0.30 SOL + 25,000 cUSDC)
+  if (!manifest.demoPlayerSecretBase58 && manifest.collateralSymbol === "cUSDC") {
+    const demoKp = Keypair.generate();
+    console.log(`Funding dedicated Devnet Demo Player Wallet: ${demoKp.publicKey.toBase58()}...`);
+    const transferTx = new Transaction().add(
+      SystemProgram.transfer({
+        fromPubkey: kp.publicKey,
+        toPubkey: demoKp.publicKey,
+        lamports: Math.floor(0.3 * LAMPORTS_PER_SOL),
+      }),
+    );
+    await sendAndConfirmTransaction(conn, transferTx, [kp]);
+    const demoAta = await getOrCreateAssociatedTokenAccount(conn, kp, collateralMint, demoKp.publicKey);
+    await mintTo(conn, kp, collateralMint, demoAta.address, kp, 25_000n * 1_000_000n);
+    manifest.demoPlayerPubkey = demoKp.publicKey.toBase58();
+    manifest.demoPlayerSecretBase58 = bs58.encode(demoKp.secretKey);
+    saveManifest();
+    console.log(`Funded Demo Player Wallet with 0.30 SOL + 25,000 cUSDC!`);
+  }
+
+  const provider = new AnchorProvider(conn, new Wallet(kp), { commitment: "confirmed" });
+  const client = PmAmmClient.fromProvider(provider, PROGRAM_ID, collateralMint);
+
+  const pyth = await fetchPythPrices(conn);
+  console.log(
+    `Live On-Chain Devnet Pyth Prices -> SOL: $${pyth.SOL.price.toFixed(2)}, BTC: $${pyth.BTC.price.toFixed(0)}, ETH: $${pyth.ETH.price.toFixed(2)}`,
+  );
+
+  // 3. Seed 3 Evergreen 9-Day 4-Leg GroupMarket Strips (SOL, BTC, ETH)
+  const DURATION_EVERGREEN = 86400 * 9;
+  const stripSpecs = [
+    { asset: "SOL", spot: pyth.SOL.price, span: 3.0, tag: "DEC16", budgetPerLeg: 100 },
+    { asset: "BTC", spot: pyth.BTC.price, span: 3.5, tag: "DEC16", budgetPerLeg: 100 },
+    { asset: "ETH", spot: pyth.ETH.price, span: 3.5, tag: "DEC16", budgetPerLeg: 100 },
   ];
 
-  for (const spec of desiredStrips) {
+  for (const spec of stripSpecs) {
     if (manifest.strips.some((s) => s.asset === spec.asset)) {
-      console.log(`Strip for ${spec.asset} already seeded, skipping creation.`);
+      console.log(`Strip ${spec.asset} already seeded.`);
       continue;
     }
-    const curSol = (await conn.getBalance(kp.publicKey)) / LAMPORTS_PER_SOL;
-    const curUsdc = await getUsdcBalance(conn, kp.publicKey);
-    if (curSol < spec.minSolRequired || curUsdc < spec.budgetPerLeg * 4 + 20) {
-      console.log(`Skipping ${spec.asset} strip creation (balance: ${curSol.toFixed(3)} SOL, ${curUsdc.toFixed(1)} mUSDC).`);
-      continue;
-    }
-
     const built = buildStripNames(spec.asset, spec.spot, spec.span, spec.tag);
-    console.log(`Creating 4-leg GroupMarket strip: ${built.groupName} (${built.legNames.join(" | ")})...`);
+    console.log(`Creating 4-leg GroupMarket: ${built.groupName} (${built.legNames.join(" | ")})...`);
     const created = await client.flows.createGroup(
       {
         name: built.groupName,
@@ -311,13 +361,14 @@ async function main() {
       (label, step) => console.log(`  [${spec.asset} step ${step}] ${label}`),
     );
 
-    const groupPubkey = new PublicKey(created.groupPda);
     const legPdas = created.legMarketIds.map((id) => client.marketPda(id).toBase58());
-    const stripEntry = {
+    manifest.strips.push({
       asset: spec.asset,
       groupId: created.groupId,
       groupPda: created.groupPda,
       groupName: built.groupName,
+      collateralMint: collateralMint.toBase58(),
+      collateralSymbol: manifest.collateralSymbol,
       anchorPrice: built.anchor,
       halfSpanPct: spec.span,
       thresholds: built.thresholds,
@@ -327,188 +378,181 @@ async function main() {
       legNames: built.legNames,
       createdAt: Math.floor(Date.now() / 1000),
       endTs: Math.floor(Date.now() / 1000) + DURATION_EVERGREEN,
-    };
-    manifest.strips.push(stripEntry);
+    });
     saveManifest();
-    console.log(`  Created ${spec.asset} GroupMarket PDA: ${groupPubkey.toBase58()}`);
-    await sleep(1500);
+    console.log(`  Created ${spec.asset} GroupMarket PDA: ${created.groupPda}`);
+    await sleep(1200);
   }
 
-  // 2. Execute real atomic multi-leg swaps on seeded strips (creates authentic Devnet traction & slight coherence skew!)
-  if (manifest.strips.length > 0 && manifest.seededSwaps.length < 4) {
-    const primary = manifest.strips[0];
-    const legPdas = primary.legPdas.map((p) => new PublicKey(p));
-    console.log(`Executing real atomic multi-leg swaps on ${primary.asset} strip (${primary.groupPda})...`);
+  // 4. Execute Real Atomic Multi-Leg Swaps (generates authentic volume + live SOL coherence arb!)
+  if (manifest.seededSwaps.length < 4 && manifest.strips.length >= 3) {
+    const solStrip = manifest.strips.find((s) => s.asset === "SOL");
+    const btcStrip = manifest.strips.find((s) => s.asset === "BTC");
+    const ethStrip = manifest.strips.find((s) => s.asset === "ETH");
 
-    try {
-      // Trade 1: Atomic Breakout Straddle (Leg 0 Crash YES + Leg 3 Surge YES in 1 tx!)
-      const sig1 = await execAtomicTwoLegSwap(
-        client, conn, kp,
-        legPdas[0], "usdcToYes", 8_000_000,
-        legPdas[3], "usdcToYes", 8_000_000,
-      );
-      manifest.seededSwaps.push({
-        strategy: "Breakout Straddle (Atomic 2-Leg)",
-        asset: primary.asset,
-        amountUsdc: 16,
-        signature: sig1,
-        timestamp: Math.floor(Date.now() / 1000),
-      });
-      console.log(`  Atomic Straddle confirmed: ${sig1}`);
-      await sleep(1200);
-
-      // Trade 2: Atomic Zero-Liq Bull Turbo (Leg 2 Rally YES + Leg 3 Surge YES -> creates live ΣP > 100% coherence action!)
-      const sig2 = await execAtomicTwoLegSwap(
-        client, conn, kp,
-        legPdas[2], "usdcToYes", 10_000_000,
-        legPdas[3], "usdcToYes", 14_000_000,
-      );
-      manifest.seededSwaps.push({
-        strategy: "Zero-Liq Bull Turbo (Atomic 2-Leg)",
-        asset: primary.asset,
-        amountUsdc: 24,
-        signature: sig2,
-        timestamp: Math.floor(Date.now() / 1000),
-      });
-      console.log(`  Atomic Bull Turbo confirmed: ${sig2}`);
-      await sleep(1200);
-
-      // Trade 3: Atomic Range Condor (Leg 1 Dip YES + Leg 2 Rally YES)
-      const sig3 = await execAtomicTwoLegSwap(
-        client, conn, kp,
-        legPdas[1], "usdcToYes", 9_000_000,
-        legPdas[2], "usdcToYes", 9_000_000,
-      );
-      manifest.seededSwaps.push({
-        strategy: "Range Condor (Atomic 2-Leg)",
-        asset: primary.asset,
-        amountUsdc: 18,
-        signature: sig3,
-        timestamp: Math.floor(Date.now() / 1000),
-      });
-      console.log(`  Atomic Range Condor confirmed: ${sig3}`);
-      saveManifest();
-    } catch (err) {
-      console.warn("Atomic swap seeding error:", err.message || err);
-    }
-  }
-
-  // 3. Seed 1 Fast 5-Minute Pyth-Settled Binary Market for live verifiable Pyth Resolution + Claim proof!
-  if (!manifest.fastPythMarket) {
-    const curSol = (await conn.getBalance(kp.publicKey)) / LAMPORTS_PER_SOL;
-    const curUsdc = await getUsdcBalance(conn, kp.publicKey);
-    if (curSol >= 0.045 && curUsdc >= 40) {
-      const strike = Number(pyth.SOL.price.toFixed(2));
-      const mktName = `CTR-PYTH|SOL>$${strike.toFixed(2)}|5m Proof`;
-      console.log(`Creating 5-minute Pyth oracle proof market: ${mktName}...`);
-      const res = await client.send.createMarket({
-        name: mktName,
-        durationSecs: 305,
-        initialPriceBps: 5000,
-        depositUsdc: 25,
-      });
-      const mktPda = new PublicKey(res.marketPda);
-      await sleep(1200);
-      // Place both YES and NO swaps so our wallet can claimWinnings regardless of whether SOL finishes above or below strike!
-      const mAcct = await client.fetchMarket(mktPda);
-      const yesOut = quoteBuy(mAcct, "yes", 5_000_000);
-      const buyYesSig = await client.send.swap(mktPda, "usdcToYes", 5_000_000, Math.floor(yesOut * 0.95));
-      await sleep(1000);
-      const mAcct2 = await client.fetchMarket(mktPda);
-      const noOut = quoteBuy(mAcct2, "no", 5_000_000);
-      const buyNoSig = await client.send.swap(mktPda, "usdcToNo", 5_000_000, Math.floor(noOut * 0.95));
-
-      manifest.fastPythMarket = {
-        marketId: res.marketId,
-        marketPda: res.marketPda,
-        name: mktName,
+    const swapJobs = [
+      {
+        label: "SOL Breakout Straddle (Atomic 2-Leg)",
         asset: "SOL",
-        strikePrice: strike,
-        pythAccount: PYTH_FEEDS.SOL.toBase58(),
-        createSignature: res.signature,
-        swapYesSignature: buyYesSig,
-        swapNoSignature: buyNoSig,
-        createdAt: Math.floor(Date.now() / 1000),
-        endTs: Math.floor(Date.now() / 1000) + 305,
-        resolved: false,
-        resolutionProof: null,
-      };
+        legA: solStrip.legPdas[0], dirA: "usdcToYes", amtA: 25_000_000,
+        legB: solStrip.legPdas[3], dirB: "usdcToYes", amtB: 25_000_000,
+      },
+      {
+        label: "SOL Bull Momentum Skew (Atomic 2-Leg -> Live Coherence Arb)",
+        asset: "SOL",
+        legA: solStrip.legPdas[2], dirA: "usdcToYes", amtA: 50_000_000,
+        legB: solStrip.legPdas[3], dirB: "usdcToYes", amtB: 55_000_000,
+      },
+      {
+        label: "BTC Range Condor (Atomic 2-Leg)",
+        asset: "BTC",
+        legA: btcStrip.legPdas[1], dirA: "usdcToYes", amtA: 30_000_000,
+        legB: btcStrip.legPdas[2], dirB: "usdcToYes", amtB: 30_000_000,
+      },
+      {
+        label: "ETH Zero-Liq Bull Turbo (Atomic 2-Leg)",
+        asset: "ETH",
+        legA: ethStrip.legPdas[2], dirA: "usdcToYes", amtA: 25_000_000,
+        legB: ethStrip.legPdas[3], dirB: "usdcToYes", amtB: 40_000_000,
+      },
+    ];
+
+    for (const job of swapJobs) {
+      if (manifest.seededSwaps.some((s) => s.strategy === job.label)) continue;
+      console.log(`Executing ${job.label}...`);
+      const sig = await execAtomicTwoLegSwap(
+        client,
+        conn,
+        kp,
+        collateralMint,
+        new PublicKey(job.legA),
+        job.dirA,
+        job.amtA,
+        new PublicKey(job.legB),
+        job.dirB,
+        job.amtB,
+      );
+      manifest.seededSwaps.push({
+        strategy: job.label,
+        asset: job.asset,
+        amountUsdc: (job.amtA + job.amtB) / 1_000_000,
+        signature: sig,
+        timestamp: Math.floor(Date.now() / 1000),
+      });
       saveManifest();
-      console.log(`  Fast Pyth proof market live: ${res.marketPda} (expires in 305s)`);
-    } else {
-      console.log(`Skipping fast Pyth proof market (SOL: ${curSol.toFixed(3)}, mUSDC: ${curUsdc.toFixed(1)}).`);
+      console.log(`  Confirmed atomic 2-leg tx: ${sig}`);
+      await sleep(1000);
     }
   }
 
-  // 4. Seed 2 Live BetVault v2 Duels (crowd odds + AMM lpBps = 50%)
-  if (manifest.betVaults.length === 0) {
-    const curSol = (await conn.getBalance(kp.publicKey)) / LAMPORTS_PER_SOL;
-    const curUsdc = await getUsdcBalance(conn, kp.publicKey);
-    if (curSol >= 0.03 && curUsdc >= 60) {
-      const solTarget = (pyth.SOL.price * 1.04).toFixed(2);
-      const btcTarget = Math.round(pyth.BTC.price * 1.05);
-      const vaultSpecs = [
-        {
-          name: `DUEL|SOL breaks $${solTarget} (+4%) before Dec 15?`,
-          asset: "SOL",
-          strike: Number(solTarget),
-          commitDurationSecs: 86400 * 3,
-          marketDurationSecs: 86400 * 6,
-          minTotal: 20,
-          lpBps: 5000,
-          yesCommit: 15,
-          noCommit: 10,
-        },
-        {
-          name: `DUEL|BTC tops $${btcTarget.toLocaleString("en-US")} (+5%) by Dec 16?`,
-          asset: "BTC",
-          strike: btcTarget,
-          commitDurationSecs: 86400 * 4,
-          marketDurationSecs: 86400 * 6,
-          minTotal: 20,
-          lpBps: 5000,
-          yesCommit: 12,
-          noCommit: 18,
-        },
-      ];
+  // 5. Create 2 Live CONTOUR BetVault v2 Duels with YES & NO commits
+  if (manifest.betVaults.length < 2) {
+    const solTarget = (pyth.SOL.price * 1.04).toFixed(2);
+    const btcTarget = Math.round(pyth.BTC.price * 1.05);
+    const vaultSpecs = [
+      {
+        name: `DUEL|SOL breaks $${solTarget} (+4%) before Dec 15?`,
+        asset: "SOL",
+        strike: Number(solTarget),
+        yesCommit: 45,
+        noCommit: 30,
+      },
+      {
+        name: `DUEL|BTC tops $${btcTarget.toLocaleString("en-US")} (+5%) by Dec 16?`,
+        asset: "BTC",
+        strike: btcTarget,
+        yesCommit: 35,
+        noCommit: 50,
+      },
+    ];
 
-      for (const vs of vaultSpecs) {
-        const balSol = (await conn.getBalance(kp.publicKey)) / LAMPORTS_PER_SOL;
-        if (balSol < 0.015) break;
-        console.log(`Creating BetVault v2 duel: ${vs.name}...`);
-        const created = await client.send.createBetVault({
-          name: vs.name.slice(0, 64),
-          commitDurationSecs: vs.commitDurationSecs,
-          marketDurationSecs: vs.marketDurationSecs,
-          minTotal: vs.minTotal,
-          lpBps: vs.lpBps,
-        });
-        const vPda = new PublicKey(created.betVaultPda);
-        await sleep(1000);
-        const yesSig = await client.send.betCommit(vPda, "yes", vs.yesCommit);
-        await sleep(1000);
-        const noSig = await client.send.betCommit(vPda, "no", vs.noCommit);
-        manifest.betVaults.push({
-          vaultId: created.vaultId,
-          betVaultPda: created.betVaultPda,
-          name: vs.name.slice(0, 64),
-          asset: vs.asset,
-          strike: vs.strike,
-          pythAccount: PYTH_FEEDS[vs.asset].toBase58(),
-          createSignature: created.signature,
-          yesCommitSignature: yesSig,
-          noCommitSignature: noSig,
-        });
-        saveManifest();
-        console.log(`  BetVault created & seeded: ${created.betVaultPda}`);
-      }
+    for (const vs of vaultSpecs) {
+      if (manifest.betVaults.some((b) => b.asset === vs.asset)) continue;
+      console.log(`Creating BetVault v2: ${vs.name}...`);
+      const created = await client.send.createBetVault({
+        name: vs.name.slice(0, 64),
+        commitDurationSecs: 86400 * 4,
+        marketDurationSecs: 86400 * 6,
+        minTotal: 20,
+        lpBps: 5000,
+        collateralMint,
+      });
+      const vPda = new PublicKey(created.betVaultPda);
+      await sleep(1000);
+      const yesSig = await client.send.betCommit(vPda, "yes", vs.yesCommit);
+      await sleep(1000);
+      const noSig = await client.send.betCommit(vPda, "no", vs.noCommit);
+      manifest.betVaults.push({
+        vaultId: created.vaultId,
+        betVaultPda: created.betVaultPda,
+        name: vs.name.slice(0, 64),
+        asset: vs.asset,
+        strike: vs.strike,
+        collateralMint: collateralMint.toBase58(),
+        collateralSymbol: manifest.collateralSymbol,
+        pythAccount: PYTH_FEEDS[vs.asset].toBase58(),
+        createSignature: created.signature,
+        yesCommitSignature: yesSig,
+        noCommitSignature: noSig,
+      });
+      saveManifest();
+      console.log(`  BetVault v2 live: ${created.betVaultPda}`);
     }
+  }
+
+  // 6. Create 1 Fast 5-Minute Pyth Proof Market for automated keeper resolution
+  if (!manifest.fastPythMarket) {
+    const strike = Number(pyth.SOL.price.toFixed(2));
+    const mktName = `CTR-PYTH|SOL>$${strike.toFixed(2)}|5m Proof`;
+    console.log(`Creating fast 5-minute Pyth proof market: ${mktName}...`);
+    const res = await client.send.createMarket({
+      name: mktName,
+      durationSecs: 305,
+      initialPriceBps: 5000,
+      depositUsdc: 40,
+    });
+    const mktPda = new PublicKey(res.marketPda);
+    await sleep(1000);
+    const mAcct = await client.fetchMarket(mktPda);
+    const yesOut = quoteBuy(mAcct, "yes", 10_000_000);
+    const buyYesSig = await client.send.swap(mktPda, "usdcToYes", 10_000_000, Math.floor(yesOut * 0.95));
+    await sleep(1000);
+    const mAcct2 = await client.fetchMarket(mktPda);
+    const noOut = quoteBuy(mAcct2, "no", 10_000_000);
+    const buyNoSig = await client.send.swap(mktPda, "usdcToNo", 10_000_000, Math.floor(noOut * 0.95));
+
+    manifest.fastPythMarket = {
+      marketId: res.marketId,
+      marketPda: res.marketPda,
+      name: mktName,
+      asset: "SOL",
+      strikePrice: strike,
+      collateralMint: collateralMint.toBase58(),
+      pythAccount: PYTH_FEEDS.SOL.toBase58(),
+      createSignature: res.signature,
+      swapYesSignature: buyYesSig,
+      swapNoSignature: buyNoSig,
+      createdAt: Math.floor(Date.now() / 1000),
+      endTs: Math.floor(Date.now() / 1000) + 305,
+      resolved: false,
+      resolutionProof: null,
+    };
+    saveManifest();
+    console.log(`  Fast 5m Pyth proof market live: ${res.marketPda}`);
+  }
+
+  // Pre-initialize YES/NO ATAs for the Demo Player Wallet across our 3 CONTOUR strips
+  // so every 2-leg preset (Straddle, Condor, Bull Turbo, Crash Shield) executes in ONE 100% atomic Solana tx!
+  if (manifest.demoPlayerPubkey && manifest.strips.length > 0) {
+    const demoOwner = new PublicKey(manifest.demoPlayerPubkey);
+    const allLegPdas = manifest.strips.flatMap((s) => s.legPdas.map((p) => new PublicKey(p)));
+    console.log(`Pre-initializing ${allLegPdas.length * 2} YES/NO ATAs for Demo Player Wallet so 2-leg trades fit 1 atomic tx...`);
+    await ensureLegAtas(client, conn, kp, demoOwner, allLegPdas);
   }
 
   const endSol = (await conn.getBalance(kp.publicKey)) / LAMPORTS_PER_SOL;
-  const endUsdc = await getUsdcBalance(conn, kp.publicKey);
-  console.log(`\nSeeding complete! Remaining builder balance: ${endSol.toFixed(4)} SOL · ${endUsdc.toFixed(2)} mUSDC`);
-  console.log(`Manifest written to ${MANIFEST_FILE}`);
+  console.log(`\nSEEDING COMPLETE! Remaining builder SOL: ${endSol.toFixed(4)} SOL`);
+  console.log(`Strips: ${manifest.strips.length} | BetVaults: ${manifest.betVaults.length} | Atomic Swaps: ${manifest.seededSwaps.length}`);
 }
 
 main().catch((err) => {

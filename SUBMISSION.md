@@ -34,15 +34,19 @@ Atomic multi-leg composability: executing 2–4 Gaussian AMM swaps + ATA initial
 
 ---
 
-## 3. Optional Extra On-Chain Seeding (Once Devnet Faucet Resets)
-A gitignored Devnet builder keypair was initialized locally at `./devnet-wallet.json`:
-- **Builder Pubkey:** `NVCXZMUjVHfFXqBZjq5cu86WWZWNWeRQfTwoYwrrNg3`
-- When `https://pm-amm-devnet.vercel.app/api/faucet` resets its daily cap (or if you send `~0.3 Devnet SOL` from `https://faucet.solana.com` + `mUSDC` to `NVCXZMUjVHfFXqBZjq5cu86WWZWNWeRQfTwoYwrrNg3`), run:
-  ```bash
-  npm run seed:devnet
-  # Wait 5 minutes for the fast Pyth proof market to mature, then resolve & claim on-chain:
-  npm run keeper:pyth
-  ```
+## 3. Live On-Chain Devnet Deployment Proof (Authoritative)
+All transactions below were deployed and confirmed on Solana Devnet under `pm-AMM` (`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`):
+- **CONTOUR Collateral (`cUSDC`):** [`Dcxozy5tAVd1assBCfunBdQba9HaxYLVy1oxBasfpFp7`](https://solscan.io/account/Dcxozy5tAVd1assBCfunBdQba9HaxYLVy1oxBasfpFp7?cluster=devnet)
+- **Evergreen 9-Day 4-Leg `CTR|SOL` Strip:** [`6WfmuvZ347C45x9gP2Nt4a7KCwvUNPVtXwjfA5YyfLtJ`](https://solscan.io/account/6WfmuvZ347C45x9gP2Nt4a7KCwvUNPVtXwjfA5YyfLtJ?cluster=devnet)
+- **Evergreen 9-Day 4-Leg `CTR|BTC` Strip:** [`9HEh5NyMsEGF1Mm6aSFXruvJKsA3VvKK2WEsyShnCSPo`](https://solscan.io/account/9HEh5NyMsEGF1Mm6aSFXruvJKsA3VvKK2WEsyShnCSPo?cluster=devnet)
+- **Evergreen 9-Day 4-Leg `CTR|ETH` Strip:** [`7RzvFBLxsjAauavekt6hH4hyRWufJAsnsiTBgfxG8PFH`](https://solscan.io/account/7RzvFBLxsjAauavekt6hH4hyRWufJAsnsiTBgfxG8PFH?cluster=devnet)
+- **Live Atomic 2-Leg Swaps:**
+  - SOL Breakout Straddle: [`4rmavtmd…`](https://solscan.io/tx/4rmavtmdUYRRrwGH2AKTfFKnncMatH5QsMvsABsPGBNp5S8K7o8vtYg9dUst7RiL5329DGGhBE1TnZCVjjrEhbPK?cluster=devnet)
+  - SOL Bull Momentum Skew: [`3JRKrPEF…`](https://solscan.io/tx/3JRKrPEFj3FG6fUKRstqBWty9wQstxUPN58UP1JMDxgt1JpvpkzczhMdt6YqcvwAcGHuBQQvo9xNDeaF1uLjdyXy?cluster=devnet)
+  - BTC Range Condor: [`5zt2UfCh…`](https://solscan.io/tx/5zt2UfChKQfpyapN2x5NRT1jibjQpunyU32wGGoaBGAYDT8t2EDY18iZ3ZNgKtYE1xxpxoMgnaKTd6ZaXjh2KDTE?cluster=devnet)
+  - ETH Zero-Liq Bull Turbo: [`3mMCTins…`](https://solscan.io/tx/3mMCTins7upi7BvWSFnj4hvEhRmGXuLpmaMtsxDj488NtDyf6BmbMyFqXT9GEZS1cDi1x4dS9fqMgjSXae9xuUd?cluster=devnet)
+- **Live `BetVault v2` Duels:** [`2Fw4SKhj…`](https://solscan.io/account/2Fw4SKhjwkhRe7VskpbNbN4swL9C56ZsMMYdrcLx2Pdk?cluster=devnet) (SOL) · [`2mxFi5QX…`](https://solscan.io/account/2mxFi5QXVuz9ptqmWnPXGYovFW5eGsRH5JCgsnCMVoaK?cluster=devnet) (BTC)
+- **Pre-Funded Judge Demo Player Wallet:** `HqaBodJpCgBEAUAZngpsZiBHfa3q5ZfXfL5HypdHmMfR` (`25,000 cUSDC + 0.30 SOL`, 24 YES/NO ATAs pre-initialized for instant 1-tx atomic swaps!)
 
 ---
 

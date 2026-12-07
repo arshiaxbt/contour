@@ -71,21 +71,24 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
   }, [leg, lpDepositUsdc]);
 
   const handleDepositLp = async () => {
-    if (!wallet.client || !leg) return;
+    if (!leg) return;
+    const mintClient = wallet.clientForMint(leg.market.collateralMint);
+    if (!mintClient) return;
     setDepositing(true);
     setLpMsg(null);
     try {
+      const sym = wallet.activeCollateralSymbol;
       if ((wallet.balances?.usdc ?? 0) < lpDepositUsdc) {
         setLpMsg({
           ok: false,
-          text: `Need ${lpDepositUsdc} mUSDC to deposit LP on-chain (wallet has ${(wallet.balances?.usdc ?? 0).toFixed(2)} mUSDC). LP math simulation above is live against real Devnet reserves.`,
+          text: `Need ${lpDepositUsdc} ${sym} to deposit LP on-chain (wallet has ${(wallet.balances?.usdc ?? 0).toFixed(2)} ${sym}). LP math simulation above is live against real Devnet reserves.`,
         });
         return;
       }
-      const sig = await wallet.client.send.depositLiquidity(leg.marketPda, lpDepositUsdc);
+      const sig = await mintClient.send.depositLiquidity(leg.marketPda, lpDepositUsdc);
       setLpMsg({
         ok: true,
-        text: `Deposited ${lpDepositUsdc} mUSDC LP into ${leg.shortLabel}!`,
+        text: `Deposited ${lpDepositUsdc} ${sym} LP into ${leg.shortLabel}!`,
         tx: sig,
       });
       await Promise.all([wallet.refreshBalances(), onAfterLpChange()]);

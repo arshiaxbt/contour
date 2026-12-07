@@ -26,6 +26,7 @@ interface AtomicExecutionTicketProps {
   coherence: CoherenceArbAnalysis | null;
   walletReady: boolean;
   usdcBalance: number;
+  collateralSymbol: string;
   faucetError: string | null;
   executing: boolean;
   lastResult: {
@@ -52,6 +53,7 @@ export function AtomicExecutionTicket({
   coherence,
   walletReady,
   usdcBalance,
+  collateralSymbol,
   faucetError,
   executing,
   lastResult,
@@ -108,7 +110,11 @@ export function AtomicExecutionTicket({
               TOTAL STAKE (MAX RISK)
             </span>
             <span className="font-mono-num text-[#8A94A6]">
-              WALLET: <strong className="text-[#E6EAF2]">{usdcBalance.toFixed(2)} mUSDC</strong>
+              WALLET:{" "}
+              <strong className="text-[#E6EAF2]">
+                {usdcBalance.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{" "}
+                {collateralSymbol}
+              </strong>
             </span>
           </div>
           <div className="mt-1 flex items-center rounded-[3px] border border-[#2C3545] bg-[#08090C] px-2.5 py-1.5 focus-within:border-[#00E599]">
@@ -122,7 +128,7 @@ export function AtomicExecutionTicket({
               className="w-full bg-transparent font-mono-num text-[16px] font-bold text-[#E6EAF2] focus:outline-none"
             />
             <span className="font-mono-num text-[11px] font-semibold text-[#8A94A6]">
-              mUSDC
+              {collateralSymbol}
             </span>
           </div>
           <div className="mt-1.5 grid grid-cols-5 gap-1">
