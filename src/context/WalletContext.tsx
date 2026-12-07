@@ -8,7 +8,6 @@ import {
   useWallet,
 } from "@solana/wallet-adapter-react";
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
-import { PhantomWalletAdapter, SolflareWalletAdapter } from "@solana/wallet-adapter-wallets";
 import seededManifestRaw from "../config/seeded-markets.json";
 import {
   BURNER_STORAGE_KEY,
@@ -28,6 +27,7 @@ import {
   resetBurner,
   type WalletBalances,
 } from "../lib/burner";
+import { deriveWsEndpoint } from "../lib/pyth-onchain";
 
 interface SeededManifestLike {
   collateralMint?: string | null;
@@ -40,6 +40,9 @@ const SEEDED_CUSDC_MINT = seededManifest.collateralMint
   ? new PublicKey(seededManifest.collateralMint)
   : null;
 const DEMO_PLAYER_SECRET = seededManifest.demoPlayerSecretBase58 || null;
+
+// Native Wallet Standard auto-detects Phantom, Solflare, Backpack, OKX, Coinbase with 0 legacy adapter bloat
+const EMPTY_WALLETS: never[] = [];
 
 export type WalletMode = "burner" | "adapter";
 export type BurnerStatus = "loading" | "funding" | "ready" | "error";
@@ -101,13 +104,19 @@ function UnifiedWalletInner({
     setActiveCollateralSymbol(symbol);
   }, []);
 
-  const connection = useMemo(() => new Connection(rpcUrl, "confirmed"), [rpcUrl]);
+  const connection = useMemo(
+    () =>
+      new Connection(rpcUrl, {
+        commitment: "confirmed",
+        wsEndpoint: deriveWsEndpoint(rpcUrl),
+      }),
+    [rpcUrl],
+  );
   const readClient = useMemo(
     () => PmAmmClient.readOnly(connection, DEVNET_PROGRAM_ID, activeCollateralMint),
     [connection, activeCollateralMint],
   );
 
-  // Load or initialize Devnet burner (defaults to funded Demo Player wallet so judges trade live immediately)
   useEffect(() => {
     setBurnerKp(loadOrCreateBurner(BURNER_STORAGE_KEY, DEMO_PLAYER_SECRET));
   }, []);
@@ -125,7 +134,12 @@ function UnifiedWalletInner({
   const clientForMint = useCallback(
     (mint: PublicKey): PmAmmClient | null => {
       if (mode === "adapter") {
-        if (!adapter.connected || !adapter.publicKey || !adapter.signTransaction || !adapter.signAllTransactions) {
+        if (
+          !adapter.connected ||
+          !adapter.publicKey ||
+          !adapter.signTransaction ||
+          !adapter.signAllTransactions
+        ) {
           return null;
         }
         const anchorWallet = {
@@ -156,7 +170,7 @@ function UnifiedWalletInner({
   );
   const activePubkey = mode === "adapter" && adapter.publicKey ? adapter.publicKey : burnerPubkey;
 
-  // Ensure burner is funded; if an old empty localStorage burner has 0 SOL & 0 collateral, auto-upgrade to funded demo player
+  // Single mount balance & faucet check for burner mode (deduplicates startup RPCs)
   useEffect(() => {
     if (!burnerKp) return;
     let cancelled = false;
@@ -189,7 +203,7 @@ function UnifiedWalletInner({
     return () => {
       cancelled = true;
     };
-  }, [connection, burnerKp, activeCollateralMint]);
+  }, [connection, burnerKp, activeCollateralMint, mode]);
 
   const refreshBalances = useCallback(async () => {
     if (!activePubkey) return;
@@ -206,8 +220,11 @@ function UnifiedWalletInner({
     }
   }, [connection, activePubkey, activeCollateralMint]);
 
+  // Only fetch separately for adapter mode; burner mode already fetches in ensureBurnerFunded above
   useEffect(() => {
-    void refreshBalances();
+    if (mode === "adapter") {
+      void refreshBalances();
+    }
   }, [refreshBalances, mode]);
 
   const requestFaucetTopup = useCallback(async () => {
@@ -297,14 +314,9 @@ export function UnifiedWalletProvider({ children }: { children: React.ReactNode 
     setRpcUrlState(getActiveRpcUrl());
   }, []);
 
-  const wallets = useMemo(
-    () => [new SolflareWalletAdapter(), new PhantomWalletAdapter()],
-    [],
-  );
-
   return (
     <ConnectionProvider endpoint={rpcUrl}>
-      <WalletProvider wallets={wallets} autoConnect={false}>
+      <WalletProvider wallets={EMPTY_WALLETS} autoConnect={false}>
         <WalletModalProvider>
           <UnifiedWalletInner rpcUrl={rpcUrl} updateRpcUrl={updateRpcUrl}>
             {children}

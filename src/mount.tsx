@@ -1,5 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import "@solana/wallet-adapter-react-ui/styles.css";
 import "./index.css";
 import { UnifiedWalletProvider } from "./context/WalletContext";
 import { App } from "./App";

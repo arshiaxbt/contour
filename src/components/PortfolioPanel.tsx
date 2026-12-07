@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ExternalLink, Loader2 } from "lucide-react";
 import type { MarketAccount } from "@pm-amm/sdk";
 import seededManifestRaw from "../config/seeded-markets.json";
@@ -11,8 +11,9 @@ import {
   type SupportedAsset,
 } from "../lib/constants";
 import type { StripLegDescriptor } from "../lib/contour-strips";
-import { decodeOnChainName, quoteSwap } from "../lib/pm-amm-helpers";
+import { decodeOnChainName, quoteSwapMemoized } from "../lib/pm-amm-helpers";
 import type { PythOnChainPrice } from "../lib/pyth-onchain";
+import type { RedeemPairSpec } from "../lib/atomic-bundler";
 
 export interface HeldLegPosition {
   id: string;
@@ -56,20 +57,26 @@ const fastProof = (seededManifestRaw as { fastPythMarket?: FastProofLike | null 
 
 interface PortfolioPanelProps {
   positions: HeldLegPosition[];
+  redeemablePairs: RedeemPairSpec[];
   sessionTrades: SessionTradeRecord[];
   pythPrices: Record<SupportedAsset, PythOnChainPrice | null>;
   resolvedProofMarkets: Array<{ pda: string; asset: SupportedAsset; market: MarketAccount }>;
   onSellPosition: (pos: HeldLegPosition) => Promise<void>;
   onClaimPosition: (pos: HeldLegPosition) => Promise<void>;
+  onFlattenAll: () => Promise<void>;
+  onRedeemPairs: () => Promise<void>;
 }
 
 export function PortfolioPanel({
   positions,
+  redeemablePairs,
   sessionTrades,
   pythPrices,
   resolvedProofMarkets,
   onSellPosition,
   onClaimPosition,
+  onFlattenAll,
+  onRedeemPairs,
 }: PortfolioPanelProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -82,67 +89,120 @@ export function PortfolioPanel({
     }
   };
 
+  // Memoize live mark-to-market exit valuations across held positions
+  const valuedPositions = useMemo(() => {
+    return positions.map((pos) => {
+      let exitVal = 0;
+      const { resolved, expired, winner, price } = pos.leg.state;
+      if (!resolved && !expired && pos.tokensRaw > 1000) {
+        try {
+          const q = quoteSwapMemoized(
+            pos.leg.marketPda.toBase58(),
+            pos.leg.market,
+            pos.side === "yes" ? "yesToUsdc" : "noToUsdc",
+            pos.tokensRaw,
+          );
+          exitVal = q.out / USDC_MICRO;
+        } catch {
+          exitVal = pos.tokens * (pos.side === "yes" ? price : 1 - price);
+        }
+      } else if (resolved) {
+        exitVal = winner === pos.side ? pos.tokens : 0;
+      } else if (expired) {
+        // Expired but awaiting Pyth oracle resolution: show pre-expiry implied estimate
+        exitVal = pos.tokens * (pos.side === "yes" ? price : 1 - price);
+      }
+      return { pos, exitVal };
+    });
+  }, [positions]);
+
+  const totalExitValue = valuedPositions.reduce((s, v) => s + v.exitVal, 0);
+  const openLiveTradeableCount = positions.filter(
+    (p) => !p.simulated && !p.leg.state.resolved && !p.leg.state.expired,
+  ).length;
+  const totalPairUsdc = redeemablePairs.reduce((s, p) => s + p.pairRaw / USDC_MICRO, 0);
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#1D222D]">
-      {/* Left 8 Cols: Open Positions & Recent Fills Table */}
+      {/* Left 8 Cols: Action Bar, Open Positions & Recent Fills Table */}
       <div className="lg:col-span-8 flex flex-col divide-y divide-[#1D222D]">
+        {/* Portfolio Action Bar (Flatten All + Zero-Fee Redeem Pairs) */}
+        {(positions.length > 0 || redeemablePairs.length > 0) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0D1016] px-4 py-2 text-[11.5px]">
+            <div className="flex items-center gap-3 font-num">
+              <span className="font-sans text-[#8E96A4]">Est. exit value</span>
+              <span className="font-semibold text-[#2BD47D]">${totalExitValue.toFixed(2)}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {redeemablePairs.length > 0 && (
+                <button
+                  type="button"
+                  disabled={busyId !== null}
+                  onClick={() => void handleAction("redeem-pairs", onRedeemPairs)}
+                  className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#2BD47D]/15 px-2.5 py-1 text-[11px] font-semibold text-[#2BD47D] hover:bg-[#2BD47D]/25 disabled:opacity-40"
+                >
+                  {busyId === "redeem-pairs" && <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />}
+                  Redeem pairs (${totalPairUsdc.toFixed(2)} · 0% fee)
+                </button>
+              )}
+              {openLiveTradeableCount >= 2 && (
+                <button
+                  type="button"
+                  disabled={busyId !== null}
+                  onClick={() => void handleAction("flatten-all", onFlattenAll)}
+                  className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#F0445A]/45 bg-[#F0445A]/12 px-2.5 py-1 text-[11px] font-medium text-[#FF5C70] hover:bg-[#F0445A]/22 disabled:opacity-40"
+                >
+                  {busyId === "flatten-all" && <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />}
+                  Flatten all ({openLiveTradeableCount} legs)
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="overflow-x-auto">
           {positions.length === 0 ? (
-            <div className="px-4 py-8 text-center text-[12px] text-[#5C6472]">
+            <div className="px-4 py-8 text-center text-[12px] text-[#7A8394]">
               No open outcome positions. Pick a strategy above and execute an atomic bundle to open
               positions on Solana Devnet.
             </div>
           ) : (
             <table className="w-full text-left text-[12px]">
-              <thead className="border-b border-[#1D222D] text-[11px] font-medium text-[#5C6472]">
+              <thead className="border-b border-[#1D222D] text-[11px] font-medium text-[#7A8394]">
                 <tr>
-                  <th className="px-4 py-2 font-medium">Outcome</th>
-                  <th className="px-3 py-2 font-medium">Side</th>
-                  <th className="px-3 py-2 text-right font-medium">Shares</th>
-                  <th className="px-3 py-2 text-right font-medium">Exit value</th>
-                  <th className="px-4 py-2 text-right font-medium">Action</th>
+                  <th scope="col" className="px-4 py-2 font-medium">Outcome</th>
+                  <th scope="col" className="px-3 py-2 font-medium">Side</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Shares</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Exit value</th>
+                  <th scope="col" className="px-4 py-2 text-right font-medium">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1D222D]/60">
-                {positions.map((pos) => {
-                  let exitVal = 0;
-                  if (!pos.leg.state.resolved && !pos.leg.state.expired && pos.tokensRaw > 1000) {
-                    try {
-                      const q = quoteSwap(
-                        pos.leg.market,
-                        pos.side === "yes" ? "yesToUsdc" : "noToUsdc",
-                        pos.tokensRaw,
-                      );
-                      exitVal = q.out / USDC_MICRO;
-                    } catch {
-                      exitVal =
-                        pos.tokens *
-                        (pos.side === "yes" ? pos.leg.state.price : 1 - pos.leg.state.price);
-                    }
-                  } else if (pos.leg.state.resolved) {
-                    exitVal = pos.leg.state.winner === pos.side ? pos.tokens : 0;
-                  }
-
+                {valuedPositions.map(({ pos, exitVal }) => {
                   const isBusy = busyId === pos.id;
+                  const { resolved, expired, winner } = pos.leg.state;
+                  const isWinner = resolved && winner === pos.side;
+                  const isLoser = resolved && winner !== pos.side;
+
                   return (
                     <tr key={pos.id} className="hover:bg-[#141821]">
                       <td className="px-4 py-2.5">
                         <div className="flex items-center gap-2">
                           <span className="font-medium text-[#F3F5F8]">{pos.leg.label}</span>
                           {pos.simulated && (
-                            <span className="rounded-[3px] bg-[#4C8DFF]/15 px-1.5 py-0.5 text-[10px] text-[#4C8DFF]">
+                            <span className="rounded-[3px] bg-[#4C8DFF]/18 px-1.5 py-0.5 text-[10px] text-[#9BC0FF]">
                               Simulated
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-[#5C6472]">{pos.stripTitle}</div>
+                        <div className="text-[11px] text-[#7A8394]">{pos.stripTitle}</div>
                       </td>
                       <td className="px-3 py-2.5">
                         <span
                           className={`rounded-[3px] px-1.5 py-0.5 text-[10.5px] font-medium ${
                             pos.side === "yes"
                               ? "bg-[#2BD47D]/15 text-[#2BD47D]"
-                              : "bg-[#F0445A]/15 text-[#F0445A]"
+                              : "bg-[#F0445A]/15 text-[#FF5C70]"
                           }`}
                         >
                           {pos.side === "yes" ? "Yes" : "No"}
@@ -151,26 +211,40 @@ export function PortfolioPanel({
                       <td className="px-3 py-2.5 text-right font-num text-[#F3F5F8]">
                         {pos.tokens.toFixed(2)}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-num font-medium text-[#2BD47D]">
+                      <td
+                        className={`px-3 py-2.5 text-right font-num font-medium ${
+                          isLoser ? "text-[#7A8394]" : "text-[#2BD47D]"
+                        }`}
+                      >
                         ${exitVal.toFixed(2)}
                       </td>
                       <td className="px-4 py-2.5 text-right">
-                        {pos.leg.state.resolved ? (
+                        {isWinner ? (
                           <button
+                            type="button"
                             disabled={isBusy || pos.simulated}
                             onClick={() => void handleAction(pos.id, () => onClaimPosition(pos))}
                             className="rounded-[4px] bg-[#2BD47D] px-2.5 py-1 text-[11px] font-semibold text-[#08120C] hover:bg-[#35de87] disabled:opacity-40"
                           >
-                            {isBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : "Claim"}
+                            {isBusy ? (
+                              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                            ) : (
+                              `Claim $${exitVal.toFixed(2)}`
+                            )}
                           </button>
+                        ) : isLoser ? (
+                          <span className="font-num text-[11px] text-[#7A8394]">Settled ($0)</span>
+                        ) : expired ? (
+                          <span className="text-[11px] text-[#7A8394]">Awaiting resolve</span>
                         ) : (
                           <button
+                            type="button"
                             disabled={isBusy}
                             onClick={() => void handleAction(pos.id, () => onSellPosition(pos))}
-                            className="rounded-[4px] border border-[#252C3A] bg-[#161A23] px-2.5 py-1 text-[11px] text-[#D6DBE5] hover:border-[#F0445A]/60 hover:text-[#F0445A]"
+                            className="rounded-[4px] border border-[#252C3A] bg-[#161A23] px-2.5 py-1 text-[11px] text-[#D6DBE5] hover:border-[#F0445A]/60 hover:text-[#FF5C70]"
                           >
                             {isBusy ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
+                              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                             ) : pos.simulated ? (
                               "Remove"
                             ) : (
@@ -190,7 +264,7 @@ export function PortfolioPanel({
         {/* Recent Session Fills */}
         {sessionTrades.length > 0 && (
           <div className="px-4 py-2.5">
-            <div className="text-[11px] font-medium text-[#5C6472] mb-1.5">Recent fills</div>
+            <div className="text-[11px] font-medium text-[#7A8394] mb-1.5">Recent fills</div>
             <div className="space-y-1.5">
               {sessionTrades.map((tr) => (
                 <div
@@ -245,10 +319,10 @@ export function PortfolioPanel({
                     className="inline-flex items-center gap-1.5 text-[#8E96A4] hover:text-[#F3F5F8]"
                   >
                     <span className="font-medium text-[#D6DBE5]">{cfg.symbol}</span>
-                    <span className="font-num text-[11px] text-[#5C6472]">
+                    <span className="font-num text-[11px] text-[#7A8394]">
                       {shortenAddr(cfg.account.toBase58(), 4)}
                     </span>
-                    <ExternalLink className="h-3 w-3 text-[#5C6472]" aria-hidden="true" />
+                    <ExternalLink className="h-3 w-3 text-[#7A8394]" aria-hidden="true" />
                   </a>
                   <span className="font-num font-medium text-[#F3F5F8]">
                     {p
@@ -256,7 +330,7 @@ export function PortfolioPanel({
                           minimumFractionDigits: cfg.decimals,
                           maximumFractionDigits: cfg.decimals,
                         })}`
-                      : "—"}
+                      : "--"}
                   </span>
                 </div>
               );

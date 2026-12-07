@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { useUnifiedWallet } from "../context/WalletContext";
@@ -27,6 +27,15 @@ export function CreateStripModal({
   const [creating, setCreating] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !creating) onClose();
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [open, creating, onClose]);
 
   if (!open) return null;
 
@@ -73,11 +82,25 @@ export function CreateStripModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-lg rounded-[8px] border border-[#252C3A] bg-[#0F1218] p-5 shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !creating) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="create-strip-title"
+        className="w-full max-w-lg rounded-[8px] border border-[#252C3A] bg-[#0F1218] p-5 shadow-2xl overscroll-contain"
+      >
         <div className="flex items-center justify-between pb-3 border-b border-[#1D222D]">
-          <h2 className="text-[14px] font-semibold text-[#F3F5F8]">Deploy 4-leg outcome strip</h2>
+          <h2 id="create-strip-title" className="text-[14px] font-semibold text-[#F3F5F8]">
+            Deploy 4-leg outcome strip
+          </h2>
           <button
+            type="button"
+            disabled={creating}
             onClick={onClose}
             aria-label="Close modal"
             className="text-[#8E96A4] hover:text-[#F3F5F8]"
@@ -149,7 +172,7 @@ export function CreateStripModal({
         </div>
 
         <div className="mt-4 rounded-[6px] border border-[#1D222D] bg-[#0B0D11] p-3 text-[11.5px]">
-          <div className="text-[#5C6472]">On-chain strike bands anchored to Pyth spot</div>
+          <div className="text-[#7A8394]">On-chain strike bands anchored to Pyth spot</div>
           <div className="mt-2 grid grid-cols-2 gap-1.5 font-num text-[#D6DBE5]">
             {preview.legNames.map((ln, idx) => (
               <div key={idx} className="truncate">
@@ -160,22 +183,27 @@ export function CreateStripModal({
         </div>
 
         {progress && (
-          <p className="mt-3 font-num text-[11.5px] text-[#4C8DFF]">{progress}</p>
+          <p role="status" aria-live="polite" className="mt-3 font-num text-[11.5px] text-[#4C8DFF]">
+            {progress}
+          </p>
         )}
         {error && (
-          <p role="alert" className="mt-3 text-[11.5px] text-[#F0445A]">
+          <p role="alert" className="mt-3 text-[11.5px] text-[#FF5C70]">
             {error}
           </p>
         )}
 
         <div className="mt-5 flex justify-end gap-2">
           <button
+            type="button"
+            disabled={creating}
             onClick={onClose}
             className="rounded-[5px] border border-[#252C3A] px-3.5 py-1.5 text-[12px] text-[#8E96A4] hover:text-[#F3F5F8]"
           >
             Cancel
           </button>
           <button
+            type="button"
             disabled={creating}
             onClick={() => void handleLaunch()}
             className="inline-flex items-center gap-1.5 rounded-[5px] bg-[#2BD47D] px-4 py-1.5 text-[12px] font-semibold text-[#08120C] hover:bg-[#35de87] disabled:opacity-50"

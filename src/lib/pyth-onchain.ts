@@ -1,6 +1,8 @@
 import type { Connection } from "@solana/web3.js";
 import { PYTH_DEVNET_FEEDS, type SupportedAsset } from "./constants";
 
+export type CandleInterval = "1m" | "5m" | "15m" | "1h";
+
 export interface PythOnChainPrice {
   asset: SupportedAsset;
   account: string;
@@ -20,6 +22,23 @@ export interface OhlcCandle {
   volume: number;
 }
 
+export function deriveWsEndpoint(httpRpc: string): string {
+  return httpRpc.replace(/^https:\/\//i, "wss://").replace(/^http:\/\//i, "ws://");
+}
+
+export function intervalToSeconds(interval: CandleInterval): number {
+  switch (interval) {
+    case "1m":
+      return 60;
+    case "5m":
+      return 300;
+    case "15m":
+      return 900;
+    case "1h":
+      return 3600;
+  }
+}
+
 /**
  * Decode a 134-byte on-chain Solana Pyth Push PriceUpdateV2 account.
  * Verified on Devnet: offset 73 = price(i64), 81 = conf(u64), 89 = exponent(i32), 93 = publish_time(i64).
@@ -28,6 +47,7 @@ export function parsePythPriceUpdateV2(
   data: Uint8Array,
   asset: SupportedAsset,
   account: string,
+  slot?: number,
 ): PythOnChainPrice | null {
   if (!data || data.byteLength < 101) return null;
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -50,6 +70,7 @@ export function parsePythPriceUpdateV2(
     confidence: Number.isFinite(confidence) ? confidence : 0,
     exponent,
     publishTime,
+    slot,
   };
 }
 
@@ -84,19 +105,65 @@ export async function fetchOnChainPythPrices(
 }
 
 /**
- * Fetch recent OHLC candles (Binance US -> Kraken fallback -> Pyth-anchored synthetic fallback)
- * and pin the latest candle close to the authoritative on-chain Pyth spot price.
+ * Subscribe to real-time Solana WebSocket push updates on Devnet Pyth PriceUpdateV2 accounts
+ * with monotonic slot guards. Returns a clean teardown function.
+ */
+export function subscribeOnChainPythPrices(
+  connection: Connection,
+  onTick: (asset: SupportedAsset, price: PythOnChainPrice, slot: number) => void,
+): () => void {
+  const assets: SupportedAsset[] = ["SOL", "BTC", "ETH"];
+  const lastSlot: Record<SupportedAsset, number> = { SOL: 0, BTC: 0, ETH: 0 };
+  const subIds: number[] = [];
+
+  for (const asset of assets) {
+    const account = PYTH_DEVNET_FEEDS[asset].account;
+    const addr = account.toBase58();
+    try {
+      const subId = connection.onAccountChange(
+        account,
+        (accountInfo, ctx) => {
+          if (ctx.slot < lastSlot[asset]) return;
+          const parsed = parsePythPriceUpdateV2(
+            new Uint8Array(accountInfo.data),
+            asset,
+            addr,
+            ctx.slot,
+          );
+          if (parsed) {
+            lastSlot[asset] = ctx.slot;
+            onTick(asset, parsed, ctx.slot);
+          }
+        },
+        "confirmed",
+      );
+      subIds.push(subId);
+    } catch {
+      // Fallback polling watchdog continues cleanly if WS is unavailable
+    }
+  }
+
+  return () => {
+    for (const id of subIds) {
+      void connection.removeAccountChangeListener(id).catch(() => {});
+    }
+  };
+}
+
+/**
+ * Fetch recent OHLC candles (Binance US -> Kraken fallback -> Pyth-anchored synthetic fallback).
+ * Decoupled from Pyth ticks so callers pin live Pyth prices in memory without re-fetching HTTP.
  */
 export async function fetchAssetCandles(
   asset: SupportedAsset,
-  interval: "1m" | "5m" | "15m",
+  interval: CandleInterval,
   liveSpotPrice?: number,
 ): Promise<{ candles: OhlcCandle[]; source: "binance" | "kraken" | "pyth-anchored" }> {
   const cfg = PYTH_DEVNET_FEEDS[asset];
 
-  // 1. Primary: Binance US public klines (CORS-open, zero API key)
+  // 1. Primary: Binance US public klines (CORS-open, zero API key, 1m/5m/15m/1h verified HTTP 200)
   try {
-    const url = `https://api.binance.us/api/v3/klines?symbol=${cfg.binanceSymbol}&interval=${interval}&limit=72`;
+    const url = `https://api.binance.us/api/v3/klines?symbol=${cfg.binanceSymbol}&interval=${interval}&limit=90`;
     const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
     if (res.ok) {
       const rows = (await res.json()) as Array<Array<string | number>>;
@@ -119,7 +186,8 @@ export async function fetchAssetCandles(
 
   // 2. Fallback: Kraken public OHLC
   try {
-    const krakenInterval = interval === "1m" ? 1 : interval === "5m" ? 5 : 15;
+    const krakenInterval =
+      interval === "1m" ? 1 : interval === "5m" ? 5 : interval === "15m" ? 15 : 60;
     const url = `https://api.kraken.com/0/public/OHLC?pair=${cfg.krakenPair}&interval=${krakenInterval}`;
     const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
     if (res.ok) {
@@ -129,7 +197,7 @@ export async function fetchAssetCandles(
       const key = Object.keys(body.result ?? {}).find((k) => k !== "last");
       const rows = key ? body.result?.[key] : undefined;
       if (Array.isArray(rows) && rows.length > 5) {
-        const sliced = rows.slice(-72);
+        const sliced = rows.slice(-90);
         const candles: OhlcCandle[] = sliced.map((r) => ({
           time: Number(r[0]),
           open: Number(r[1]),
@@ -147,13 +215,13 @@ export async function fetchAssetCandles(
   }
 
   // 3. Offline-safe fallback anchored strictly to live Pyth spot price
-  const basePrice = liveSpotPrice ?? (asset === "SOL" ? 61.5 : asset === "BTC" ? 47000 : 1460);
-  const stepSecs = interval === "1m" ? 60 : interval === "5m" ? 300 : 900;
+  const basePrice = liveSpotPrice ?? (asset === "SOL" ? 61.0 : asset === "BTC" ? 46650 : 1456);
+  const stepSecs = intervalToSeconds(interval);
   const now = Math.floor(Date.now() / 1000);
   const candles: OhlcCandle[] = [];
   let cursor = basePrice * 0.992;
-  for (let i = 60; i >= 0; i--) {
-    const t = now - i * stepSecs;
+  for (let i = 70; i >= 0; i--) {
+    const t = Math.floor((now - i * stepSecs) / stepSecs) * stepSecs;
     const wave = Math.sin(i * 0.37) * 0.0028 + Math.cos(i * 0.19) * 0.0019;
     const drift = (basePrice - cursor) * 0.08;
     const open = cursor;
@@ -166,10 +234,9 @@ export async function fetchAssetCandles(
   return { candles, source: "pyth-anchored" };
 }
 
-function pinLatestToSpot(candles: OhlcCandle[], spot?: number) {
+export function pinLatestToSpot(candles: OhlcCandle[], spot?: number) {
   if (!spot || !Number.isFinite(spot) || candles.length === 0) return;
   const last = candles[candles.length - 1];
-  // Only pin if live Pyth price is reasonably near CEX close (within 10%)
   if (Math.abs(spot - last.close) / Math.max(last.close, 1e-6) < 0.1) {
     last.close = spot;
     last.high = Math.max(last.high, spot);

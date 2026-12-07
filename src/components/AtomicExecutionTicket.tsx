@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ChevronDown, ChevronUp, ExternalLink, Loader2 } from "lucide-react";
 import { solscanTx } from "../lib/constants";
+import { fmtPct } from "../lib/number-format";
 import type { CoherenceArbAnalysis, ContourSolution } from "../lib/payoff-solver";
-import type { BundleExecutionResult } from "../lib/atomic-bundler";
+import type { BundleExecutionResult, XRayDiagnostics } from "../lib/atomic-bundler";
 
 export type TicketMode = "strategy" | "coherence";
 
@@ -21,6 +22,10 @@ interface AtomicExecutionTicketProps {
   collateralSymbol: string;
   faucetError: string | null;
   executing: boolean;
+  xrayOpen: boolean;
+  onToggleXray: () => void;
+  xrayLoading: boolean;
+  xrayData: XRayDiagnostics | null;
   lastResult: {
     label: string;
     result: BundleExecutionResult;
@@ -29,6 +34,7 @@ interface AtomicExecutionTicketProps {
   lastError: string | null;
   onExecuteStrategy: (preflightOnly: boolean) => Promise<void>;
   onExecuteCoherence: (preflightOnly: boolean) => Promise<void>;
+  inputId?: string;
 }
 
 const STAKE_CHIPS = [10, 25, 50, 100];
@@ -49,23 +55,43 @@ export function AtomicExecutionTicket({
   collateralSymbol,
   faucetError,
   executing,
+  xrayOpen,
+  onToggleXray,
+  xrayLoading,
+  xrayData,
   lastResult,
   lastError,
   onExecuteStrategy,
   onExecuteCoherence,
+  inputId = "order-size-input",
 }: AtomicExecutionTicketProps) {
   const [showLegs, setShowLegs] = useState(true);
+  const [draftStake, setDraftStake] = useState(String(stakeUsdc));
+
+  useEffect(() => {
+    setDraftStake((prev) => (Number(prev) === stakeUsdc ? prev : String(stakeUsdc)));
+  }, [stakeUsdc]);
 
   const insufficientBalance = stakeUsdc > usdcBalance + 0.001;
   const preflightMode = insufficientBalance;
   const hasStrategyLegs = (solution?.orders.length ?? 0) > 0 && stakeUsdc > 0;
   const hasCoherenceLegs = (coherence?.legs.length ?? 0) > 0 && stakeUsdc > 0;
 
+  const firstPacket = xrayData?.packets[0];
+  const totalPackets = xrayData?.packets.length ?? (solution?.canFitSingleAtomicTx ? 1 : 2);
+  const maxCuPacket = xrayData?.packets.reduce(
+    (best, p) => (p.unitsConsumed > best.unitsConsumed ? p : best),
+    xrayData.packets[0],
+  );
+
   return (
     <aside className="flex h-full flex-col bg-[#0F1218]">
       {/* Segmented Ticket Mode Header */}
-      <div className="grid grid-cols-2 border-b border-[#1D222D]">
+      <div role="tablist" aria-label="Order ticket mode" className="grid grid-cols-2 border-b border-[#1D222D]">
         <button
+          type="button"
+          role="tab"
+          aria-selected={ticketMode === "strategy"}
           onClick={() => onChangeTicketMode("strategy")}
           className={`py-2.5 text-[12px] font-medium transition-colors ${
             ticketMode === "strategy"
@@ -76,6 +102,9 @@ export function AtomicExecutionTicket({
           Trade
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={ticketMode === "coherence"}
           onClick={() => onChangeTicketMode("coherence")}
           className={`flex items-center justify-center gap-1.5 py-2.5 text-[12px] font-medium transition-colors ${
             ticketMode === "coherence"
@@ -93,11 +122,11 @@ export function AtomicExecutionTicket({
       </div>
 
       {/* Order Form Body */}
-      <div className="flex flex-1 flex-col gap-4 p-4">
-        {/* Order Size Input */}
+      <div className="flex flex-1 flex-col gap-3.5 p-4">
+        {/* Order Size Input (String-Draft Safe) */}
         <div>
           <div className="flex items-center justify-between text-[12px]">
-            <label htmlFor="order-size-input" className="font-medium text-[#D6DBE5]">
+            <label htmlFor={inputId} className="font-medium text-[#D6DBE5]">
               Order size
             </label>
             <span className="font-num text-[11px] text-[#8E96A4]">
@@ -112,18 +141,28 @@ export function AtomicExecutionTicket({
             </span>
           </div>
 
-          <div className="mt-1.5 flex items-center rounded-[6px] border border-[#252C3A] bg-[#0B0D11] px-3 py-2 focus-within:border-[#4C8DFF]">
+          <div className="mt-1.5 flex items-center rounded-[6px] border border-[#252C3A] bg-[#0B0D11] px-3 py-2 focus-within:border-[#4C8DFF] focus-within:ring-1 focus-within:ring-[#4C8DFF]">
             <input
-              id="order-size-input"
+              id={inputId}
               name="orderSize"
-              type="number"
+              type="text"
               inputMode="decimal"
               autoComplete="off"
-              min={1}
-              max={1000}
-              step={1}
-              value={stakeUsdc}
-              onChange={(e) => onChangeStake(Math.max(0, Number(e.target.value)))}
+              value={draftStake}
+              onChange={(e) => {
+                const raw = e.target.value.replace(/[^0-9.]/g, "");
+                setDraftStake(raw);
+                const parsed = Number(raw);
+                if (raw !== "" && Number.isFinite(parsed) && parsed >= 0) {
+                  onChangeStake(Math.min(10_000, parsed));
+                }
+              }}
+              onBlur={() => {
+                const parsed = Number(draftStake);
+                const clean = Number.isFinite(parsed) && parsed >= 1 ? Math.min(10_000, parsed) : 1;
+                onChangeStake(clean);
+                setDraftStake(String(clean));
+              }}
               className="w-full bg-transparent font-num text-[18px] font-semibold text-[#F3F5F8] focus:outline-none"
             />
             <span className="font-num text-[12px] text-[#8E96A4]">{collateralSymbol}</span>
@@ -133,6 +172,7 @@ export function AtomicExecutionTicket({
             {STAKE_CHIPS.map((amt) => (
               <button
                 key={amt}
+                type="button"
                 onClick={() => onChangeStake(amt)}
                 className={`rounded-[5px] py-1 font-num text-[11px] transition-colors ${
                   stakeUsdc === amt
@@ -144,7 +184,9 @@ export function AtomicExecutionTicket({
               </button>
             ))}
             <button
+              type="button"
               onClick={() => onChangeStake(Math.max(1, Math.min(250, Math.floor(usdcBalance))))}
+              title="Cap quick-max at $250 per ticket to protect pool slippage"
               className="rounded-[5px] bg-[#141821] py-1 text-[11px] text-[#8E96A4] hover:bg-[#1A202D] hover:text-[#D6DBE5]"
             >
               Max
@@ -159,6 +201,8 @@ export function AtomicExecutionTicket({
             {SLIPPAGE_OPTIONS.map((bps) => (
               <button
                 key={bps}
+                type="button"
+                aria-pressed={slippageBps === bps}
                 onClick={() => onChangeSlippageBps(bps)}
                 className={`rounded-[4px] px-2 py-0.5 font-num text-[11px] transition-colors ${
                   slippageBps === bps
@@ -185,9 +229,15 @@ export function AtomicExecutionTicket({
               </span>
             </div>
             <div className="flex items-center justify-between py-2">
+              <span className="text-[#8E96A4]">Win prob. (PoP)</span>
+              <span className="font-num font-medium text-[#F3F5F8]">
+                {fmtPct(solution?.analytics.popExpiryPct, 1)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-2">
               <span className="text-[#8E96A4]">Profit zone</span>
-              <span className="font-num text-[#F3F5F8] truncate max-w-[200px]">
-                {solution?.breakevenSummary ?? "—"}
+              <span className="font-num text-[#F3F5F8] truncate max-w-[195px]">
+                {solution?.breakevenSummary ?? "--"}
               </span>
             </div>
             <div className="flex items-center justify-between py-2">
@@ -196,15 +246,9 @@ export function AtomicExecutionTicket({
                 ${(solution?.totalFeeUsdc ?? 0).toFixed(2)}
               </span>
             </div>
-            <div className="flex items-center justify-between py-2">
-              <span className="text-[#8E96A4]">Execution</span>
-              <span className="text-[#D6DBE5]">
-                {solution?.canFitSingleAtomicTx ? "Single atomic tx" : "Batched atomic txs"}
-              </span>
-            </div>
           </div>
         ) : (
-          <div className="space-y-3 border-y border-[#1D222D] py-3 text-[12px]">
+          <div className="space-y-2.5 border-y border-[#1D222D] py-3 text-[12px]">
             <div className="flex items-center justify-between">
               <span className="font-medium text-[#F3F5F8]">
                 {coherence?.isRiskFreeDutchBook
@@ -245,9 +289,142 @@ export function AtomicExecutionTicket({
           </div>
         )}
 
+        {/* Live Solana Devnet Transaction X-Ray Preflight Drawer */}
+        <div className="rounded-[6px] border border-[#1D222D] bg-[#0B0D11]">
+          <button
+            type="button"
+            data-testid="preflight-xray-trigger"
+            aria-expanded={xrayOpen}
+            onClick={onToggleXray}
+            className="flex w-full items-center justify-between px-3 py-2 text-left text-[11.5px] hover:bg-[#131722]"
+          >
+            <span className="font-medium text-[#D6DBE5]">Transaction X-Ray</span>
+            <span className="flex items-center gap-1.5 font-num text-[11px] text-[#8E96A4]">
+              {xrayLoading ? (
+                <Loader2 className="h-3 w-3 animate-spin text-[#4C8DFF]" aria-hidden="true" />
+              ) : maxCuPacket ? (
+                <>
+                  <span className={xrayData?.allPassed ? "text-[#2BD47D]" : "text-[#FF5C70]"}>
+                    {totalPackets} tx
+                  </span>
+                  <span>{(maxCuPacket.unitsConsumed / 1_000_000).toFixed(2)}M CU</span>
+                  <span>{firstPacket?.serializedBytes ?? 0}B</span>
+                </>
+              ) : (
+                <span>Inspect BPF</span>
+              )}
+              {xrayOpen ? (
+                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </span>
+          </button>
+
+          {xrayOpen && (
+            <div
+              data-testid="preflight-xray"
+              aria-live="polite"
+              className="border-t border-[#1D222D] px-3 py-2.5 space-y-2.5 text-[11px]"
+            >
+              {xrayLoading && !xrayData ? (
+                <div className="flex items-center gap-2 text-[#8E96A4]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#4C8DFF]" aria-hidden="true" />
+                  <span>Simulating instructions on Solana Devnet…</span>
+                </div>
+              ) : xrayData ? (
+                <>
+                  {xrayData.packets.map((pkt) => {
+                    const cuPct = Math.min(100, (pkt.unitsConsumed / pkt.cuLimit) * 100);
+                    const bytePct = Math.min(100, (pkt.serializedBytes / pkt.byteLimit) * 100);
+                    return (
+                      <div key={pkt.packetIndex} className="space-y-1.5 pb-2 border-b border-[#1D222D]/70 last:border-b-0 last:pb-0">
+                        <div className="flex items-center justify-between">
+                          <span className="font-medium text-[#D6DBE5]">
+                            Tx #{pkt.packetIndex + 1} ({pkt.label})
+                          </span>
+                          <span
+                            className={`font-num text-[10.5px] font-semibold ${
+                              pkt.err ? "text-[#FF5C70]" : "text-[#2BD47D]"
+                            }`}
+                          >
+                            {pkt.err
+                              ? "Sim error"
+                              : pkt.simulatedLive
+                                ? "Devnet sim passed"
+                                : "Post-ATA est."}
+                          </span>
+                        </div>
+
+                        {/* BPF CU Bar */}
+                        <div>
+                          <div className="flex justify-between font-num text-[10.5px] text-[#8E96A4]">
+                            <span>BPF compute</span>
+                            <span className="text-[#F3F5F8]">
+                              {pkt.unitsConsumed.toLocaleString("en-US")} / {(pkt.cuLimit / 1_000_000).toFixed(1)}M CU
+                            </span>
+                          </div>
+                          <div className="mt-1 h-1 w-full rounded-full bg-[#191F2C] overflow-hidden">
+                            <div
+                              className={cuPct > 98 ? "h-full bg-[#EAB308]" : "h-full bg-[#4C8DFF]"}
+                              style={{ width: `${cuPct}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Legacy Packet Byte Bar */}
+                        <div>
+                          <div className="flex justify-between font-num text-[10.5px] text-[#8E96A4]">
+                            <span>Packet size</span>
+                            <span className="text-[#F3F5F8]">
+                              {pkt.serializedBytes} / {pkt.byteLimit} B
+                            </span>
+                          </div>
+                          <div className="mt-1 h-1 w-full rounded-full bg-[#191F2C] overflow-hidden">
+                            <div
+                              className="h-full bg-[#2BD47D]"
+                              style={{ width: `${bytePct}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        {pkt.err && (
+                          <div className="font-num text-[10px] text-[#FF5C70] break-all">
+                            {pkt.err}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {/* Fee Split & Rent */}
+                  <div className="space-y-1 border-t border-[#1D222D] pt-2 font-num text-[10.5px]">
+                    <div className="flex justify-between text-[#8E96A4]">
+                      <span className="font-sans">DAO fee (1.0%) / Creator (1.0%)</span>
+                      <span className="text-[#D6DBE5]">
+                        ${xrayData.daoFeeUsdc.toFixed(2)} / ${xrayData.creatorFeeUsdc.toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-[#8E96A4]">
+                      <span className="font-sans">Missing ATAs ({xrayData.ataCountToCreate})</span>
+                      <span className="text-[#D6DBE5]">
+                        {xrayData.estRentSol.toFixed(4)} SOL rent
+                      </span>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="text-[#7A8394]">Allocate at least one leg to inspect BPF telemetry.</div>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Collapsible Leg Breakdown */}
         <div>
           <button
+            type="button"
+            aria-expanded={showLegs}
             onClick={() => setShowLegs((v) => !v)}
             className="flex w-full items-center justify-between text-[12px] font-medium text-[#8E96A4] hover:text-[#F3F5F8]"
           >
@@ -279,7 +456,7 @@ export function AtomicExecutionTicket({
                           className={`rounded-[3px] px-1.5 py-0.5 text-[10px] font-medium ${
                             ord.side === "yes"
                               ? "bg-[#2BD47D]/15 text-[#2BD47D]"
-                              : "bg-[#F0445A]/15 text-[#F0445A]"
+                              : "bg-[#F0445A]/15 text-[#FF5C70]"
                           }`}
                         >
                           {ord.side === "yes" ? "Yes" : "No"}
@@ -292,7 +469,7 @@ export function AtomicExecutionTicket({
                     </div>
                   ))
                 ) : (
-                  <p className="text-[11.5px] text-[#5C6472]">
+                  <p className="text-[11.5px] text-[#7A8394]">
                     Allocate at least one outcome band to preview fills.
                   </p>
                 )
@@ -307,7 +484,7 @@ export function AtomicExecutionTicket({
                         className={`rounded-[3px] px-1.5 py-0.5 text-[10px] font-medium ${
                           lp.direction === "usdcToYes"
                             ? "bg-[#2BD47D]/15 text-[#2BD47D]"
-                            : "bg-[#F0445A]/15 text-[#F0445A]"
+                            : "bg-[#F0445A]/15 text-[#FF5C70]"
                         }`}
                       >
                         {lp.direction === "usdcToYes" ? "Yes" : "No"}
@@ -338,21 +515,22 @@ export function AtomicExecutionTicket({
         {lastError && (
           <p
             role="alert"
-            className="rounded-[6px] border border-[#F0445A]/40 bg-[#F0445A]/10 px-3 py-2 text-[11.5px] text-[#F0445A]"
+            className="rounded-[6px] border border-[#F0445A]/40 bg-[#F0445A]/10 px-3 py-2 text-[11.5px] text-[#FF5C70]"
           >
             {lastError}
           </p>
         )}
 
         {/* Primary Action CTA + Last Receipt */}
-        <div className="mt-auto space-y-2.5 pt-2">
+        <div className="mt-auto space-y-2.5 pt-1">
           {ticketMode === "strategy" ? (
             <button
+              type="button"
               disabled={executing || !hasStrategyLegs || (!preflightMode && !walletReady)}
               onClick={() => void onExecuteStrategy(preflightMode)}
               className={`flex w-full items-center justify-center gap-2 rounded-[6px] py-2.5 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:bg-[#1A1F2B] disabled:text-[#5C6472] ${
                 preflightMode
-                  ? "border border-[#4C8DFF]/60 bg-[#4C8DFF]/15 text-[#4C8DFF] hover:bg-[#4C8DFF]/22"
+                  ? "border border-[#4C8DFF]/60 bg-[#4C8DFF]/15 text-[#9BC0FF] hover:bg-[#4C8DFF]/22"
                   : "bg-[#2BD47D] text-[#08120C] hover:bg-[#35de87]"
               }`}
             >
@@ -369,6 +547,7 @@ export function AtomicExecutionTicket({
             </button>
           ) : (
             <button
+              type="button"
               disabled={executing || !hasCoherenceLegs || (!preflightMode && !walletReady)}
               onClick={() => void onExecuteCoherence(preflightMode)}
               className={`flex w-full items-center justify-center gap-2 rounded-[6px] py-2.5 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:bg-[#1A1F2B] disabled:text-[#5C6472] ${
@@ -391,7 +570,11 @@ export function AtomicExecutionTicket({
           )}
 
           {lastResult && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[#1D222D] bg-[#0B0D11] px-3 py-2 text-[11.5px]">
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[#1D222D] bg-[#0B0D11] px-3 py-2 text-[11.5px]"
+            >
               <span className="font-medium text-[#2BD47D]">{lastResult.label}</span>
               <div className="flex items-center gap-2 font-num text-[11px]">
                 {lastResult.result.simulated ? (

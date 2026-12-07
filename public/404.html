@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" class="dark" style="color-scheme: dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0B0D11" />
+    <title>Contour — Redirecting…</title>
+    <script>
+      (function () {
+        var l = window.location;
+        var parts = l.pathname.split("/").filter(Boolean);
+        var isGhProjectPage = /\.github\.io$/i.test(l.hostname) && parts.length >= 1;
+        var keep = isGhProjectPage ? 1 : 0;
+        var basePath = keep > 0 ? "/" + parts.slice(0, keep).join("/") + "/" : "/";
+        var subPath = "/" + parts.slice(keep).join("/");
+        try {
+          sessionStorage.setItem("__contour_spa_redirect", subPath + l.search + l.hash);
+        } catch (_) {}
+        l.replace(l.origin + basePath + l.search + l.hash);
+      })();
+    </script>
+  </head>
+  <body style="background:#0B0D11;color:#F3F5F8"></body>
+</html>
