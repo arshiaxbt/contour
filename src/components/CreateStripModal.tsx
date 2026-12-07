@@ -92,6 +92,7 @@ export function CreateStripModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-strip-title"
+        data-testid="create-strip-modal"
         className="w-full max-w-lg rounded-[8px] border border-[#252C3A] bg-[#0F1218] p-5 shadow-2xl overscroll-contain"
       >
         <div className="flex items-center justify-between pb-3 border-b border-[#1D222D]">
@@ -103,7 +104,7 @@ export function CreateStripModal({
             disabled={creating}
             onClick={onClose}
             aria-label="Close modal"
-            className="text-[#8E96A4] hover:text-[#F3F5F8]"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -136,7 +137,10 @@ export function CreateStripModal({
               max={15}
               step={0.5}
               value={spanPct}
-              onChange={(e) => setSpanPct(Math.max(1, Number(e.target.value)))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v)) setSpanPct(Math.min(15, Math.max(1, v)));
+              }}
               className="mt-1 w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1.5 font-num text-[12px] text-[#F3F5F8]"
             />
           </div>
@@ -150,7 +154,10 @@ export function CreateStripModal({
               min={1}
               max={240}
               value={durationHours}
-              onChange={(e) => setDurationHours(Math.max(1, Number(e.target.value)))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v)) setDurationHours(Math.min(240, Math.max(1, v)));
+              }}
               className="mt-1 w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1.5 font-num text-[12px] text-[#F3F5F8]"
             />
           </div>
@@ -166,7 +173,10 @@ export function CreateStripModal({
             min={10}
             max={250}
             value={budgetPerLeg}
-            onChange={(e) => setBudgetPerLeg(Math.max(10, Number(e.target.value)))}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v)) setBudgetPerLeg(Math.min(250, Math.max(10, v)));
+            }}
             className="mt-1 w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-3 py-1.5 font-num text-[12px] text-[#F3F5F8]"
           />
         </div>
@@ -198,7 +208,7 @@ export function CreateStripModal({
             type="button"
             disabled={creating}
             onClick={onClose}
-            className="rounded-[5px] border border-[#252C3A] px-3.5 py-1.5 text-[12px] text-[#8E96A4] hover:text-[#F3F5F8]"
+            className="min-h-[32px] rounded-[5px] border border-[#252C3A] px-3.5 py-1.5 text-[12px] text-[#8E96A4] hover:text-[#F3F5F8]"
           >
             Cancel
           </button>
@@ -206,7 +216,7 @@ export function CreateStripModal({
             type="button"
             disabled={creating}
             onClick={() => void handleLaunch()}
-            className="inline-flex items-center gap-1.5 rounded-[5px] bg-[#2BD47D] px-4 py-1.5 text-[12px] font-semibold text-[#08120C] hover:bg-[#35de87] disabled:opacity-50"
+            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[5px] bg-[#2BD47D] px-4 py-1.5 text-[12px] font-semibold text-[#08120C] hover:bg-[#35de87] disabled:opacity-50"
           >
             {creating && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
             Deploy strip

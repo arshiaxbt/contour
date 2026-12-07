@@ -104,17 +104,43 @@ export async function fetchOnChainPythPrices(
   return out;
 }
 
+export interface SubscribePythOptions {
+  onHealthChange?: (connected: boolean) => void;
+}
+
+interface InternalRpcWebSocketLike {
+  on?: (event: string, listener: () => void) => void;
+  off?: (event: string, listener: () => void) => void;
+  removeListener?: (event: string, listener: () => void) => void;
+}
+
 /**
  * Subscribe to real-time Solana WebSocket push updates on Devnet Pyth PriceUpdateV2 accounts
- * with monotonic slot guards. Returns a clean teardown function.
+ * with monotonic slot guards and strict post-unsubscribe disposal protection.
+ * Returns an idempotent teardown function.
  */
 export function subscribeOnChainPythPrices(
   connection: Connection,
   onTick: (asset: SupportedAsset, price: PythOnChainPrice, slot: number) => void,
+  onHealthOrOptions?: ((connected: boolean) => void) | SubscribePythOptions,
 ): () => void {
+  const onHealthChange =
+    typeof onHealthOrOptions === "function"
+      ? onHealthOrOptions
+      : onHealthOrOptions?.onHealthChange;
+
   const assets: SupportedAsset[] = ["SOL", "BTC", "ETH"];
   const lastSlot: Record<SupportedAsset, number> = { SOL: 0, BTC: 0, ETH: 0 };
   const subIds: number[] = [];
+  let disposed = false;
+  let reportedConnected: boolean | null = null;
+
+  const emitHealth = (connected: boolean) => {
+    if (disposed || !onHealthChange) return;
+    if (reportedConnected === connected) return;
+    reportedConnected = connected;
+    onHealthChange(connected);
+  };
 
   for (const asset of assets) {
     const account = PYTH_DEVNET_FEEDS[asset].account;
@@ -123,6 +149,7 @@ export function subscribeOnChainPythPrices(
       const subId = connection.onAccountChange(
         account,
         (accountInfo, ctx) => {
+          if (disposed) return;
           if (ctx.slot < lastSlot[asset]) return;
           const parsed = parsePythPriceUpdateV2(
             new Uint8Array(accountInfo.data),
@@ -130,8 +157,9 @@ export function subscribeOnChainPythPrices(
             addr,
             ctx.slot,
           );
-          if (parsed) {
+          if (parsed && !disposed) {
             lastSlot[asset] = ctx.slot;
+            emitHealth(true);
             onTick(asset, parsed, ctx.slot);
           }
         },
@@ -143,7 +171,33 @@ export function subscribeOnChainPythPrices(
     }
   }
 
+  const rpcWs = (connection as unknown as { _rpcWebSocket?: InternalRpcWebSocketLike })
+    ._rpcWebSocket;
+  const handleSocketClose = () => {
+    emitHealth(false);
+  };
+  if (rpcWs && typeof rpcWs.on === "function") {
+    try {
+      rpcWs.on("close", handleSocketClose);
+    } catch {
+      // ignore internal emitter quirks
+    }
+  }
+
   return () => {
+    if (disposed) return;
+    disposed = true;
+    if (rpcWs) {
+      try {
+        if (typeof rpcWs.off === "function") {
+          rpcWs.off("close", handleSocketClose);
+        } else if (typeof rpcWs.removeListener === "function") {
+          rpcWs.removeListener("close", handleSocketClose);
+        }
+      } catch {
+        // ignore
+      }
+    }
     for (const id of subIds) {
       void connection.removeAccountChangeListener(id).catch(() => {});
     }

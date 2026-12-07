@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { PublicKey } from "@solana/web3.js";
 import { Check, Copy, ExternalLink, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -34,6 +34,15 @@ export function DuelVaultsPanel() {
   const [commitAmount, setCommitAmount] = useState(10);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [copiedPda, setCopiedPda] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("SOL breaks $68 before Dec 15?");
@@ -229,7 +238,13 @@ export function DuelVaultsPanel() {
     navigator.clipboard?.writeText(url);
     setCopiedPda(pdaStr);
     toast.success("Duel link copied");
-    setTimeout(() => setCopiedPda(null), 1600);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopiedPda(null);
+    }, 1600);
   };
 
   return (
@@ -247,7 +262,10 @@ export function DuelVaultsPanel() {
               min={1}
               max={250}
               value={commitAmount}
-              onChange={(e) => setCommitAmount(Math.max(1, Number(e.target.value)))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v)) setCommitAmount(Math.min(250, Math.max(1, v)));
+              }}
               className="w-16 rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2 py-1 text-right font-num text-[12px] text-[#F3F5F8]"
             />
           </label>
@@ -294,7 +312,10 @@ export function DuelVaultsPanel() {
               type="number"
               min={2}
               value={newMinTotal}
-              onChange={(e) => setNewMinTotal(Math.max(2, Number(e.target.value)))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v)) setNewMinTotal(Math.max(2, v));
+              }}
               className="mt-1 w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1.5 font-num text-[12px] text-[#F3F5F8]"
             />
           </div>
@@ -305,7 +326,10 @@ export function DuelVaultsPanel() {
             <select
               id="duel-lp"
               value={newLpBps}
-              onChange={(e) => setNewLpBps(Number(e.target.value))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isFinite(v)) setNewLpBps(v);
+              }}
               className="mt-1 w-full rounded-[5px] border border-[#252C3A] bg-[#0B0D11] px-2.5 py-1.5 font-num text-[12px] text-[#F3F5F8]"
             >
               <option value={2500}>25%</option>
@@ -412,7 +436,7 @@ export function DuelVaultsPanel() {
                         type="button"
                         onClick={() => handleShare(pdaStr)}
                         aria-label="Copy duel link"
-                        className="rounded-[4px] p-1 text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
                       >
                         {copiedPda === pdaStr ? (
                           <Check className="h-3.5 w-3.5 text-[#2BD47D]" aria-hidden="true" />
@@ -425,7 +449,7 @@ export function DuelVaultsPanel() {
                         target="_blank"
                         rel="noreferrer"
                         aria-label="View vault on Solscan"
-                        className="rounded-[4px] p-1 text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
                       >
                         <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                       </a>
@@ -522,7 +546,7 @@ export function DuelVaultsPanel() {
                           href={solscanAccount(v.account.launched ? v.account.market : v.pda)}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[11.5px] text-[#4C8DFF] hover:underline"
+                          className="inline-flex min-h-[24px] items-center gap-1 text-[11.5px] text-[#4C8DFF] hover:underline"
                         >
                           Inspect pool
                           <ExternalLink className="h-3 w-3" aria-hidden="true" />

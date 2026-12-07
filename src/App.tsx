@@ -3,7 +3,13 @@ import { PublicKey } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { mapAnchorError, type GroupMarketAccount, type MarketAccount } from "@pm-amm/sdk";
 import { ExternalLink, X } from "lucide-react";
-import { Toaster, toast } from "sonner";
+import {
+  Group,
+  Panel,
+  Separator,
+  useDefaultLayout,
+  usePanelRef,
+} from "react-resizable-panels";
 import { useUnifiedWallet } from "./context/WalletContext";
 import {
   CURATED_DEVNET_STRIPS,
@@ -49,7 +55,7 @@ import {
   type RedeemPairSpec,
   type XRayDiagnostics,
 } from "./lib/atomic-bundler";
-import { TopTelemetryBar } from "./components/TopTelemetryBar";
+import { TopTelemetryBar, type WorkspaceMode } from "./components/TopTelemetryBar";
 import { LivePriceStripChart } from "./components/LivePriceStripChart";
 import { PayoffContourCanvas } from "./components/PayoffContourCanvas";
 import {
@@ -61,8 +67,82 @@ import {
   type HeldLegPosition,
   type SessionTradeRecord,
 } from "./components/PortfolioPanel";
-import { CommandPaletteModal } from "./components/CommandPaletteModal";
+import type { ExpressThesisCardModel } from "./components/ExpressThesisPanel";
+import type { ShareCardSource } from "./components/StrategyShareCardModal";
 
+const LazyToaster = React.lazy(() =>
+  import("sonner").then((m) => ({ default: m.Toaster })),
+);
+const CommandPaletteModal = React.lazy(() =>
+  import("./components/CommandPaletteModal").then((m) => ({ default: m.CommandPaletteModal })),
+);
+
+interface MobileOrderDrawerProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  ticketProps: Omit<React.ComponentProps<typeof AtomicExecutionTicket>, "inputId">;
+}
+
+const MobileVaulOrderDrawer = React.lazy(async () => {
+  const { Drawer } = await import("vaul");
+  function VaulOrderSheet({ open, onOpenChange, ticketProps }: MobileOrderDrawerProps) {
+    return (
+      <Drawer.Root
+        open={open}
+        onOpenChange={onOpenChange}
+        direction="bottom"
+        shouldScaleBackground={false}
+        noBodyStyles
+      >
+        <Drawer.Portal>
+          <Drawer.Overlay className="fixed inset-0 z-50 bg-black/70" />
+          <Drawer.Content
+            data-testid="mobile-order-drawer"
+            className="fixed inset-x-0 bottom-0 z-50 flex max-h-[88dvh] flex-col rounded-t-[12px] border-t border-[#252C3A] bg-[#0F1218] text-[#F3F5F8] outline-none"
+          >
+            <div className="pt-2.5 pb-1" aria-hidden="true">
+              <Drawer.Handle aria-hidden="true" />
+            </div>
+            <div className="flex shrink-0 items-center justify-between border-b border-[#1D222D] px-4 py-2">
+              <Drawer.Title className="text-[13px] font-semibold text-[#F3F5F8]">
+                Order ticket
+              </Drawer.Title>
+              <Drawer.Description className="sr-only">
+                Configure order size, slippage tolerance, and atomic multi-leg execution on Solana
+                Devnet.
+              </Drawer.Description>
+              <button
+                type="button"
+                data-testid="mobile-order-close"
+                aria-label="Close order ticket"
+                onClick={() => onOpenChange(false)}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-[5px] text-[#8E96A4] hover:bg-[#161A23] hover:text-[#F3F5F8]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+              <AtomicExecutionTicket {...ticketProps} inputId="order-size-input-mobile" />
+            </div>
+          </Drawer.Content>
+        </Drawer.Portal>
+      </Drawer.Root>
+    );
+  }
+  return { default: VaulOrderSheet };
+});
+
+const ExpressThesisPanel = React.lazy(() =>
+  import("./components/ExpressThesisPanel").then((m) => ({ default: m.ExpressThesisPanel })),
+);
+const WickBacktesterPanel = React.lazy(() =>
+  import("./components/WickBacktesterPanel").then((m) => ({ default: m.WickBacktesterPanel })),
+);
+const StrategyShareCardModal = React.lazy(() =>
+  import("./components/StrategyShareCardModal").then((m) => ({
+    default: m.StrategyShareCardModal,
+  })),
+);
 const DuelVaultsPanel = React.lazy(() =>
   import("./components/DuelVaultsPanel").then((m) => ({ default: m.DuelVaultsPanel })),
 );
@@ -73,8 +153,9 @@ const CreateStripModal = React.lazy(() =>
   import("./components/CreateStripModal").then((m) => ({ default: m.CreateStripModal })),
 );
 
-type LowerTab = "portfolio" | "scanner" | "duels" | "quant";
+type LowerTab = "portfolio" | "scanner" | "backtest" | "duels" | "quant";
 const CUSTOM_GROUPS_STORAGE_KEY = "contour.customGroups.v1";
+const DESKTOP_MEDIA_QUERY = "(min-width: 1024px)";
 
 function encodeWeightsParam(allocations: LegAllocationInput[]): string {
   return allocations.map((a) => `${a.weight}${a.side === "no" ? "n" : "y"}`).join(",");
@@ -98,6 +179,7 @@ function parseInitialUrlState() {
   if (typeof window === "undefined") {
     return {
       strip: null as string | null,
+      desk: "pro" as WorkspaceMode,
       preset: "straddle" as StrategyPresetId,
       stake: 25,
       slip: 100,
@@ -108,6 +190,7 @@ function parseInitialUrlState() {
     };
   }
   const sp = new URLSearchParams(window.location.search);
+  const desk: WorkspaceMode = sp.get("desk") === "express" ? "express" : "pro";
   const presetRaw = sp.get("preset");
   const validPresets: StrategyPresetId[] = [
     "straddle",
@@ -129,12 +212,16 @@ function parseInitialUrlState() {
   const tabParam = sp.get("tab");
   const tab: LowerTab = sp.has("vault")
     ? "duels"
-    : tabParam === "scanner" || tabParam === "duels" || tabParam === "quant"
+    : tabParam === "scanner" ||
+        tabParam === "backtest" ||
+        tabParam === "duels" ||
+        tabParam === "quant"
       ? tabParam
       : "portfolio";
 
   return {
     strip: sp.get("strip"),
+    desk,
     preset,
     stake,
     slip,
@@ -150,11 +237,56 @@ export function App() {
   const initialUrl = useMemo(() => parseInitialUrlState(), []);
   const pendingUrlWeightsRef = useRef<LegAllocationInput[] | null>(initialUrl.weights);
 
+  const [isDesktop, setIsDesktop] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.matchMedia(DESKTOP_MEDIA_QUERY).matches : true,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mql = window.matchMedia(DESKTOP_MEDIA_QUERY);
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mql.matches);
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, []);
+
+  // Warm-preload CommandPaletteModal post-LCP so first Cmd/Ctrl+K opens in 0ms
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void import("./components/CommandPaletteModal");
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const blotterPanelRef = usePanelRef();
+  const [blotterExpanded, setBlotterExpanded] = useState<boolean>(
+    () =>
+      initialUrl.tab === "backtest" ||
+      initialUrl.tab === "duels" ||
+      initialUrl.tab === "quant",
+  );
+
+  const vLayout = useDefaultLayout({
+    id: "contour-v3-v",
+    panelIds: ["workbench-top", "blotter-dock"],
+    onlySaveAfterUserInteractions: true,
+  });
+
+  const hLayout = useDefaultLayout({
+    id: "contour-v3-h",
+    panelIds: ["analytics-pane", "order-dock"],
+    onlySaveAfterUserInteractions: true,
+  });
+
   const seededStripEntries =
     (seededManifest as { strips?: Array<{ groupPda: string; legPdas?: string[] }> }).strips || [];
   const seededGroupPdasInit = seededStripEntries.map((s) => s.groupPda);
 
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>(initialUrl.desk);
   const [strips, setStrips] = useState<ContourStrip[]>([]);
+  const stripsRef = useRef<ContourStrip[]>(strips);
+  stripsRef.current = strips;
+
   const [activeStripId, setActiveStripId] = useState<string>(
     () => initialUrl.strip ?? seededGroupPdasInit[0] ?? CURATED_DEVNET_STRIPS[0].id,
   );
@@ -170,7 +302,6 @@ export function App() {
         // ignore invalid storage
       }
     }
-    // If URL specifies an unseeded base58 group PDA, include it automatically
     if (initialUrl.strip && !CURATED_DEVNET_STRIPS.some((c) => c.id === initialUrl.strip)) {
       try {
         set.add(new PublicKey(initialUrl.strip).toBase58());
@@ -213,7 +344,6 @@ export function App() {
   } | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
 
-  // Transaction X-Ray live Devnet simulation state
   const [xrayOpen, setXrayOpen] = useState(false);
   const [xrayLoading, setXrayLoading] = useState(false);
   const [xrayData, setXrayData] = useState<XRayDiagnostics | null>(null);
@@ -226,13 +356,34 @@ export function App() {
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
   const [mobileOrderOpen, setMobileOrderOpen] = useState(false);
+  const [shareCardOpen, setShareCardOpen] = useState(false);
+  const [shareCardSource, setShareCardSource] = useState<ShareCardSource | null>(null);
+  const [toasterReady, setToasterReady] = useState(false);
+
+  const notify = useCallback(
+    (
+      kind: "success" | "info" | "error",
+      message: string,
+      options?: { action?: { label: string; onClick: () => void } },
+    ) => {
+      setToasterReady(true);
+      void import("sonner").then(({ toast }) => {
+        window.setTimeout(() => {
+          toast[kind](message, options);
+        }, 16);
+      });
+    },
+    [],
+  );
+
+  const loadRequestIdRef = useRef(0);
+  const posRequestIdRef = useRef(0);
 
   const activeStrip = useMemo(
     () => strips.find((s) => s.id === activeStripId) ?? strips[0] ?? null,
     [strips, activeStripId],
   );
 
-  // Persist user-created GroupMarket PDAs across refreshes
   useEffect(() => {
     try {
       const userOnly = customGroupPdas.filter((p) => !seededGroupPdasInit.includes(p));
@@ -242,7 +393,6 @@ export function App() {
     }
   }, [customGroupPdas]);
 
-  // Match WalletContext collateral mint to active strip
   useEffect(() => {
     const legMint = activeStrip?.legs[0]?.market.collateralMint;
     if (!legMint) return;
@@ -262,8 +412,9 @@ export function App() {
     setAllocations(getPresetAllocations(activeStrip, preset));
   }, [activeStrip?.id, preset]);
 
-  // Single-wave parallel startup RPC batching (eliminates 6 serial group/leg RTTs!)
+  // Monotonically guarded single-wave startup & 20s RPC batch loader
   const loadOnChainData = useCallback(async () => {
+    const reqId = ++loadRequestIdRef.current;
     setRefreshing(true);
     const t0 = performance.now();
     try {
@@ -285,8 +436,7 @@ export function App() {
         fetchMarkets(wallet.readClient, uniqueMarketPdas),
       ]);
 
-      setRpcLatencyMs(Math.round(performance.now() - t0));
-      setPythPrices(pythMap);
+      if (reqId !== loadRequestIdRef.current) return;
 
       const mktMap = new Map<string, MarketAccount>();
       uniqueMarketPdas.forEach((pk, idx) => {
@@ -294,7 +444,6 @@ export function App() {
         if (acct) mktMap.set(pk.toBase58(), acct);
       });
 
-      // Fetch any unseeded custom user group leg accounts in 1 single extra batch if needed
       const missingCustomLegs: PublicKey[] = [];
       groups.forEach((g) => {
         if (!g) return;
@@ -304,10 +453,16 @@ export function App() {
       });
       if (missingCustomLegs.length > 0) {
         const extra = await fetchMarkets(wallet.readClient, missingCustomLegs);
+        if (reqId !== loadRequestIdRef.current) return;
         missingCustomLegs.forEach((pk, i) => {
           if (extra[i]) mktMap.set(pk.toBase58(), extra[i]!);
         });
       }
+
+      if (reqId !== loadRequestIdRef.current) return;
+
+      setRpcLatencyMs(Math.round(performance.now() - t0));
+      setPythPrices(pythMap);
 
       const loadedStrips: ContourStrip[] = [];
       groups.forEach((group, idx) => {
@@ -333,9 +488,13 @@ export function App() {
       }
       setResolvedProofMarkets(proofs);
     } catch (err) {
-      console.error("Failed loading Devnet state:", err);
+      if (reqId === loadRequestIdRef.current) {
+        console.error("Failed loading Devnet state:", err);
+      }
     } finally {
-      setRefreshing(false);
+      if (reqId === loadRequestIdRef.current) {
+        setRefreshing(false);
+      }
     }
   }, [wallet.connection, wallet.readClient, customGroupPdas]);
 
@@ -349,10 +508,16 @@ export function App() {
 
   // Real-time Solana Devnet WebSocket push subscription on Pyth PriceUpdateV2 accounts
   useEffect(() => {
-    const unsub = subscribeOnChainPythPrices(wallet.connection, (asset, nextPrice) => {
-      setWsConnected(true);
-      setPythPrices((prev) => ({ ...prev, [asset]: nextPrice }));
-    });
+    const unsub = subscribeOnChainPythPrices(
+      wallet.connection,
+      (asset, nextPrice) => {
+        setWsConnected(true);
+        setPythPrices((prev) => ({ ...prev, [asset]: nextPrice }));
+      },
+      (connected) => {
+        setWsConnected(connected);
+      },
+    );
     return () => {
       unsub();
       setWsConnected(false);
@@ -363,7 +528,6 @@ export function App() {
   const activePyth = pythPrices[activeAsset];
   const liveSpot = activePyth?.price ?? activeStrip?.anchorPrice ?? 61.0;
 
-  // Decoupled OHLC fetch (only runs when activeAsset or interval changes — never spams on Pyth ticks!)
   useEffect(() => {
     let cancelled = false;
     fetchAssetCandles(activeAsset, interval).then(({ candles: c }) => {
@@ -374,7 +538,6 @@ export function App() {
     };
   }, [activeAsset, interval]);
 
-  // Pin rightmost candle close/high/low synchronously to live WebSocket Pyth price
   const candles = useMemo(() => {
     if (rawCandles.length === 0) return rawCandles;
     if (!activePyth?.price || !Number.isFinite(activePyth.price)) return rawCandles;
@@ -392,11 +555,22 @@ export function App() {
     return copy;
   }, [rawCandles, activePyth?.price]);
 
+  // Stable primitive PDA signature so position scanning is decoupled from 20s reserve refreshes
+  const stripPdaSignature = useMemo(
+    () =>
+      strips
+        .map((s) => `${s.id}:${s.legs.map((l) => l.marketPda.toBase58()).join(",")}`)
+        .join("|"),
+    [strips],
+  );
+
   const scanUserPositions = useCallback(async () => {
-    if (!wallet.publicKey || strips.length === 0) {
+    const currentStrips = stripsRef.current;
+    if (!wallet.publicKey || currentStrips.length === 0) {
       setOnChainPositions([]);
       return;
     }
+    const reqId = ++posRequestIdRef.current;
     try {
       const checks: Array<{
         strip: ContourStrip;
@@ -404,7 +578,7 @@ export function App() {
         side: "yes" | "no";
         ata: PublicKey;
       }> = [];
-      for (const s of strips) {
+      for (const s of currentStrips) {
         for (const leg of s.legs) {
           checks.push({
             strip: s,
@@ -432,6 +606,8 @@ export function App() {
         "confirmed",
       );
 
+      if (reqId !== posRequestIdRef.current) return;
+
       const found: HeldLegPosition[] = [];
       infos.forEach((info, idx) => {
         if (!info || info.data.length < 72) return;
@@ -455,11 +631,15 @@ export function App() {
     } catch {
       // swallow transient RPC 429
     }
-  }, [wallet.publicKey, wallet.connection, wallet.readClient, strips]);
+  }, [wallet.publicKey, wallet.connection, wallet.readClient]);
 
   useEffect(() => {
+    if (!stripPdaSignature) {
+      setOnChainPositions([]);
+      return;
+    }
     void scanUserPositions();
-  }, [scanUserPositions]);
+  }, [stripPdaSignature, scanUserPositions]);
 
   const perpDirection = preset !== "custom" ? STRATEGY_PRESETS[preset].perpDirection : "long";
 
@@ -494,11 +674,16 @@ export function App() {
     [strips, stakeUsdc, pythPrices, slippageBps],
   );
 
-  // Detect matched YES + NO pairs across on-chain positions for 0%-fee `ix.redeemPair`
   const redeemablePairs = useMemo<RedeemPairSpec[]>(() => {
     const byMarket = new Map<
       string,
-      { marketPda: PublicKey; collateralMint: PublicKey; yesRaw: number; noRaw: number; resolved: boolean }
+      {
+        marketPda: PublicKey;
+        collateralMint: PublicKey;
+        yesRaw: number;
+        noRaw: number;
+        resolved: boolean;
+      }
     >();
     for (const pos of onChainPositions) {
       const k = pos.leg.marketPda.toBase58();
@@ -527,7 +712,6 @@ export function App() {
     return pairs;
   }, [onChainPositions]);
 
-  // Debounced live Devnet BPF simulation whenever Transaction X-Ray drawer is open
   useEffect(() => {
     if (!xrayOpen || !wallet.client || !wallet.publicKey || !activeStrip) return;
     const specs: AtomicSwapLegSpec[] =
@@ -596,11 +780,11 @@ export function App() {
     coherence,
   ]);
 
-  // Bidirectional debounced URL state sync
   const buildCanonicalShareUrl = useCallback(() => {
     if (typeof window === "undefined") return "";
     const sp = new URLSearchParams();
     if (activeStrip) sp.set("strip", activeStrip.id);
+    if (workspaceMode === "express") sp.set("desk", "express");
     if (preset !== "straddle") sp.set("preset", preset);
     if (stakeUsdc !== 25) sp.set("stake", String(stakeUsdc));
     if (slippageBps !== 100) sp.set("slip", String(slippageBps));
@@ -612,7 +796,17 @@ export function App() {
     if (lowerTab !== "portfolio") sp.set("tab", lowerTab);
     const qs = sp.toString();
     return `${window.location.origin}${window.location.pathname}${qs ? `?${qs}` : ""}`;
-  }, [activeStrip, preset, stakeUsdc, slippageBps, allocations, payoffViewMode, ticketMode, lowerTab]);
+  }, [
+    activeStrip,
+    workspaceMode,
+    preset,
+    stakeUsdc,
+    slippageBps,
+    allocations,
+    payoffViewMode,
+    ticketMode,
+    lowerTab,
+  ]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !activeStrip) return;
@@ -629,9 +823,55 @@ export function App() {
     const url = buildCanonicalShareUrl();
     if (url) {
       navigator.clipboard?.writeText(url);
-      toast.success("Shareable strategy URL copied");
+      notify("success", "Shareable strategy URL copied");
     }
-  }, [buildCanonicalShareUrl]);
+  }, [buildCanonicalShareUrl, notify]);
+
+  const openStrategyShareCard = useCallback(() => {
+    setShareCardSource(null);
+    setShareCardOpen(true);
+  }, []);
+
+  const openPositionShareCard = useCallback(
+    (pos: HeldLegPosition, exitValueUsdc: number) => {
+      const posStrip = strips.find((s) => s.id === pos.stripId) ?? activeStrip;
+      const posSpot = posStrip
+        ? (pythPrices[posStrip.asset]?.price ?? posStrip.anchorPrice)
+        : liveSpot;
+      setShareCardSource({
+        kind: "position",
+        position: pos,
+        exitValueUsdc,
+        strip: posStrip,
+        spotPrice: posSpot,
+      });
+      setShareCardOpen(true);
+    },
+    [strips, activeStrip, pythPrices, liveSpot],
+  );
+
+  const handleSelectLowerTab = useCallback(
+    (nextTab: LowerTab) => {
+      setLowerTab(nextTab);
+      if (nextTab === "backtest" || nextTab === "duels" || nextTab === "quant") {
+        blotterPanelRef.current?.resize("44%");
+        setBlotterExpanded(true);
+      }
+    },
+    [blotterPanelRef],
+  );
+
+  // If deep-linked directly onto a rich blotter tab, expand blotter to 44% on mount
+  useEffect(() => {
+    if (!isDesktop) return;
+    if (
+      initialUrl.tab === "backtest" ||
+      initialUrl.tab === "duels" ||
+      initialUrl.tab === "quant"
+    ) {
+      blotterPanelRef.current?.resize("44%");
+    }
+  }, [isDesktop, initialUrl.tab, blotterPanelRef]);
 
   const handleChangeAllocation = (legIndex: number, patch: Partial<LegAllocationInput>) => {
     setPreset("custom");
@@ -644,7 +884,6 @@ export function App() {
     });
   };
 
-  // Spatial click-band-to-sculpt from TradingView right ladder
   const handleClickBand = (legIndex: number, flipPolarity: boolean) => {
     setPreset("custom");
     setAllocations((prev) => {
@@ -668,20 +907,26 @@ export function App() {
     label: string,
     specs: AtomicSwapLegSpec[],
     preflightOnly: boolean,
+    targetStripOverride?: ContourStrip,
   ) => {
-    if (!wallet.client || !wallet.publicKey || !activeStrip) return;
+    const targetStrip = targetStripOverride ?? activeStrip;
+    if (!wallet.publicKey || !targetStrip) return;
+    const targetMint = targetStrip.legs[0]?.market.collateralMint;
+    const bundleClient = (targetMint ? wallet.clientForMint(targetMint) : null) ?? wallet.client;
+    if (!bundleClient) return;
+
     setExecuting(true);
     setLastError(null);
     try {
       const result: BundleExecutionResult = preflightOnly
         ? await simulateAtomicBundlePreflight({
-            client: wallet.client,
+            client: bundleClient,
             connection: wallet.connection,
             signerPubkey: wallet.publicKey,
             legs: specs,
           })
         : await buildAndExecuteAtomicBundle({
-            client: wallet.client,
+            client: bundleClient,
             connection: wallet.connection,
             signerPubkey: wallet.publicKey,
             signAllTransactions: wallet.signAllTransactions,
@@ -693,7 +938,7 @@ export function App() {
         {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           label,
-          asset: activeStrip.asset,
+          asset: targetStrip.asset,
           stakeUsdc,
           legsCount: specs.length,
           signatures: result.signatures,
@@ -705,11 +950,11 @@ export function App() {
       ]);
 
       if (result.simulated) {
-        toast.info(`Simulated ${label} (${result.serializedBytes.join("+")}B verified)`);
+        notify("info", `Simulated ${label} (${result.serializedBytes.join("+")}B verified)`);
         const newSims: HeldLegPosition[] = specs.map((sp) => ({
           id: `sim-${sp.leg.marketPda.toBase58()}-${sp.direction}-${Date.now()}`,
-          stripId: activeStrip.id,
-          stripTitle: activeStrip.title,
+          stripId: targetStrip.id,
+          stripTitle: targetStrip.title,
           leg: sp.leg,
           side: sp.direction === "usdcToYes" ? "yes" : "no",
           tokens: (sp.expectedOutRaw ?? sp.minOutRaw) / USDC_MICRO,
@@ -720,7 +965,7 @@ export function App() {
         setSimPositions((prev) => [...newSims, ...prev]);
       } else {
         const firstSig = result.signatures[0];
-        toast.success(`Executed ${label} on Solana Devnet`, {
+        notify("success", `Executed ${label} on Solana Devnet`, {
           action: firstSig
             ? {
                 label: "Solscan",
@@ -728,7 +973,12 @@ export function App() {
               }
             : undefined,
         });
-        await Promise.all([loadOnChainData(), wallet.refreshBalances(), scanUserPositions()]);
+        await Promise.all([
+          loadOnChainData(),
+          wallet.refreshBalances(),
+          scanUserPositions(),
+          wallet.refreshGlobalTape(),
+        ]);
       }
     } catch (err) {
       const mapped = mapAnchorError(err);
@@ -738,7 +988,7 @@ export function App() {
           ? err.message
           : String(err);
       setLastError(msg);
-      toast.error(msg);
+      notify("error", msg);
     } finally {
       setExecuting(false);
     }
@@ -773,6 +1023,27 @@ export function App() {
     );
   };
 
+  const handleExecuteExpressThesis = async (
+    card: ExpressThesisCardModel,
+    preflightOnly: boolean,
+  ) => {
+    if (card.specs.length === 0) return;
+    if (card.targetStrip.id !== activeStripId) {
+      setActiveStripId(card.targetStrip.id);
+    }
+    await runBundle(card.label, card.specs, preflightOnly, card.targetStrip);
+  };
+
+  const handleOpenInProDesk = useCallback((card: ExpressThesisCardModel) => {
+    setActiveStripId(card.targetStrip.id);
+    setTicketMode(card.ticketMode);
+    if (card.preset) {
+      setPreset(card.preset);
+    }
+    setWorkspaceMode("pro");
+    setLastError(null);
+  }, []);
+
   const handleSellPosition = async (pos: HeldLegPosition) => {
     if (pos.simulated) {
       setSimPositions((prev) => prev.filter((p) => p.id !== pos.id));
@@ -789,16 +1060,28 @@ export function App() {
         pos.tokensRaw,
         minOutput(q, slippageBps),
       );
-      toast.success(`Closed ${pos.leg.label}`, {
+      notify("success", `Closed ${pos.leg.label}`, {
         action: {
           label: "Solscan",
           onClick: () => window.open(solscanTx(sig), "_blank", "noopener,noreferrer"),
         },
       });
-      await Promise.all([loadOnChainData(), wallet.refreshBalances(), scanUserPositions()]);
+      await Promise.all([
+        loadOnChainData(),
+        wallet.refreshBalances(),
+        scanUserPositions(),
+        wallet.refreshGlobalTape(),
+      ]);
     } catch (err) {
       const mapped = mapAnchorError(err);
-      toast.error(mapped ? `${mapped.name}: ${mapped.msg ?? ""}` : err instanceof Error ? err.message : String(err));
+      notify(
+        "error",
+        mapped
+          ? `${mapped.name}: ${mapped.msg ?? ""}`
+          : err instanceof Error
+            ? err.message
+            : String(err),
+      );
     }
   };
 
@@ -808,16 +1091,27 @@ export function App() {
     if (!mintClient) return;
     try {
       const sig = await mintClient.send.claimWinnings(pos.leg.marketPda);
-      toast.success("Winnings claimed", {
+      notify("success", "Winnings claimed", {
         action: {
           label: "Solscan",
           onClick: () => window.open(solscanTx(sig), "_blank", "noopener,noreferrer"),
         },
       });
-      await Promise.all([wallet.refreshBalances(), scanUserPositions()]);
+      await Promise.all([
+        wallet.refreshBalances(),
+        scanUserPositions(),
+        wallet.refreshGlobalTape(),
+      ]);
     } catch (err) {
       const mapped = mapAnchorError(err);
-      toast.error(mapped ? `${mapped.name}: ${mapped.msg ?? ""}` : err instanceof Error ? err.message : String(err));
+      notify(
+        "error",
+        mapped
+          ? `${mapped.name}: ${mapped.msg ?? ""}`
+          : err instanceof Error
+            ? err.message
+            : String(err),
+      );
     }
   };
 
@@ -831,18 +1125,31 @@ export function App() {
         signAllTransactions: wallet.signAllTransactions,
         pairs: redeemablePairs,
       });
-      toast.success(`Redeemed $${res.totalRedeemedUsdc.toFixed(2)} pairs at 0% fee`, {
+      notify("success", `Redeemed $${res.totalRedeemedUsdc.toFixed(2)} pairs at 0% fee`, {
         action: res.signatures[0]
           ? {
               label: "Solscan",
-              onClick: () => window.open(solscanTx(res.signatures[0]), "_blank", "noopener,noreferrer"),
+              onClick: () =>
+                window.open(solscanTx(res.signatures[0]), "_blank", "noopener,noreferrer"),
             }
           : undefined,
       });
-      await Promise.all([loadOnChainData(), wallet.refreshBalances(), scanUserPositions()]);
+      await Promise.all([
+        loadOnChainData(),
+        wallet.refreshBalances(),
+        scanUserPositions(),
+        wallet.refreshGlobalTape(),
+      ]);
     } catch (err) {
       const mapped = mapAnchorError(err);
-      toast.error(mapped ? `${mapped.name}: ${mapped.msg ?? ""}` : err instanceof Error ? err.message : String(err));
+      notify(
+        "error",
+        mapped
+          ? `${mapped.name}: ${mapped.msg ?? ""}`
+          : err instanceof Error
+            ? err.message
+            : String(err),
+      );
     }
   };
 
@@ -853,7 +1160,6 @@ export function App() {
     );
     if (tradeable.length === 0) return;
     try {
-      // Group exit legs by collateral mint and bundle <=2 swaps per 1.4M CU atomic tx
       const specs: AtomicSwapLegSpec[] = tradeable.map((pos) => {
         const dir = pos.side === "yes" ? "yesToUsdc" : "noToUsdc";
         const q = quoteSwap(pos.leg.market, dir, pos.tokensRaw);
@@ -872,32 +1178,40 @@ export function App() {
         signAllTransactions: wallet.signAllTransactions,
         legs: specs,
       });
-      toast.success(`Flattened ${specs.length} legs in ${res.signatures.length} atomic tx(s)`, {
+      notify("success", `Flattened ${specs.length} legs in ${res.signatures.length} atomic tx(s)`, {
         action: res.signatures[0]
           ? {
               label: "Solscan",
-              onClick: () => window.open(solscanTx(res.signatures[0]), "_blank", "noopener,noreferrer"),
+              onClick: () =>
+                window.open(solscanTx(res.signatures[0]), "_blank", "noopener,noreferrer"),
             }
           : undefined,
       });
-      await Promise.all([loadOnChainData(), wallet.refreshBalances(), scanUserPositions()]);
+      await Promise.all([
+        loadOnChainData(),
+        wallet.refreshBalances(),
+        scanUserPositions(),
+        wallet.refreshGlobalTape(),
+      ]);
     } catch (err) {
       const mapped = mapAnchorError(err);
-      toast.error(mapped ? `${mapped.name}: ${mapped.msg ?? ""}` : err instanceof Error ? err.message : String(err));
+      notify(
+        "error",
+        mapped
+          ? `${mapped.name}: ${mapped.msg ?? ""}`
+          : err instanceof Error
+            ? err.message
+            : String(err),
+      );
     }
   };
 
-  // Hardened keyboard shortcuts (Cmd/Ctrl+K always works; single-key hotkeys strictly guarded)
+  // Hardened 0ms keyboard shortcuts (Cmd/Ctrl+K always works; single-key hotkeys strictly guarded)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCmdPaletteOpen((v) => !v);
-        return;
-      }
-      if (e.key === "Escape") {
-        setCreateModalOpen(false);
-        setMobileOrderOpen(false);
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -911,7 +1225,15 @@ export function App() {
       ) {
         return;
       }
-      if (createModalOpen || cmdPaletteOpen || mobileOrderOpen) return;
+      if (
+        createModalOpen ||
+        cmdPaletteOpen ||
+        mobileOrderOpen ||
+        shareCardOpen ||
+        Boolean(document.querySelector('[role="dialog"]'))
+      ) {
+        return;
+      }
 
       const k = e.key.toLowerCase();
       if (k === "1") setPreset("straddle");
@@ -923,6 +1245,8 @@ export function App() {
       else if (k === "x") setXrayOpen((v) => !v);
       else if (k === "t") setTicketMode("strategy");
       else if (k === "a") setTicketMode("coherence");
+      else if (k === "e") setWorkspaceMode((m) => (m === "pro" ? "express" : "pro"));
+      else if (k === "w") handleSelectLowerTab("backtest");
       else if (k === "s") handleCopyShareUrl();
       else if (k === "n") setCreateModalOpen(true);
       else if ((k === "[" || k === "]") && strips.length > 1 && activeStrip) {
@@ -934,7 +1258,16 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [createModalOpen, cmdPaletteOpen, mobileOrderOpen, strips, activeStrip, handleCopyShareUrl]);
+  }, [
+    createModalOpen,
+    cmdPaletteOpen,
+    mobileOrderOpen,
+    shareCardOpen,
+    strips,
+    activeStrip,
+    handleCopyShareUrl,
+    handleSelectLowerTab,
+  ]);
 
   const allPositions = useMemo(
     () => [...onChainPositions, ...simPositions],
@@ -959,6 +1292,19 @@ export function App() {
   const walletReady = wallet.burnerStatus === "ready" || wallet.adapterConnected;
   const usdcBalance = wallet.balances?.usdc ?? 0;
   const mobilePreflight = stakeUsdc > usdcBalance + 0.001;
+
+  const getBalanceForStrip = useCallback(
+    (strip: ContourStrip): { balanceUsdc: number; symbol: string } => {
+      const legMint = strip.legs[0]?.market.collateralMint;
+      const isCusdc = Boolean(legMint && wallet.cusdcMint && legMint.equals(wallet.cusdcMint));
+      const symbol = isCusdc ? "cUSDC" : "mUSDC";
+      if (legMint && legMint.equals(wallet.activeCollateralMint)) {
+        return { balanceUsdc: usdcBalance, symbol };
+      }
+      return { balanceUsdc: symbol === wallet.activeCollateralSymbol ? usdcBalance : 0, symbol };
+    },
+    [wallet.cusdcMint, wallet.activeCollateralMint, wallet.activeCollateralSymbol, usdcBalance],
+  );
 
   const ticketSharedProps = {
     ticketMode,
@@ -985,8 +1331,252 @@ export function App() {
     onExecuteCoherence: handleExecuteCoherence,
   };
 
+  const blotterTabs: ReadonlyArray<{ id: LowerTab; label: string; testId?: string }> = [
+    { id: "portfolio", label: `Positions (${allPositions.length})` },
+    {
+      id: "scanner",
+      label: liveArbCount > 0 ? `Arbitrage (${liveArbCount})` : "Arbitrage",
+    },
+    { id: "backtest", label: "Wick Backtest", testId: "tab-wick-backtester" },
+    { id: "duels", label: "Duels" },
+    { id: "quant", label: "Liquidity & LVR" },
+  ];
+
+  const renderBlotterHeader = (showResizeButton: boolean) => (
+    <div className="flex shrink-0 items-center justify-between border-b border-[#1D222D] bg-[#0F1218] px-4">
+      <div
+        role="tablist"
+        aria-label="Workbench blotter"
+        className="flex items-center gap-1 overflow-x-auto no-scrollbar"
+      >
+        {blotterTabs.map((tab) => {
+          const active = lowerTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              data-testid={tab.testId}
+              aria-selected={active}
+              onClick={() => handleSelectLowerTab(tab.id)}
+              className={`min-h-[36px] border-b-2 px-3 py-2 text-[12px] font-medium whitespace-nowrap transition-colors ${
+                active
+                  ? "border-[#F3F5F8] text-[#F3F5F8]"
+                  : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="hidden md:flex items-center gap-2.5 shrink-0 pl-2">
+        <span className="font-num text-[11px] text-[#7A8394]">Solana Devnet</span>
+        {showResizeButton && (
+          <button
+            type="button"
+            onClick={() => {
+              const api = blotterPanelRef.current;
+              if (!api) return;
+              if (api.getSize().asPercentage > 36) {
+                api.resize("28%");
+                setBlotterExpanded(false);
+              } else {
+                api.resize("44%");
+                setBlotterExpanded(true);
+              }
+            }}
+            aria-label={blotterExpanded ? "Restore default blotter height" : "Expand blotter height"}
+            className="inline-flex min-h-[26px] items-center justify-center rounded-[4px] border border-[#252C3A] bg-[#161A23] px-2 text-[11px] font-medium text-[#8E96A4] hover:text-[#F3F5F8]"
+          >
+            {blotterExpanded ? "Compact" : "Expand"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderBlotterBody = () => (
+    <>
+      {lowerTab === "portfolio" && (
+        <PortfolioPanel
+          positions={allPositions}
+          redeemablePairs={redeemablePairs}
+          sessionTrades={sessionTrades}
+          globalTape={wallet.globalTape}
+          pythPrices={pythPrices}
+          resolvedProofMarkets={resolvedProofMarkets}
+          onSellPosition={handleSellPosition}
+          onClaimPosition={handleClaimPosition}
+          onFlattenAll={handleFlattenAll}
+          onRedeemPairs={handleRedeemPairs}
+          onOpenShareCard={openStrategyShareCard}
+          onSharePosition={openPositionShareCard}
+        />
+      )}
+
+      {lowerTab === "scanner" && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-[12px]">
+            <thead className="border-b border-[#1D222D] text-[11px] font-medium text-[#7A8394]">
+              <tr>
+                <th scope="col" className="px-4 py-2 font-medium">
+                  Market strip
+                </th>
+                <th scope="col" className="px-3 py-2 font-medium">
+                  Structure
+                </th>
+                <th scope="col" className="px-3 py-2 text-right font-medium">
+                  Prob. sum
+                </th>
+                <th scope="col" className="px-3 py-2 text-right font-medium">
+                  Signal
+                </th>
+                <th scope="col" className="px-3 py-2 text-right font-medium">
+                  Est. net (${stakeUsdc})
+                </th>
+                <th scope="col" className="px-4 py-2 text-right font-medium">
+                  Action
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#1D222D]/60">
+              {allStripArbs.map(({ strip, arb }) => (
+                <tr key={strip.id} className="hover:bg-[#141821]">
+                  <td className="px-4 py-2.5">
+                    <div className="font-medium text-[#F3F5F8]">{strip.title}</div>
+                    <a
+                      href={solscanAccount(strip.groupPda)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex min-h-[24px] items-center gap-1 font-num text-[10.5px] text-[#7A8394] hover:text-[#4C8DFF]"
+                    >
+                      {strip.groupPda.toBase58().slice(0, 12)}…
+                      <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                    </a>
+                  </td>
+                  <td className="px-3 py-2.5 text-[#8E96A4]">
+                    {strip.kind === "exhaustive_group"
+                      ? `${strip.legs.length}-leg group`
+                      : `${strip.legs.length}-strike ladder`}
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-num text-[#F3F5F8]">
+                    {strip.kind === "exhaustive_group"
+                      ? `${(arb.sumProb * 100).toFixed(1)}%`
+                      : "--"}
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    {arb.isRiskFreeDutchBook ? (
+                      <span className="rounded-[4px] bg-[#EAB308]/15 px-2 py-0.5 text-[11px] font-medium text-[#EAB308]">
+                        Dutch-Book
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-[#8E96A4]">Fair-value edge</span>
+                    )}
+                  </td>
+                  <td
+                    className={`px-3 py-2.5 text-right font-num font-medium ${
+                      arb.netProfitUsdc > 0 ? "text-[#2BD47D]" : "text-[#8E96A4]"
+                    }`}
+                  >
+                    {arb.netProfitUsdc >= 0 ? "+" : ""}${arb.netProfitUsdc.toFixed(2)} (
+                    {arb.netRoiPct.toFixed(1)}%)
+                  </td>
+                  <td className="px-4 py-2.5 text-right">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveStripId(strip.id);
+                        setTicketMode("coherence");
+                        if (!isDesktop) {
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }
+                      }}
+                      className="inline-flex min-h-[28px] items-center justify-center rounded-[4px] border border-[#252C3A] bg-[#161A23] px-3 py-1 text-[11px] font-medium text-[#F3F5F8] hover:border-[#EAB308]/60 hover:text-[#EAB308]"
+                    >
+                      Load
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {lowerTab === "backtest" && (
+        <Suspense
+          fallback={
+            <div className="px-4 py-8 text-[12px] text-[#7A8394]">
+              Loading 72h historical wick backtester…
+            </div>
+          }
+        >
+          <WickBacktesterPanel
+            activeStrip={activeStrip}
+            preset={preset}
+            allocations={allocations}
+            stakeUsdc={stakeUsdc}
+            slippageBps={slippageBps}
+            spotPrice={liveSpot}
+            solution={solution}
+            candles={candles}
+            onSelectPreset={setPreset}
+          />
+        </Suspense>
+      )}
+
+      {lowerTab === "duels" && (
+        <Suspense
+          fallback={<div className="px-4 py-8 text-[12px] text-[#7A8394]">Loading duels…</div>}
+        >
+          <DuelVaultsPanel />
+        </Suspense>
+      )}
+
+      {lowerTab === "quant" && (
+        <Suspense
+          fallback={
+            <div className="px-4 py-8 text-[12px] text-[#7A8394]">
+              Loading liquidity analytics…
+            </div>
+          }
+        >
+          <QuantLabPanel strip={activeStrip} onAfterLpChange={loadOnChainData} />
+        </Suspense>
+      )}
+    </>
+  );
+
+  const renderExpressWorkbench = () => (
+    <Suspense
+      fallback={
+        <div className="px-4 py-10 text-[12px] text-[#7A8394]">Loading Express thesis desk…</div>
+      }
+    >
+      <ExpressThesisPanel
+        activeStrip={activeStrip}
+        allStrips={strips}
+        spotPrice={liveSpot}
+        pythPrices={pythPrices}
+        allStripArbs={allStripArbs}
+        stakeUsdc={stakeUsdc}
+        onChangeStake={setStakeUsdc}
+        slippageBps={slippageBps}
+        walletReady={walletReady}
+        usdcBalance={usdcBalance}
+        collateralSymbol={wallet.activeCollateralSymbol}
+        getBalanceForStrip={getBalanceForStrip}
+        executing={executing}
+        onExecuteThesis={handleExecuteExpressThesis}
+        onOpenInProDesk={handleOpenInProDesk}
+      />
+    </Suspense>
+  );
+
   return (
-    <div className="min-h-dvh bg-[#0B0D11] text-[#F3F5F8] flex flex-col">
+    <div className="min-h-dvh lg:h-dvh lg:max-h-dvh lg:overflow-hidden bg-[#0B0D11] text-[#F3F5F8] flex flex-col">
       <a
         href="#main-workbench"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-[5px] focus:bg-[#4C8DFF] focus:px-3 focus:py-1.5 focus:text-[12px] focus:font-semibold focus:text-[#070D19]"
@@ -994,19 +1584,27 @@ export function App() {
         Skip to trading workbench
       </a>
 
-      <Toaster
-        theme="dark"
-        position="bottom-right"
-        toastOptions={{
-          style: {
-            background: "#0F1218",
-            border: "1px solid #252C3A",
-            color: "#F3F5F8",
-            fontFamily: "Inter, sans-serif",
-            fontSize: "12px",
-          },
-        }}
-      />
+      {(toasterReady ||
+        createModalOpen ||
+        shareCardOpen ||
+        lowerTab === "duels" ||
+        lowerTab === "quant") && (
+        <Suspense fallback={null}>
+          <LazyToaster
+            theme="dark"
+            position="bottom-right"
+            toastOptions={{
+              style: {
+                background: "#0F1218",
+                border: "1px solid #252C3A",
+                color: "#F3F5F8",
+                fontFamily: "Inter, sans-serif",
+                fontSize: "12px",
+              },
+            }}
+          />
+        </Suspense>
+      )}
 
       <TopTelemetryBar
         strips={strips}
@@ -1019,264 +1617,231 @@ export function App() {
         arbBadgePct={coherence?.isRiskFreeDutchBook ? coherence.netRoiPct : null}
         rpcLatencyMs={rpcLatencyMs}
         wsConnected={wsConnected}
-        onJumpToArb={() => setTicketMode("coherence")}
+        rpcSnapshot={wallet.rpcSnapshot}
+        onRefreshRpcTelemetry={wallet.refreshRpcTelemetry}
+        onUpdateRpcOverrides={wallet.updateRpcOverrides}
+        onResetRpcOverrides={wallet.resetRpcOverrides}
+        workspaceMode={workspaceMode}
+        onToggleWorkspaceMode={() =>
+          setWorkspaceMode((m) => (m === "pro" ? "express" : "pro"))
+        }
+        onChangeWorkspaceMode={setWorkspaceMode}
+        onJumpToArb={() => {
+          setWorkspaceMode("pro");
+          setTicketMode("coherence");
+        }}
         onOpenCreateStrip={() => setCreateModalOpen(true)}
         onOpenCommandPalette={() => setCmdPaletteOpen(true)}
         onManualRefresh={() => void loadOnChainData()}
         refreshing={refreshing}
       />
 
-      {/* FULL-BLEED SPLIT-PANE WORKBENCH */}
-      <main
-        id="main-workbench"
-        className="flex flex-1 flex-col pb-[calc(76px+env(safe-area-inset-bottom))] lg:pb-0"
-      >
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] border-b border-[#1D222D]">
-          {/* Left Primary Pane: TradingView v5 Chart + Interactive Payoff Sculptor 2.0 */}
-          <div className="flex flex-col min-w-0">
-            <LivePriceStripChart
-              strip={activeStrip}
-              pythPrice={activePyth}
-              candles={candles}
-              interval={interval}
-              onChangeInterval={setIntervalTf}
-              highlightedBuckets={highlightedBuckets}
-              allocations={allocations}
-              solution={solution}
-              onClickBand={handleClickBand}
-              onSelectDepthSize={(sz) => setStakeUsdc(sz)}
-            />
-            <PayoffContourCanvas
-              strip={activeStrip}
-              spotPrice={liveSpot}
-              preset={preset}
-              onSelectPreset={setPreset}
-              allocations={allocations}
-              onChangeAllocation={handleChangeAllocation}
-              solution={solution}
-              showPerpComparison={showPerpComparison}
-              onTogglePerpComparison={() => setShowPerpComparison((v) => !v)}
-              viewMode={payoffViewMode}
-              onChangeViewMode={setPayoffViewMode}
-              onShareStrategy={handleCopyShareUrl}
-            />
-          </div>
-
-          {/* Desktop Right Execution Dock */}
-          <div className="hidden lg:block border-l border-[#1D222D]">
-            <AtomicExecutionTicket {...ticketSharedProps} inputId="order-size-input" />
-          </div>
-        </div>
-
-        {/* BOTTOM DOCKED BLOTTER */}
-        <section className="flex-1 bg-[#0B0D11]">
-          <div className="flex items-center justify-between border-b border-[#1D222D] px-4">
-            <div role="tablist" aria-label="Workbench blotter" className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-              {(
-                [
-                  { id: "portfolio", label: `Positions (${allPositions.length})` },
-                  {
-                    id: "scanner",
-                    label: liveArbCount > 0 ? `Arbitrage (${liveArbCount})` : "Arbitrage",
-                  },
-                  { id: "duels", label: "Duels" },
-                  { id: "quant", label: "Liquidity & LVR" },
-                ] as const
-              ).map((tab) => {
-                const active = lowerTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setLowerTab(tab.id)}
-                    className={`border-b-2 px-3 py-2.5 text-[12px] font-medium whitespace-nowrap transition-colors ${
-                      active
-                        ? "border-[#F3F5F8] text-[#F3F5F8]"
-                        : "border-transparent text-[#8E96A4] hover:text-[#D6DBE5]"
-                    }`}
+      {isDesktop ? (
+        /* DESKTOP (>= 1024px): Locked 100dvh Zero-Page-Scroll Resizable Split-Pane Workbench */
+        <main id="main-workbench" className="flex flex-1 min-h-0 overflow-hidden">
+          <Group
+            id="contour-v3-v"
+            orientation="vertical"
+            defaultLayout={vLayout.defaultLayout}
+            onLayoutChanged={vLayout.onLayoutChanged}
+            resizeTargetMinimumSize={{ fine: 10, coarse: 20 }}
+          >
+            {/* Upper Stage: Either Full-Width Express Thesis Desk or Pro Horizontal Split */}
+            <Panel
+              id="workbench-top"
+              defaultSize="72%"
+              minSize="46%"
+              style={{ overflow: "hidden" }}
+              className="flex flex-col min-h-0 min-w-0"
+            >
+              {workspaceMode === "express" ? (
+                <div className="h-full overflow-y-auto overscroll-contain bg-[#0B0D11]">
+                  {renderExpressWorkbench()}
+                </div>
+              ) : (
+                <Group
+                  id="contour-v3-h"
+                  orientation="horizontal"
+                  defaultLayout={hLayout.defaultLayout}
+                  onLayoutChanged={hLayout.onLayoutChanged}
+                  resizeTargetMinimumSize={{ fine: 10, coarse: 20 }}
+                >
+                  {/* Left Analytics Stack: Flex-Resizable TradingView v5 Chart + Payoff Sculptor */}
+                  <Panel
+                    id="analytics-pane"
+                    defaultSize="74%"
+                    minSize={560}
+                    style={{ overflow: "hidden" }}
+                    className="flex flex-col min-w-0 min-h-0"
                   >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-            <span className="hidden md:inline font-num text-[11px] text-[#7A8394]">
-              Solana Devnet
-            </span>
-          </div>
+                    <div className="flex h-full min-w-0 flex-col overflow-y-auto overscroll-contain">
+                      <div className="flex-1 min-h-[240px]">
+                        <LivePriceStripChart
+                          strip={activeStrip}
+                          pythPrice={activePyth}
+                          candles={candles}
+                          interval={interval}
+                          onChangeInterval={setIntervalTf}
+                          highlightedBuckets={highlightedBuckets}
+                          allocations={allocations}
+                          solution={solution}
+                          onClickBand={handleClickBand}
+                          onSelectDepthSize={(sz) => setStakeUsdc(sz)}
+                        />
+                      </div>
+                      <div className="shrink-0">
+                        <PayoffContourCanvas
+                          strip={activeStrip}
+                          spotPrice={liveSpot}
+                          preset={preset}
+                          onSelectPreset={setPreset}
+                          allocations={allocations}
+                          onChangeAllocation={handleChangeAllocation}
+                          solution={solution}
+                          showPerpComparison={showPerpComparison}
+                          onTogglePerpComparison={() => setShowPerpComparison((v) => !v)}
+                          viewMode={payoffViewMode}
+                          onChangeViewMode={setPayoffViewMode}
+                          onShareStrategy={handleCopyShareUrl}
+                          onOpenShareCard={openStrategyShareCard}
+                        />
+                      </div>
+                    </div>
+                  </Panel>
 
-          {lowerTab === "portfolio" && (
-            <PortfolioPanel
-              positions={allPositions}
-              redeemablePairs={redeemablePairs}
-              sessionTrades={sessionTrades}
-              pythPrices={pythPrices}
-              resolvedProofMarkets={resolvedProofMarkets}
-              onSellPosition={handleSellPosition}
-              onClaimPosition={handleClaimPosition}
-              onFlattenAll={handleFlattenAll}
-              onRedeemPairs={handleRedeemPairs}
-            />
-          )}
+                  <Separator className="workbench-separator" />
 
-          {lowerTab === "scanner" && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[12px]">
-                <thead className="border-b border-[#1D222D] text-[11px] font-medium text-[#7A8394]">
-                  <tr>
-                    <th scope="col" className="px-4 py-2 font-medium">Market strip</th>
-                    <th scope="col" className="px-3 py-2 font-medium">Structure</th>
-                    <th scope="col" className="px-3 py-2 text-right font-medium">Prob. sum</th>
-                    <th scope="col" className="px-3 py-2 text-right font-medium">Signal</th>
-                    <th scope="col" className="px-3 py-2 text-right font-medium">Est. net (${stakeUsdc})</th>
-                    <th scope="col" className="px-4 py-2 text-right font-medium">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#1D222D]/60">
-                  {allStripArbs.map(({ strip, arb }) => (
-                    <tr key={strip.id} className="hover:bg-[#141821]">
-                      <td className="px-4 py-2.5">
-                        <div className="font-medium text-[#F3F5F8]">{strip.title}</div>
-                        <a
-                          href={solscanAccount(strip.groupPda)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-num text-[10.5px] text-[#7A8394] hover:text-[#4C8DFF]"
-                        >
-                          {strip.groupPda.toBase58().slice(0, 12)}…
-                          <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
-                        </a>
-                      </td>
-                      <td className="px-3 py-2.5 text-[#8E96A4]">
-                        {strip.kind === "exhaustive_group"
-                          ? `${strip.legs.length}-leg group`
-                          : `${strip.legs.length}-strike ladder`}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-num text-[#F3F5F8]">
-                        {strip.kind === "exhaustive_group"
-                          ? `${(arb.sumProb * 100).toFixed(1)}%`
-                          : "--"}
-                      </td>
-                      <td className="px-3 py-2.5 text-right">
-                        {arb.isRiskFreeDutchBook ? (
-                          <span className="rounded-[4px] bg-[#EAB308]/15 px-2 py-0.5 text-[11px] font-medium text-[#EAB308]">
-                            Dutch-Book
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-[#8E96A4]">Fair-value edge</span>
-                        )}
-                      </td>
-                      <td
-                        className={`px-3 py-2.5 text-right font-num font-medium ${
-                          arb.netProfitUsdc > 0 ? "text-[#2BD47D]" : "text-[#8E96A4]"
-                        }`}
-                      >
-                        {arb.netProfitUsdc >= 0 ? "+" : ""}${arb.netProfitUsdc.toFixed(2)} (
-                        {arb.netRoiPct.toFixed(1)}%)
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveStripId(strip.id);
-                            setTicketMode("coherence");
-                            window.scrollTo({ top: 0, behavior: "smooth" });
-                          }}
-                          className="rounded-[4px] border border-[#252C3A] bg-[#161A23] px-2.5 py-1 text-[11px] font-medium text-[#F3F5F8] hover:border-[#EAB308]/60 hover:text-[#EAB308]"
-                        >
-                          Load
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  {/* Right Execution Dock: Pixel-Preserved Resizable Order Ticket */}
+                  <Panel
+                    id="order-dock"
+                    defaultSize={368}
+                    minSize={328}
+                    maxSize={440}
+                    groupResizeBehavior="preserve-pixel-size"
+                    style={{ overflow: "hidden" }}
+                    className="flex flex-col min-h-0 bg-[#0F1218]"
+                  >
+                    <div className="h-full overflow-y-auto overscroll-contain bg-[#0F1218]">
+                      <AtomicExecutionTicket {...ticketSharedProps} inputId="order-size-input" />
+                    </div>
+                  </Panel>
+                </Group>
+              )}
+            </Panel>
 
-          {lowerTab === "duels" && (
-            <Suspense fallback={<div className="px-4 py-8 text-[12px] text-[#7A8394]">Loading duels…</div>}>
-              <DuelVaultsPanel />
-            </Suspense>
-          )}
+            <Separator className="workbench-separator" />
 
-          {lowerTab === "quant" && (
-            <Suspense fallback={<div className="px-4 py-8 text-[12px] text-[#7A8394]">Loading liquidity analytics…</div>}>
-              <QuantLabPanel strip={activeStrip} onAfterLpChange={loadOnChainData} />
-            </Suspense>
-          )}
-        </section>
-      </main>
-
-      {/* Mobile Sticky Bottom Execution Bar (< 1024px) */}
-      <div className="fixed inset-x-0 bottom-0 z-40 lg:hidden border-t border-[#252C3A] bg-[#0F1218]/95 backdrop-blur-md px-3.5 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-        <div className="flex items-center justify-between gap-2.5">
-          <button
-            type="button"
-            data-testid="mobile-order-trigger"
-            onClick={() => setMobileOrderOpen(true)}
-            className="flex min-w-0 flex-1 flex-col items-start text-left py-0.5"
+            {/* Bottom Docked Blotter: Always Visible Above the Fold at 1440x900 */}
+            <Panel
+              id="blotter-dock"
+              panelRef={blotterPanelRef}
+              defaultSize="28%"
+              minSize="16%"
+              onResize={(size) => setBlotterExpanded(size.asPercentage > 36)}
+              style={{ overflow: "hidden" }}
+              className="flex flex-col min-h-0 min-w-0 bg-[#0B0D11]"
+            >
+              {renderBlotterHeader(true)}
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+                {renderBlotterBody()}
+              </div>
+            </Panel>
+          </Group>
+        </main>
+      ) : (
+        /* MOBILE (< 1024px): Natural Vertical Scroll + Sticky Bottom Bar + Vaul Order Drawer */
+        <>
+          <main
+            id="main-workbench"
+            className="flex flex-1 flex-col pb-[calc(76px+env(safe-area-inset-bottom))]"
           >
-            <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#F3F5F8] truncate">
-              <span>{ticketMode === "coherence" ? "Arbitrage" : strategyDisplayName}</span>
-              <span className="font-num text-[#8E96A4]">${stakeUsdc}</span>
-            </div>
-            <div className="font-num text-[11px] text-[#2BD47D]">
-              Max ${(solution?.maxPayoutUsdc ?? 0).toFixed(2)} ({(solution?.peakMultiple ?? 0).toFixed(2)}x), Edit order
-            </div>
-          </button>
+            {workspaceMode === "express" ? (
+              <div className="border-b border-[#1D222D]">{renderExpressWorkbench()}</div>
+            ) : (
+              <div className="flex flex-col min-w-0 border-b border-[#1D222D]">
+                <LivePriceStripChart
+                  strip={activeStrip}
+                  pythPrice={activePyth}
+                  candles={candles}
+                  interval={interval}
+                  onChangeInterval={setIntervalTf}
+                  highlightedBuckets={highlightedBuckets}
+                  allocations={allocations}
+                  solution={solution}
+                  onClickBand={handleClickBand}
+                  onSelectDepthSize={(sz) => setStakeUsdc(sz)}
+                />
+                <PayoffContourCanvas
+                  strip={activeStrip}
+                  spotPrice={liveSpot}
+                  preset={preset}
+                  onSelectPreset={setPreset}
+                  allocations={allocations}
+                  onChangeAllocation={handleChangeAllocation}
+                  solution={solution}
+                  showPerpComparison={showPerpComparison}
+                  onTogglePerpComparison={() => setShowPerpComparison((v) => !v)}
+                  viewMode={payoffViewMode}
+                  onChangeViewMode={setPayoffViewMode}
+                  onShareStrategy={handleCopyShareUrl}
+                  onOpenShareCard={openStrategyShareCard}
+                />
+              </div>
+            )}
 
-          <button
-            type="button"
-            disabled={executing}
-            onClick={() =>
-              void (ticketMode === "coherence"
-                ? handleExecuteCoherence(mobilePreflight)
-                : handleExecuteStrategy(mobilePreflight))
-            }
-            className={`min-h-[40px] shrink-0 rounded-[6px] px-4 text-[12.5px] font-semibold ${
-              mobilePreflight
-                ? "border border-[#4C8DFF]/60 bg-[#4C8DFF]/15 text-[#9BC0FF]"
-                : "bg-[#2BD47D] text-[#08120C]"
-            }`}
-          >
-            {mobilePreflight ? `Simulate $${stakeUsdc}` : `Trade $${stakeUsdc}`}
-          </button>
-        </div>
-      </div>
+            <section className="flex-1 bg-[#0B0D11]">
+              {renderBlotterHeader(false)}
+              {renderBlotterBody()}
+            </section>
+          </main>
 
-      {/* Mobile Slide-Up Full Order Drawer (< 1024px) */}
-      {mobileOrderOpen && (
-        <div
-          className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-black/70"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setMobileOrderOpen(false);
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Order execution ticket"
-            data-testid="mobile-order-drawer"
-            className="max-h-[85dvh] overflow-y-auto overscroll-contain rounded-t-[10px] border-t border-[#252C3A] bg-[#0F1218]"
-          >
-            <div className="flex items-center justify-between border-b border-[#1D222D] px-4 py-2.5">
-              <span className="text-[13px] font-semibold text-[#F3F5F8]">Order ticket</span>
+          {/* Mobile Sticky Bottom Execution Bar (< 1024px) */}
+          <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#252C3A] bg-[#0F1218]/95 backdrop-blur-md px-3.5 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+            <div className="flex items-center justify-between gap-2.5">
               <button
                 type="button"
-                data-testid="mobile-order-close"
-                aria-label="Close order ticket"
-                onClick={() => setMobileOrderOpen(false)}
-                className="flex h-7 w-7 items-center justify-center rounded-[5px] text-[#8E96A4] hover:text-[#F3F5F8]"
+                data-testid="mobile-order-trigger"
+                onClick={() => setMobileOrderOpen(true)}
+                className="flex min-h-[40px] min-w-0 flex-1 flex-col items-start justify-center text-left py-0.5"
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#F3F5F8] truncate">
+                  <span>{ticketMode === "coherence" ? "Arbitrage" : strategyDisplayName}</span>
+                  <span className="font-num text-[#8E96A4]">${stakeUsdc}</span>
+                </div>
+                <div className="font-num text-[11px] text-[#2BD47D]">
+                  Max ${(solution?.maxPayoutUsdc ?? 0).toFixed(2)} (
+                  {(solution?.peakMultiple ?? 0).toFixed(2)}x), Edit order
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={executing}
+                onClick={() =>
+                  void (ticketMode === "coherence"
+                    ? handleExecuteCoherence(mobilePreflight)
+                    : handleExecuteStrategy(mobilePreflight))
+                }
+                className={`min-h-[40px] shrink-0 rounded-[6px] px-4 text-[12.5px] font-semibold ${
+                  mobilePreflight
+                    ? "border border-[#4C8DFF]/60 bg-[#4C8DFF]/15 text-[#9BC0FF]"
+                    : "bg-[#2BD47D] text-[#08120C]"
+                }`}
+              >
+                {mobilePreflight ? `Simulate $${stakeUsdc}` : `Trade $${stakeUsdc}`}
               </button>
             </div>
-            <AtomicExecutionTicket {...ticketSharedProps} inputId="order-size-input-mobile" />
           </div>
-        </div>
+
+          {/* Vaul Mobile Slide-Up Order Drawer (< 1024px) */}
+          <Suspense fallback={null}>
+            <MobileVaulOrderDrawer
+              open={mobileOrderOpen}
+              onOpenChange={setMobileOrderOpen}
+              ticketProps={ticketSharedProps}
+            />
+          </Suspense>
+        </>
       )}
 
       {/* Lazy Modals */}
@@ -1295,31 +1860,79 @@ export function App() {
         </Suspense>
       )}
 
-      <CommandPaletteModal
-        open={cmdPaletteOpen}
-        onOpenChange={setCmdPaletteOpen}
-        strips={strips}
-        pythPrices={pythPrices}
-        arbRoiByStripId={arbRoiByStripId}
-        openPositionCount={onChainPositions.length}
-        redeemablePairsCount={redeemablePairs.length}
-        onSelectStrip={(id) => {
-          setActiveStripId(id);
-          setLastError(null);
-        }}
-        onSelectPreset={setPreset}
-        onSelectStake={setStakeUsdc}
-        onSwitchToArb={() => setTicketMode("coherence")}
-        onToggleHeatmap={() =>
-          setPayoffViewMode((v) => (v === "curve" ? "heatmap" : "curve"))
-        }
-        onToggleXray={() => setXrayOpen((v) => !v)}
-        onCopyShareUrl={handleCopyShareUrl}
-        onOpenCreateStrip={() => setCreateModalOpen(true)}
-        onFlattenAll={() => void handleFlattenAll()}
-        onRedeemPairs={() => void handleRedeemPairs()}
-        onUseFundedDemo={() => wallet.loadFundedDemoWallet()}
-      />
+      {shareCardOpen && (
+        <Suspense fallback={null}>
+          <StrategyShareCardModal
+            open={shareCardOpen}
+            onClose={() => {
+              setShareCardOpen(false);
+              setShareCardSource(null);
+            }}
+            strip={activeStrip}
+            preset={preset}
+            strategyName={strategyDisplayName}
+            spotPrice={liveSpot}
+            stakeUsdc={stakeUsdc}
+            solution={solution}
+            showPerpComparison={showPerpComparison}
+            source={shareCardSource}
+            shareUrl={buildCanonicalShareUrl()}
+          />
+        </Suspense>
+      )}
+
+      {cmdPaletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPaletteModal
+            open={cmdPaletteOpen}
+            onOpenChange={setCmdPaletteOpen}
+            strips={strips}
+            pythPrices={pythPrices}
+            arbRoiByStripId={arbRoiByStripId}
+            openPositionCount={onChainPositions.length}
+            redeemablePairsCount={redeemablePairs.length}
+            workspaceMode={workspaceMode}
+            onSelectStrip={(id) => {
+              setActiveStripId(id);
+              setLastError(null);
+            }}
+            onSelectPreset={(p) => {
+              setWorkspaceMode("pro");
+              setPreset(p);
+            }}
+            onSelectStake={setStakeUsdc}
+            onSwitchToArb={() => {
+              setWorkspaceMode("pro");
+              setTicketMode("coherence");
+            }}
+            onToggleHeatmap={() => {
+              setWorkspaceMode("pro");
+              setPayoffViewMode((v) => (v === "curve" ? "heatmap" : "curve"));
+            }}
+            onToggleXray={() => {
+              setWorkspaceMode("pro");
+              setXrayOpen((v) => !v);
+            }}
+            onCopyShareUrl={handleCopyShareUrl}
+            onOpenCreateStrip={() => setCreateModalOpen(true)}
+            onFlattenAll={() => void handleFlattenAll()}
+            onRedeemPairs={() => void handleRedeemPairs()}
+            onUseFundedDemo={() => wallet.loadFundedDemoWallet()}
+            onToggleWorkspaceMode={() =>
+              setWorkspaceMode((m) => (m === "pro" ? "express" : "pro"))
+            }
+            onOpenWickBacktester={() => handleSelectLowerTab("backtest")}
+            onOpenShareCard={openStrategyShareCard}
+            onOpenNetworkTelemetry={() => {
+              window.setTimeout(() => {
+                document
+                  .querySelector<HTMLButtonElement>('[data-testid="network-telemetry-trigger"]')
+                  ?.click();
+              }, 0);
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

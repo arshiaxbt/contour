@@ -250,7 +250,7 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
                 key={l.index}
                 type="button"
                 onClick={() => setSelectedLegIdx(l.index)}
-                className={`rounded-[4px] px-2 py-1 text-[11px] font-medium transition-colors ${
+                className={`min-h-[26px] rounded-[4px] px-2.5 py-1 text-[11px] font-medium transition-colors ${
                   leg?.index === l.index
                     ? "bg-[#1C2230] text-[#F3F5F8]"
                     : "text-[#8E96A4] hover:bg-[#141821]"
@@ -345,7 +345,7 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
                 role="tab"
                 aria-selected={lpMode === "deposit"}
                 onClick={() => setLpMode("deposit")}
-                className={`rounded-[4px] px-2.5 py-1 text-[11.5px] font-medium ${
+                className={`min-h-[26px] rounded-[4px] px-2.5 py-1 text-[11.5px] font-medium ${
                   lpMode === "deposit" ? "bg-[#1C2230] text-[#F3F5F8]" : "text-[#8E96A4]"
                 }`}
               >
@@ -356,7 +356,7 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
                 role="tab"
                 aria-selected={lpMode === "withdraw"}
                 onClick={() => setLpMode("withdraw")}
-                className={`rounded-[4px] px-2.5 py-1 text-[11.5px] font-medium ${
+                className={`min-h-[26px] rounded-[4px] px-2.5 py-1 text-[11.5px] font-medium ${
                   lpMode === "withdraw" ? "bg-[#1C2230] text-[#F3F5F8]" : "text-[#8E96A4]"
                 }`}
               >
@@ -379,7 +379,10 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
                     min={5}
                     max={1000}
                     value={lpDepositUsdc}
-                    onChange={(e) => setLpDepositUsdc(Math.max(1, Number(e.target.value)))}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v)) setLpDepositUsdc(Math.min(1000, Math.max(1, v)));
+                    }}
                     className="w-full bg-transparent font-num text-[15px] font-semibold text-[#F3F5F8] focus:outline-none"
                   />
                   <span className="font-num text-[11.5px] text-[#8E96A4]">

@@ -1,6 +1,6 @@
 # CONTOUR — Structured Non-Linear Perps & Volatility Strips on Solana `pm-AMM`
 
-> **Zero wick-liquidation non-linear perpetuals, volatility straddles, range condors, 2D early-exit `Price × Time` heatmaps, and live multi-outcome Dutch-Book coherence arbitrage — executed atomically on Solana via Paradigm's dynamic `pm-AMM` and streamed directly from on-chain Pyth `PriceUpdateV2` oracles.**
+> **Zero wick-liquidation non-linear perpetuals, volatility straddles, range condors, direct-manipulation payoff sculpting with Pyth probability density backdrops, 72-hour historical wick backtesting, and live multi-outcome Dutch-Book coherence arbitrage — executed atomically on Solana via Paradigm's dynamic `pm-AMM`, routed over Dual OrbitFlare + Helius hedged RPC infrastructure, and streamed directly from on-chain Pyth `PriceUpdateV2` oracles.**
 
 Built for the **Solana Foundation Perps & Prediction Markets Hackathon** (Main Track + **PREDICT Spark `pm-AMM` Bounty**).
 
@@ -9,48 +9,55 @@ Built for the **Solana Foundation Perps & Prediction Markets Hackathon** (Main T
 
 ---
 
-## Why CONTOUR Exists (And What Sets CONTOUR v2 Apart Across 196+ Hackathon Repos)
+## Why CONTOUR Exists (And What Sets CONTOUR v3 Apart)
 
-1. **Linear Perps Punish Volatility Wicks:** Traditional perp DEXs restrict traders to 1D direction (`Long` / `Short`). During macro catalysts, whipsaws liquidate **both** sides intra-window — even when the directional thesis finishes right at expiry. CONTOUR quantifies that exact gap live via the **Brownian Reflection Principle** (`10x wick liq: XX% vs 0%`).
+1. **Linear Perps Punish Volatility Wicks:** Traditional perp DEXs restrict traders to 1D direction (`Long` / `Short`). During macro catalysts, intra-candle whipsaws liquidate **both** sides (`-9.2%` on `10x` isolated leverage) even when the thesis finishes right at expiry. CONTOUR quantifies that exact gap live via the **Brownian Reflection Principle** (`10x wick liq: XX% vs 0%`) and proves it bar-by-bar in the **72-Hour Historical Wick Liquidation Backtester**.
 2. **On-Chain Options Failed Because of Liquidity Fragmentation & LVR:** Order-book options require institutional market makers across dozens of strikes; constant-product AMMs (`x · y = k`) bleed LPs to catastrophic Loss-Versus-Rebalancing (LVR) as binary payouts converge to `0` or `1`.
 3. **The Dynamic `pm-AMM` Breakthrough:** Paradigm's dynamic Prediction Market AMM (`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`) scales effective depth via $L_{\text{eff}}(t) = L_0 \sqrt{T - t}$ along a Gaussian invariant, holding LP LVR strictly **uniform** from launch to expiry with passive collateral liquidity.
 
-### CONTOUR v2 Institutional Workbench Capabilities
-- **TradingView `lightweight-charts` v5 Custom `ISeriesPrimitive` Overlays:** HiDPI HTML5 candlestick canvas (`1m / 5m / 15m / 1h`) with translucent bottom volume histogram, live Pyth spot & strike price lines, shaded profit/loss price bands (`PayoffPriceBandsPrimitive`), right-axis `BE` breakeven pills, toggleable `±1σ` / `±2σ` log-normal volatility cone (`VolatilityConePrimitive`), closed-form Gaussian `IV%` badge, clickable outcome probability ladder (`Click` cycles weight, `Shift+Click` flips Yes/No, shows Pyth fair-value edge), and an instant 4-rung `O(1)` **Virtual AMM Depth** impact preview.
-- **Payoff Sculptor 2.0 (Multi-Horizon Curves + 2D `Price × Time` Heatmap):**
-  - 1-click strategies (`Straddle`, `Condor`, `Bull turbo`, `Crash shield`, `Custom` via `1–5` hotkeys) comparing **Expiry** payoff, **Early exit now** dynamic `pm-AMM` mark-to-market curve, **Mid-life (50% T)** curve, and dashed **10x Perp liquidation cliff**.
-  - Interactive **2D `Price × Time` Early-Exit `<canvas>` Heatmap** (`H` hotkey) showing real-time dynamic `pm-AMM` early-exit P&L across price and remaining time to expiry.
-  - **3 Clickable Plain-English Scenario Cards** + **6-Metric Institutional Greeks Strip** (`Win prob. (PoP)`, `Pyth EV`, `Delta (Δ/1%)`, `Gamma (Γ)`, `Theta (Θ/d)`, and `10x wick liq % vs 0%`) + `O(1)` zero-re-render `requestAnimationFrame` pointer & keyboard (`ArrowLeft`/`ArrowRight`) scrubbing.
-- **Live Solana Devnet WebSocket `PriceUpdateV2` Streaming:** Subscribes directly to on-chain 134-byte Devnet Pyth Push accounts (`SOL/USD`, `BTC/USD`, `ETH/USD`) via `connection.onAccountChange` with monotonic slot guards and batched `getMultipleAccountsInfo` bootstrapping (zero API keys, immune to Hermes 401 token walls).
-- **Live Devnet BPF `simulateTransaction` Transaction X-Ray (`X` hotkey):** Compiles real `VersionedTransaction` (`v0`) packets and runs live Solana Devnet `simulateTransaction({ replaceRecentBlockhash: true, sigVerify: false })` right inside the order dock — exposing measured BPF compute units (`1,362,475 / 1.4M CU`), serialized byte budget (`830 / 1232 B`), 1% DAO / 1% Creator fee split, and missing ATA rent before signing.
-- **Full `pm-AMM` Primitive & Position Lifecycle Coverage:**
-  - Atomic `ix.swap` bundling (`<= 2` swaps / `<= 1.39M CU` / `<= 1,200B` per packet, automatic multi-tx `signAllTransactions` splitting).
-  - **1-Click `Flatten all`** atomic exit and **0%-Fee `Redeem pairs`** (`client.ix.redeemPair`, up to 6 matched YES+NO pairs/tx).
-  - **Live Multi-Outcome Dutch-Book Coherence Arbitrage Scanner** detecting net-of-2%-fee risk-free arbitrage whenever $\sum P_i \neq 100\%$.
-  - **`Quant Lab & LP`**: Full `Deposit` + `Withdraw` (`withdrawLiquidity`), live on-chain `fetchLpPosition` + `lpPositionPnl`, `claimLpResiduals`, and Uniform-LVR vs. CPMM divergence visualization.
-  - **`BetVault v2` Duels**: Batched `betVault.fetchMultiple` + `betPosition.fetchMultiple`, `?vault=<pda>` deep links, `betKeptCollateral` floor display, UTF-8 byte guard, and full `Commit` / `Launch AMM` / `Claim payout` / `Refund stake` lifecycle.
-- **120Hz Keyboard Power-User & Mobile UX:** Instant `0ms` **`⌘K` Command Palette** (`cmdk`), lossless bidirectional shareable strategy URLs (`?strip=&preset=&stake=&slip=&w=&view=&mode=&tab=`), native Wallet Standard (`Solflare` / `Phantom`, `-243 MB` dependency bloat removed), pre-funded Devnet Demo Account (`24,980 cUSDC + 0.30 SOL`), and a `390px` mobile sticky bottom bar + slide-up execution drawer.
+### CONTOUR v3 Institutional Workbench Capabilities
+- **Locked `100dvh` Resizable Split-Pane Workbench + `vaul` Mobile Order Drawer:**
+  - Desktop (`>= 1024px`) runs a zero-page-scroll `100dvh` resizable split-pane terminal (`react-resizable-panels` v4 `Group` / `Panel` / `Separator` with `1px` structural hairlines, pixel-preserved `368px` right Execution Dock, and above-the-fold `Positions` blotter that auto-expands to `44%` for rich analytical views).
+  - Mobile (`< 1024px`) flows naturally with a sticky execution bar and a physics-driven **`vaul` slide-up Order Drawer**.
+- **Reversible `Express` Thesis Desk (`?desk=express`) & `Pro` Workbench:**
+  - Toggle instantly between the full **Pro** split-pane terminal and **Express Thesis Mode** — 4 live on-chain thesis cards (*Volatility breakout*, *Range chop yield*, *Convex bull surge*, and cross-strip *Dutch-book arbitrage*) with exact-step payoff silhouettes, `<NumberFlow>` peak multiples, 1-tap stake sizing, and *Open in Pro Desk*.
+- **Direct-Manipulation Payoff Sculptor v3 (Pyth Log-Normal PDF + `pm-AMM` Implied Density):**
+  - Renders the continuous Pyth-anchored risk-neutral Log-Normal terminal PDF bell (split-shaded Jade inside profitable intervals via SVG `<clipPath>`) over discrete `pm-AMM` implied band density columns so oracle-vs-AMM mispricing is immediately visible.
+  - Razor-sharp exact-step **Expiry** curve, smooth `T+0` **Early exit now** and **Mid-life** dynamic `pm-AMM` MTM curves, dashed **10x Perp liquidation** curve, hollow `$0` `BE` nodes, direct on-canvas `ns-resize` draggable band pillars & grip pills, a compact single-row fluid `role="slider"` allocation strip, `@number-flow/react` Greeks/payout readouts, and an interactive **2D `Price × Time` `<canvas>` Heatmap** (`H` hotkey).
+- **72-Hour Historical Wick Liquidation Backtester (`W` hotkey / `Wick Backtest` tab):**
+  - Simulates the active CONTOUR strategy against an isolated `10x` linear perpetual over 72 hours of real intra-candle `high`/`low` extremes (`Max whipsaw` auto-detector, `24h`, `48h`, `72h`), locking `10x Perp` equity permanently at `-$stake` upon a `-9.2%` intra-candle wick while CONTOUR marks smoothly via `evalEarlyExitPnl` with `$0.00` wick liquidation.
+- **2x Retina (`1200×630`) Strategy & Position PnL Share Card Modal:**
+  - Renders a crisp `1200×630` dark architectural `<canvas>` card with payoff curve silhouette, max payout / multiple, PoP, `$0.00` wick-liquidation badge, and verified Solana Devnet `GroupMarket` PDA — supporting 1-click `Download PNG`, `Copy image` (`ClipboardItem`), and lossless canonical URL copy.
+- **Dual OrbitFlare + Helius Hedged RPC Router, Dynamic Priority Fees & Live On-Chain Tape:**
+  - `src/lib/rpc-router.ts` scores **OrbitFlare Developer** (WebSocket `slotSubscribe` + WSS streaming), **Helius Developer** (CORS JSON-RPC + Enhanced Transactions REST), Custom RPC, and Public Devnet via EWMA latency + slot-lag tracking, staggered hedged reads, simultaneous dual-broadcast `sendRawTransaction`, and secret-redacted runtime overrides in the **Network Telemetry Popover**.
+  - Decodes live global `pm-AMM` on-chain activity (`swap`, `redeem_pair`, `bet_commit`, `deposit_liquidity`, `withdraw_liquidity`, `claim_winnings`, `resolve_market` via 8-byte Anchor discriminators + inner SPL CPI transfers) directly in the `Positions` blotter.
+  - Attaches dynamic `ComputeBudgetProgram.setComputeUnitPrice` (`getRecentPrioritizationFees`, clamped `[1_000, 250_000]` µL/CU) and surfaces live BPF compute units, packet byte budgets, and priority fees inside **Transaction X-Ray (`X` hotkey)**.
+- **Headless Wallet Standard Modal & Full `pm-AMM` Lifecycle Coverage:**
+  - Bespoke **Headless Wallet & Collateral Modal** (`useWallet()` + race-free `pendingWalletNameRef` connect for Phantom/Solflare/Backpack, pre-funded `24,980 cUSDC` Devnet demo account, `mUSDC` faucet, zero `@solana/wallet-adapter-react-ui` / zero render-blocking `DM Sans`).
+  - Atomic `ix.swap` bundling (`<= 2` swaps / `<= 1.39M CU` / `<= 1,200B`), 1-click `Flatten all`, 0%-fee `Redeem pairs` (`ix.redeemPair`), **Dutch-Book Coherence Arbitrage Scanner**, **Liquidity & LVR** (`Deposit`/`Withdraw`/`lpPositionPnl`/`claimLpResiduals`), **BetVault v2 Duels**, and warm-preloaded `0ms` **`⌘K` Command Palette**.
 
 ---
 
 ## Measured Engineering & Performance Benchmarks (`QA_STRICT=1`)
 
-Verified via automated headless Chromium Playwright harness (`QA_STRICT=1 node scripts/visual-qa.mjs`) across desktop (`1440×900`) and mobile (`390×844`) — both on root `/` and simulated GitHub Pages `/contour/` subpath:
+Verified via automated headless Chromium Playwright harness (`QA_STRICT=1 node scripts/visual-qa.mjs`) across desktop (`1440×900@2x`) and mobile (`390×844@2x`) — both on root `/` and simulated GitHub Pages `/contour/` subpath:
 
 | Metric | Measured (`/`) | Measured (`/contour/`) | Strict Budget | Status |
-|---|---|---|---|---|
-| **TTFB** | `9 ms` | `5 ms` | `<= 800 ms` | PASS |
-| **FCP** | `296 ms` | `184 ms` | `<= 1800 ms` | PASS |
-| **LCP** | `296 ms` | `184 ms` | `<= 2500 ms` | PASS |
-| **CLS (Load & Post-Interaction)** | `0.0646` (`0.0000` post-nav) | `0.0626` (`0.0000` post-nav) | `<= 0.10` | PASS |
-| **JS Transfer / Decoded** | `399.7 KB` / `1318 KB` | `1320.4 KB` / `1318 KB` | `<= 1400 / 1600 KB` | PASS |
-| **Largest JS Chunk** | `362 kB` (`108 kB` gzip) | `362 kB` (`108 kB` gzip) | `< 500 kB` (0 warnings) | PASS |
-| **WCAG 2.1 AA Contrast (6 Surfaces)** | `0` violations (`>= 4.5:1`) | `0` violations (`>= 4.5:1`) | `0` violations | PASS |
-| **Horizontal Overflow / ARIA / Labels** | `0px` / `0` / `0` | `0px` / `0` / `0` | `0` | PASS |
-| **Interactive Features (9-Point Matrix)** | `9 / 9 passed` | `9 / 9 passed` | `9 / 9` | PASS |
-| **Unit + Live Devnet E2E Tests** | `16 / 16 passed` (`1.29s`) | `16 / 16 passed` | `100%` | PASS |
+|---|---:|---:|---:|---|
+| **TTFB** | `4 ms` | `3 ms` | `<= 800 ms` | PASS |
+| **FCP** | `252 ms` | `272 ms` | `<= 1,800 ms` | PASS |
+| **LCP** | `252 ms` | `272 ms` | `<= 2,500 ms` | PASS |
+| **CLS (Cold Load)** | `0.0244` | `0.0261` | `<= 0.10` | PASS |
+| **CLS (Post-13-Feature Navigation)** | `0.0244` | `0.0261` | `<= 0.10` | PASS |
+| **JS Transfer / Decoded** | `451.3 KB` / `1,487.3 KB` | `451.3 KB` / `1,487.3 KB` | `<= 1,400 / 1,600 KB` | PASS |
+| **CSS Transfer** | `9.4 KB` | `9.4 KB` | Zero `DM Sans` | PASS |
+| **Console / Page / Asset 404 Errors** | `0 / 0 / 0` | `0 / 0 / 0` | `0 / 0 / 0` | PASS |
+| **WCAG 2.1 AA Contrast (14 Surfaces)** | `0` violations (`>= 4.5:1`) | `0` violations (`>= 4.5:1`) | `0` violations | PASS |
+| **Overflow / Missing ARIA / Orphaned Inputs / Undersized Targets** | `0px / 0 / 0 / 0` | `0px / 0 / 0 / 0` | `0` | PASS |
+| **Interactive Features (13-Point Matrix)** | `13 / 13 passed` | `13 / 13 passed` | `13 / 13` | PASS |
+| **Unit + RPC Router + Live Devnet E2E Tests** | `26 / 26 passed` (7 suites) | `26 / 26 passed` | `100%` | PASS |
 
-Built adhering to 12 workspace engineering & craft skills under `.agents/skills/`: `frontend-design`, `web-design-guidelines`, `vercel-react-best-practices`, `vercel-composition-patterns`, `emil-design-eng`, `better-ui`, `restraint`, `impeccable`, `solana-dev`, `safe-solana-builder`, `pm-amm`, and `superpowers-verification`.
+Built adhering to all **17** workspace engineering, Solana infrastructure, and UI craft skills under `.agents/skills/`: `better-ui`, `emil-design-eng`, `frontend-design`, `helius`, `helius-dflow`, `helius-phantom`, `impeccable`, `orbitflare`, `pm-amm`, `restraint`, `safe-solana-builder`, `solana-dev`, `superpowers-verification`, `svm`, `vercel-composition-patterns`, `vercel-react-best-practices`, and `web-design-guidelines`.
 
 ---
 
@@ -58,19 +65,20 @@ Built adhering to 12 workspace engineering & craft skills under `.agents/skills/
 
 ```mermaid
 flowchart LR
-    Pyth["Solana Devnet Pyth Push\nPriceUpdateV2 Accounts\n(SOL / BTC / ETH)"] -->|"WebSocket onAccountChange\n+ 1x getMultipleAccountsInfo"| Terminal
-    CEX["Binance US / Kraken\nPublic OHLC Feeds (1m/5m/15m/1h)"] --> Terminal
+    Pyth["Solana Devnet Pyth Push\nPriceUpdateV2 Accounts\n(SOL / BTC / ETH)"] -->|"WebSocket onAccountChange\n+ Batched Account Reads"| Router
+    Helius["Helius Developer RPC\n+ Enhanced Tx REST"] <-->|"Hedged Fetch + Dual Broadcast\n+ Priority Fees + Tape"| Router["Dual-RPC Hedged Router\n(EWMA Latency + Slot Sync\n+ Secret Redaction)"]
+    Orbit["OrbitFlare Developer\nWSS Slot & Stream Probe"] <--> Router
 
-    subgraph Terminal["CONTOUR v2 Workbench (React 19 + Vite + @pm-amm/sdk@0.2.0)"]
-        Chart["TradingView v5 Chart\n+ ISeriesPrimitive Bands & Vol Cone\n+ Virtual AMM Depth Ladder"]
-        Solver["Safeguarded Newton pm-AMM Engine\n+ Multi-Horizon Curves & 2D Heatmap\n+ PoP / EV / Greeks / Dutch-Book Arb"]
-        Bundler["Atomic Multi-Leg Bundler\n+ Live Devnet v0 BPF X-Ray Sim\n+ 0%-Fee Redeem Pairs"]
-        Quant["Quant Lab (Deposit/Withdraw LP)\n+ BetVault v2 Duels + Cmd+K Palette"]
+    subgraph Terminal["CONTOUR v3 100dvh Workbench (React 19 + Vite + @pm-amm/sdk@0.2.0)"]
+        Modes["Pro Resizable Split-Pane\n<-> Express Thesis 2x2 Desk\n+ Vaul Mobile Drawer"]
+        Chart["2D-Resizable TradingView v5\n+ ISeriesPrimitive Bands & Vol Cone\n+ Virtual AMM Depth Ladder"]
+        Sculptor["Payoff Sculptor v3\nPyth PDF + pm-AMM Histogram\n+ 2D Heatmap + 72h Wick Backtester"]
+        Bundler["Atomic Multi-Leg Bundler\n+ Dynamic Priority Fee & BPF X-Ray\n+ 0%-Fee Redeem Pairs + 2x Share Card"]
     end
 
-    Wallet["Pre-Funded Devnet Demo\nOR Wallet Standard (Solflare/Phantom)"] --> Bundler
+    Router --> Terminal
+    Wallet["Headless Wallet Standard\n(Phantom / Solflare / 24,980 cUSDC Demo)"] --> Bundler
     Bundler -->|"Single Atomic Solana Tx\n(<=2 swaps, <=1.39M CU, <=1,200B)"| Program["Solana Devnet pm-AMM\nGV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"]
-    Program -->|"Single-Wave Batched RPC"| Terminal
 ```
 
 ---
@@ -102,16 +110,16 @@ flowchart LR
 # 1. Install dependencies
 npm install --legacy-peer-deps
 
-# 2. Run all unit tests + live Solana Devnet E2E integration suite (16/16)
+# 2. Run all unit tests + dual-RPC router tests + live Solana Devnet E2E suite (26/26 across 7 suites)
 npm test
 
-# 3. Start local terminal
+# 3. Start local terminal (supports gitignored .env.local for local Helius / OrbitFlare keys)
 npm run dev
 
-# 4. Production build (code-split static SPA with relative ./assets/ for GitHub Pages / Vercel / Cloudflare)
+# 4. Production build (code-split static SPA with relative ./assets/ & zero DM Sans)
 npm run build
 
-# 5. Run strict 11-view Playwright CWV + WCAG 2.1 AA visual QA against preview server
+# 5. Run strict 13-feature / 14-surface Playwright CWV + WCAG 2.1 AA visual QA against preview server
 npm run preview -- --port 4173 --host 0.0.0.0
 npm run qa:strict
 
@@ -122,12 +130,12 @@ npm run keeper:pyth
 ```
 
 ### Deploy in 1 Command
-- **GitHub Pages (Auto-Deploy on Push):** Included in [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) (`base: "./"` + `public/404.html` SPA redirect).
+- **GitHub Pages (Zero-Secret Auto-Deploy on Push):** Included in [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) (`base: "./"` + `public/404.html` SPA redirect + optional domain-restricted `VITE_SOLANA_RPC_URL` fallback; never inlines raw API keys).
 - **Vercel:** `npx vercel --prod` (configured via `vercel.json`).
 - **Cloudflare Pages:** `npx wrangler pages deploy dist --project-name contour-pm-amm` (configured via `public/_redirects`).
-- **Custom RPC (OrbitFlare / Helius):** Set `VITE_SOLANA_RPC_URL` or paste directly in the top-right **RPC Settings** modal at runtime.
+- **Runtime Dual-RPC Overrides (OrbitFlare / Helius / Custom):** Click the top-right **Network Telemetry** pill to inspect live slot height, EWMA latency, and Pyth oracle age or configure local runtime overrides stored exclusively in `localStorage`.
 
 ---
 
 ## Why Solana?
-Packing 2 Gaussian-invariant AMM swaps + idempotent SPL Associated Token Account checks + Compute Budget into **a single sub-second (<400ms), sub-cent atomic transaction** — while streaming live Pyth `PriceUpdateV2` accounts directly from the same chain via Solana WebSockets and running live `VersionedTransaction` BPF X-Ray simulation — makes institutional structured volatility perps accessible to `$5–$100` tickets for the first time.
+Packing 2 Gaussian-invariant AMM swaps + dynamic priority fees + idempotent SPL Associated Token Account checks into **a single sub-second (<400ms), sub-cent atomic transaction** — while streaming live Pyth `PriceUpdateV2` accounts via Solana WebSockets, decoding live on-chain `pm-AMM` orderflow, and running live `VersionedTransaction` BPF X-Ray simulation — makes institutional structured volatility perps accessible to `$5–$100` tickets for the first time.

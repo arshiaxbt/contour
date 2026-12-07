@@ -15,6 +15,11 @@ import {
 import { PROTOCOL_DAO, type PmAmmClient, type SwapDirection } from "@pm-amm/sdk";
 import type { StripLegDescriptor } from "./contour-strips";
 import { USDC_MICRO } from "./constants";
+import {
+  estimatePriorityFeeMicroLamports,
+  redactRpcSecrets,
+  type PriorityFeeUrgency,
+} from "./rpc-router";
 
 export interface AtomicSwapLegSpec {
   leg: StripLegDescriptor;
@@ -34,6 +39,7 @@ export interface BundleExecutionResult {
   serializedBytes: number[];
   instructionCount: number;
   ataCreationsNeeded: number;
+  priorityFeeMicroLamports?: number;
 }
 
 export interface XRayPacketDiagnostic {
@@ -67,6 +73,7 @@ export interface XRayDiagnostics {
   creatorFeeUsdc: number;
   ataCountToCreate: number;
   estRentSol: number;
+  priorityFeeMicroLamports: number;
   allPassed: boolean;
   latencyMs: number;
 }
@@ -103,6 +110,7 @@ async function compileAtomicTransactions(params: {
   signerPubkey: PublicKey;
   legs: AtomicSwapLegSpec[];
   skipBlockhashFetch?: boolean;
+  urgency?: PriorityFeeUrgency;
 }): Promise<{
   txs: Transaction[];
   txKinds: Array<"ata" | "swap">;
@@ -113,8 +121,9 @@ async function compileAtomicTransactions(params: {
   instructionCount: number;
   ataCreationsNeeded: number;
   needsSeparateAtaTx: boolean;
+  priorityFeeMicroLamports: number;
 }> {
-  const { client, connection, signerPubkey, legs, skipBlockhashFetch } = params;
+  const { client, connection, signerPubkey, legs, skipBlockhashFetch, urgency } = params;
   if (legs.length === 0) throw new Error("No active legs to execute.");
 
   const ataEntries: Array<{
@@ -145,10 +154,14 @@ async function compileAtomicTransactions(params: {
     }
   }
 
-  const existingInfos = await connection.getMultipleAccountsInfo(
-    ataEntries.map((e) => e.ata),
-    "confirmed",
-  );
+  const marketPdas = legs.map((spec) => spec.leg.marketPda);
+  const [existingInfos, priorityFeeMicroLamports] = await Promise.all([
+    connection.getMultipleAccountsInfo(
+      ataEntries.map((e) => e.ata),
+      "confirmed",
+    ),
+    estimatePriorityFeeMicroLamports(connection, marketPdas, urgency ?? "high"),
+  ]);
   const missingAtaByKey = new Map<string, TransactionInstruction>();
   ataEntries.forEach((entry, idx) => {
     if (!existingInfos[idx]) {
@@ -201,7 +214,10 @@ async function compileAtomicTransactions(params: {
     const t = new Transaction();
     t.recentBlockhash = blockhash;
     t.feePayer = signerPubkey;
-    t.add(ComputeBudgetProgram.setComputeUnitLimit({ units: cuLimit }));
+    t.add(
+      ComputeBudgetProgram.setComputeUnitLimit({ units: cuLimit }),
+      ComputeBudgetProgram.setComputeUnitPrice({ microLamports: priorityFeeMicroLamports }),
+    );
     return t;
   };
 
@@ -311,6 +327,7 @@ async function compileAtomicTransactions(params: {
     instructionCount,
     ataCreationsNeeded,
     needsSeparateAtaTx,
+    priorityFeeMicroLamports,
   };
 }
 
@@ -324,6 +341,7 @@ export async function simulateAtomicBundleXRay(params: {
   signerPubkey: PublicKey;
   legs: AtomicSwapLegSpec[];
   totalFeeUsdc: number;
+  urgency?: PriorityFeeUrgency;
 }): Promise<XRayDiagnostics> {
   const t0 = performance.now();
   const compiled = await compileAtomicTransactions({
@@ -337,9 +355,12 @@ export async function simulateAtomicBundleXRay(params: {
     const kind = compiled.txKinds[i];
     const swapsInTx = compiled.txSwapCounts[i];
     const cuLimit = kind === "ata" ? 400_000 : 1_400_000;
+    const nonBudgetIxCount = tx.instructions.filter(
+      (ix) => !ix.programId.equals(ComputeBudgetProgram.programId),
+    ).length;
     const label =
       kind === "ata"
-        ? `ATA setup (${tx.instructions.length - 1} accounts)`
+        ? `ATA setup (${nonBudgetIxCount} accounts)`
         : swapsInTx === 1
           ? "Atomic 1-leg swap"
           : `Atomic ${swapsInTx}-leg swap`;
@@ -380,7 +401,7 @@ export async function simulateAtomicBundleXRay(params: {
         serializedBytes: compiled.serializedBytes[i] ?? vtx.serialize().length,
         byteLimit: 1232,
         simulatedLive: true,
-        err: sim.value.err ? JSON.stringify(sim.value.err) : null,
+        err: sim.value.err ? redactRpcSecrets(JSON.stringify(sim.value.err)) : null,
         slot: sim.context.slot,
         logCount: sim.value.logs?.length ?? 0,
       });
@@ -393,7 +414,7 @@ export async function simulateAtomicBundleXRay(params: {
         serializedBytes: compiled.serializedBytes[i] ?? 0,
         byteLimit: 1232,
         simulatedLive: false,
-        err: err instanceof Error ? err.message : String(err),
+        err: redactRpcSecrets(err instanceof Error ? err.message : String(err)),
         logCount: 0,
       });
     }
@@ -424,6 +445,7 @@ export async function simulateAtomicBundleXRay(params: {
     creatorFeeUsdc,
     ataCountToCreate: compiled.ataCreationsNeeded,
     estRentSol: compiled.ataCreationsNeeded * ATA_RENT_SOL,
+    priorityFeeMicroLamports: compiled.priorityFeeMicroLamports,
     allPassed: packets.every((p) => p.err === null),
     latencyMs: Math.round(performance.now() - t0),
   };
@@ -435,6 +457,7 @@ export async function buildAndExecuteAtomicBundle(params: {
   signerPubkey: PublicKey;
   signAllTransactions: (txs: Transaction[]) => Promise<Transaction[]>;
   legs: AtomicSwapLegSpec[];
+  urgency?: PriorityFeeUrgency;
 }): Promise<BundleExecutionResult> {
   const { connection, signAllTransactions, legs } = params;
   const {
@@ -444,6 +467,7 @@ export async function buildAndExecuteAtomicBundle(params: {
     lastValidBlockHeight,
     instructionCount,
     ataCreationsNeeded,
+    priorityFeeMicroLamports,
   } = await compileAtomicTransactions(params);
 
   const signedTxs = await signAllTransactions(txs);
@@ -471,6 +495,7 @@ export async function buildAndExecuteAtomicBundle(params: {
     serializedBytes,
     instructionCount,
     ataCreationsNeeded,
+    priorityFeeMicroLamports,
   };
 }
 
@@ -479,9 +504,15 @@ export async function simulateAtomicBundlePreflight(params: {
   connection: Connection;
   signerPubkey: PublicKey;
   legs: AtomicSwapLegSpec[];
+  urgency?: PriorityFeeUrgency;
 }): Promise<BundleExecutionResult> {
-  const { txs, serializedBytes, instructionCount, ataCreationsNeeded } =
-    await compileAtomicTransactions(params);
+  const {
+    txs,
+    serializedBytes,
+    instructionCount,
+    ataCreationsNeeded,
+    priorityFeeMicroLamports,
+  } = await compileAtomicTransactions(params);
 
   return {
     signatures: txs.map((_, idx) => `PREFLIGHT_VERIFIED_TX_${idx + 1}_${Date.now().toString(36)}`),
@@ -491,12 +522,13 @@ export async function simulateAtomicBundlePreflight(params: {
     serializedBytes,
     instructionCount,
     ataCreationsNeeded,
+    priorityFeeMicroLamports,
   };
 }
 
 /**
  * Zero-fee, zero-slippage atomic batch redemption of matched YES + NO pairs (`client.ix.redeemPair`).
- * Packs up to 6 `redeemPair` instructions (~40k CU each) into a single 400k CU transaction.
+ * Packs up to 6 `redeemPair` instructions (~40k CU each) into a single <= 400k CU, <= 1,200-byte transaction.
  */
 export async function executeRedeemPairs(params: {
   client: PmAmmClient;
@@ -504,31 +536,73 @@ export async function executeRedeemPairs(params: {
   signerPubkey: PublicKey;
   signAllTransactions: (txs: Transaction[]) => Promise<Transaction[]>;
   pairs: RedeemPairSpec[];
-}): Promise<{ signatures: string[]; totalRedeemedUsdc: number }> {
-  const { client, connection, signerPubkey, signAllTransactions, pairs } = params;
+  urgency?: PriorityFeeUrgency;
+}): Promise<{
+  signatures: string[];
+  totalRedeemedUsdc: number;
+  priorityFeeMicroLamports: number;
+}> {
+  const { client, connection, signerPubkey, signAllTransactions, pairs, urgency } = params;
   const valid = pairs.filter((p) => p.pairRaw >= 1_000);
   if (valid.length === 0) throw new Error("No matched Yes+No pairs available to redeem.");
 
-  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
-  const txs: Transaction[] = [];
-  const CHUNK = 6;
+  const [{ blockhash, lastValidBlockHeight }, priorityFeeMicroLamports] = await Promise.all([
+    connection.getLatestBlockhash("confirmed"),
+    estimatePriorityFeeMicroLamports(
+      connection,
+      valid.map((p) => p.marketPda),
+      urgency ?? "high",
+    ),
+  ]);
 
-  for (let i = 0; i < valid.length; i += CHUNK) {
-    const slice = valid.slice(i, i + CHUNK);
+  const createRedeemTx = () => {
     const tx = new Transaction();
     tx.recentBlockhash = blockhash;
     tx.feePayer = signerPubkey;
-    tx.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }));
-    for (const p of slice) {
-      const ix = await client.ix.redeemPair({
-        signer: signerPubkey,
-        market: p.marketPda,
-        amount: new BN(Math.floor(p.pairRaw)),
-        collateralMint: p.collateralMint,
-      });
-      tx.add(ix);
+    tx.add(
+      ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }),
+      ComputeBudgetProgram.setComputeUnitPrice({ microLamports: priorityFeeMicroLamports }),
+    );
+    return tx;
+  };
+
+  const txs: Transaction[] = [];
+  const MAX_REDEEMS_PER_TX = 6;
+  let currentTx = createRedeemTx();
+  let currentCount = 0;
+
+  for (const p of valid) {
+    const ix = await client.ix.redeemPair({
+      signer: signerPubkey,
+      market: p.marketPda,
+      amount: new BN(Math.floor(p.pairRaw)),
+      collateralMint: p.collateralMint,
+    });
+
+    const candidate = new Transaction();
+    candidate.recentBlockhash = blockhash;
+    candidate.feePayer = signerPubkey;
+    candidate.add(...currentTx.instructions, ix);
+
+    let size = Infinity;
+    try {
+      size = candidate.serialize({ requireAllSignatures: false, verifySignatures: false }).length;
+    } catch {
+      size = Infinity;
     }
-    txs.push(tx);
+
+    if ((currentCount < MAX_REDEEMS_PER_TX && size <= MAX_LEGACY_PACKET_BYTES) || currentCount === 0) {
+      currentTx.add(ix);
+      currentCount += 1;
+    } else {
+      txs.push(currentTx);
+      currentTx = createRedeemTx();
+      currentTx.add(ix);
+      currentCount = 1;
+    }
+  }
+  if (currentCount > 0) {
+    txs.push(currentTx);
   }
 
   const signed = await signAllTransactions(txs);
@@ -547,5 +621,5 @@ export async function executeRedeemPairs(params: {
   }
 
   const totalRedeemedUsdc = valid.reduce((acc, p) => acc + p.pairRaw / USDC_MICRO, 0);
-  return { signatures, totalRedeemedUsdc };
+  return { signatures, totalRedeemedUsdc, priorityFeeMicroLamports };
 }

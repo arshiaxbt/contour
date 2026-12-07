@@ -9,11 +9,56 @@ export const DEVNET_USDC_MINT = new PublicKey(
 );
 
 export const FAUCET_URL = "https://pm-amm-devnet.vercel.app/api/faucet";
-export const DEFAULT_DEVNET_RPC =
-  (typeof import.meta !== "undefined" &&
-    (import.meta as unknown as { env?: Record<string, string | undefined> }).env
-      ?.VITE_SOLANA_RPC_URL) ||
-  "https://api.devnet.solana.com";
+export const PUBLIC_DEVNET_RPC = "https://api.devnet.solana.com";
+
+/**
+ * Validates and sanitizes an HTTP(S) RPC URL, stripping any accidental query-string
+ * API keys so public constants and UI inputs never expose raw credentials.
+ */
+export function sanitizePublicRpcUrl(raw: string | undefined | null): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!/^https?:\/\/[^\s]+$/i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    let strippedSecret = false;
+    for (const keyParam of [
+      "api_key",
+      "api-key",
+      "apikey",
+      "access_token",
+      "x-api-key",
+      "token",
+      "key",
+    ]) {
+      if (parsed.searchParams.has(keyParam)) {
+        parsed.searchParams.delete(keyParam);
+        strippedSecret = true;
+      }
+    }
+    if (
+      strippedSecret &&
+      (parsed.hostname.includes("orbitflare.com") || parsed.hostname.includes("helius-rpc.com"))
+    ) {
+      return PUBLIC_DEVNET_RPC;
+    }
+    const clean =
+      parsed.pathname === "/" && !parsed.search && !parsed.hash && !trimmed.endsWith("/")
+        ? parsed.origin
+        : parsed.toString().replace(/\?$/, "");
+    return clean;
+  } catch {
+    return null;
+  }
+}
+
+const rawEnvRpcUrl =
+  typeof import.meta !== "undefined"
+    ? (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+        ?.VITE_SOLANA_RPC_URL
+    : undefined;
+
+export const DEFAULT_DEVNET_RPC = sanitizePublicRpcUrl(rawEnvRpcUrl) ?? PUBLIC_DEVNET_RPC;
 
 export const RPC_STORAGE_KEY = "contour-rpc-url";
 export const BURNER_STORAGE_KEY = "contour-burner-v1";
@@ -66,19 +111,17 @@ export const USDC_MICRO = 1_000_000;
 
 export function getActiveRpcUrl(): string {
   if (typeof window === "undefined") return DEFAULT_DEVNET_RPC;
-  const saved = window.localStorage.getItem(RPC_STORAGE_KEY)?.trim();
-  if (saved && (saved.startsWith("https://") || saved.startsWith("http://"))) {
-    return saved;
-  }
-  return DEFAULT_DEVNET_RPC;
+  const saved = sanitizePublicRpcUrl(window.localStorage.getItem(RPC_STORAGE_KEY));
+  return saved ?? DEFAULT_DEVNET_RPC;
 }
 
 export function setActiveRpcUrl(url: string | null): void {
   if (typeof window === "undefined") return;
-  if (!url || !url.trim()) {
+  const sanitized = sanitizePublicRpcUrl(url);
+  if (!sanitized) {
     window.localStorage.removeItem(RPC_STORAGE_KEY);
   } else {
-    window.localStorage.setItem(RPC_STORAGE_KEY, url.trim());
+    window.localStorage.setItem(RPC_STORAGE_KEY, sanitized);
   }
 }
 

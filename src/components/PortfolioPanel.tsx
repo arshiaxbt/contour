@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from "react";
-import { ExternalLink, Loader2 } from "lucide-react";
+import { ExternalLink, Loader2, Share2 } from "lucide-react";
 import type { MarketAccount } from "@pm-amm/sdk";
 import seededManifestRaw from "../config/seeded-markets.json";
 import {
+  DEVNET_PROGRAM_ID,
   PYTH_DEVNET_FEEDS,
   USDC_MICRO,
   shortenAddr,
@@ -11,6 +12,7 @@ import {
   type SupportedAsset,
 } from "../lib/constants";
 import type { StripLegDescriptor } from "../lib/contour-strips";
+import { fmtUsd } from "../lib/number-format";
 import { decodeOnChainName, quoteSwapMemoized } from "../lib/pm-amm-helpers";
 import type { PythOnChainPrice } from "../lib/pyth-onchain";
 import type { RedeemPairSpec } from "../lib/atomic-bundler";
@@ -39,6 +41,17 @@ export interface SessionTradeRecord {
   timestamp: number;
 }
 
+export interface GlobalTapeEntry {
+  id?: string;
+  signature: string;
+  timestamp: number;
+  action: string;
+  summary: string;
+  amountUsdc: number;
+  marketPda?: string;
+  feePayer: string;
+}
+
 interface FastProofLike {
   marketPda: string;
   name: string;
@@ -55,28 +68,59 @@ interface FastProofLike {
 
 const fastProof = (seededManifestRaw as { fastPythMarket?: FastProofLike | null }).fastPythMarket;
 
-interface PortfolioPanelProps {
+export interface PortfolioPanelProps {
   positions: HeldLegPosition[];
   redeemablePairs: RedeemPairSpec[];
   sessionTrades: SessionTradeRecord[];
+  globalTape?: GlobalTapeEntry[];
   pythPrices: Record<SupportedAsset, PythOnChainPrice | null>;
   resolvedProofMarkets: Array<{ pda: string; asset: SupportedAsset; market: MarketAccount }>;
   onSellPosition: (pos: HeldLegPosition) => Promise<void>;
   onClaimPosition: (pos: HeldLegPosition) => Promise<void>;
   onFlattenAll: () => Promise<void>;
   onRedeemPairs: () => Promise<void>;
+  onOpenShareCard?: () => void;
+  onSharePosition?: (pos: HeldLegPosition, exitValueUsdc: number) => void;
+}
+
+function fmtRelativeAge(rawTs: number): string {
+  if (!Number.isFinite(rawTs) || rawTs <= 0) return "confirmed";
+  const sec = rawTs > 1e12 ? Math.floor(rawTs / 1000) : Math.floor(rawTs);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const diff = Math.max(0, nowSec - sec);
+  if (diff < 60) return `${diff}s ago`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}
+
+function actionBadgeClasses(action: string): string {
+  const lower = action.toLowerCase();
+  if (lower.includes("claim") || lower.includes("redeem")) {
+    return "bg-[#2BD47D]/15 text-[#2BD47D]";
+  }
+  if (lower.includes("commit") || lower.includes("duel") || lower.includes("arb")) {
+    return "bg-[#EAB308]/15 text-[#EAB308]";
+  }
+  if (lower.includes("resolve") || lower.includes("liquidity") || lower.includes("lp")) {
+    return "bg-[#4C8DFF]/15 text-[#9BC0FF]";
+  }
+  return "bg-[#161A23] text-[#D6DBE5]";
 }
 
 export function PortfolioPanel({
   positions,
   redeemablePairs,
   sessionTrades,
+  globalTape,
   pythPrices,
   resolvedProofMarkets,
   onSellPosition,
   onClaimPosition,
   onFlattenAll,
   onRedeemPairs,
+  onOpenShareCard,
+  onSharePosition,
 }: PortfolioPanelProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -109,7 +153,6 @@ export function PortfolioPanel({
       } else if (resolved) {
         exitVal = winner === pos.side ? pos.tokens : 0;
       } else if (expired) {
-        // Expired but awaiting Pyth oracle resolution: show pre-expiry implied estimate
         exitVal = pos.tokens * (pos.side === "yes" ? price : 1 - price);
       }
       return { pos, exitVal };
@@ -122,47 +165,125 @@ export function PortfolioPanel({
   ).length;
   const totalPairUsdc = redeemablePairs.reduce((s, p) => s + p.pairRaw / USDC_MICRO, 0);
 
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#1D222D]">
-      {/* Left 8 Cols: Action Bar, Open Positions & Recent Fills Table */}
-      <div className="lg:col-span-8 flex flex-col divide-y divide-[#1D222D]">
-        {/* Portfolio Action Bar (Flatten All + Zero-Fee Redeem Pairs) */}
-        {(positions.length > 0 || redeemablePairs.length > 0) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0D1016] px-4 py-2 text-[11.5px]">
-            <div className="flex items-center gap-3 font-num">
-              <span className="font-sans text-[#8E96A4]">Est. exit value</span>
-              <span className="font-semibold text-[#2BD47D]">${totalExitValue.toFixed(2)}</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {redeemablePairs.length > 0 && (
-                <button
-                  type="button"
-                  disabled={busyId !== null}
-                  onClick={() => void handleAction("redeem-pairs", onRedeemPairs)}
-                  className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#2BD47D]/15 px-2.5 py-1 text-[11px] font-semibold text-[#2BD47D] hover:bg-[#2BD47D]/25 disabled:opacity-40"
-                >
-                  {busyId === "redeem-pairs" && <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />}
-                  Redeem pairs (${totalPairUsdc.toFixed(2)} · 0% fee)
-                </button>
-              )}
-              {openLiveTradeableCount >= 2 && (
-                <button
-                  type="button"
-                  disabled={busyId !== null}
-                  onClick={() => void handleAction("flatten-all", onFlattenAll)}
-                  className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#F0445A]/45 bg-[#F0445A]/12 px-2.5 py-1 text-[11px] font-medium text-[#FF5C70] hover:bg-[#F0445A]/22 disabled:opacity-40"
-                >
-                  {busyId === "flatten-all" && <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />}
-                  Flatten all ({openLiveTradeableCount} legs)
-                </button>
-              )}
-            </div>
-          </div>
-        )}
+  // Merge live global pm-AMM tape with confirmed session trades & verified Devnet proof fallback
+  const tapeRows = useMemo<GlobalTapeEntry[]>(() => {
+    const out: GlobalTapeEntry[] = [];
+    const seen = new Set<string>();
 
+    for (const tr of sessionTrades) {
+      if (tr.simulated) continue;
+      for (const sig of tr.signatures) {
+        const key = `${sig}:session`;
+        if (seen.has(sig)) continue;
+        seen.add(sig);
+        out.push({
+          id: key,
+          signature: sig,
+          timestamp: tr.timestamp,
+          action: tr.legsCount > 1 ? "Atomic swap" : "Swap",
+          summary: `${tr.label} (${tr.legsCount} legs)`,
+          amountUsdc: tr.stakeUsdc,
+          feePayer: "You",
+        });
+      }
+    }
+
+    if (globalTape && globalTape.length > 0) {
+      for (let i = 0; i < globalTape.length; i++) {
+        const item = globalTape[i];
+        const dedupeKey = item.id ?? `${item.signature}:${i}`;
+        if (seen.has(dedupeKey) || seen.has(item.signature)) continue;
+        seen.add(dedupeKey);
+        out.push(item);
+      }
+    }
+
+    if (out.length === 0 && fastProof?.resolutionProof) {
+      out.push(
+        {
+          id: `${fastProof.resolutionProof.claimSignature}:claim`,
+          signature: fastProof.resolutionProof.claimSignature,
+          timestamp: 0,
+          action: "Claim",
+          summary: `SOL > $${fastProof.strikePrice.toFixed(2)} payout`,
+          amountUsdc: 0,
+          marketPda: fastProof.marketPda,
+          feePayer: fastProof.marketPda,
+        },
+        {
+          id: `${fastProof.resolutionProof.resolveSignature}:resolve`,
+          signature: fastProof.resolutionProof.resolveSignature,
+          timestamp: 0,
+          action: "Resolve",
+          summary: `Pyth settled $${fastProof.resolutionProof.settledPrice.toFixed(2)}`,
+          amountUsdc: 0,
+          marketPda: fastProof.marketPda,
+          feePayer: fastProof.marketPda,
+        },
+      );
+    }
+
+    return out.slice(0, 8);
+  }, [globalTape, sessionTrades]);
+
+  return (
+    <div className="grid grid-cols-1 divide-y divide-[#1D222D] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+      {/* Col 1 (5 Cols): Portfolio Header, Open Positions & Session Fills */}
+      <div className="flex flex-col divide-y divide-[#1D222D] lg:col-span-5">
+        {/* Portfolio Header Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0D1016] px-4 py-2 text-[11.5px]">
+          <div className="flex items-center gap-2.5 font-num">
+            <span className="font-sans text-[#8E96A4]">Est. exit value</span>
+            <span className="font-semibold text-[#2BD47D]">{fmtUsd(totalExitValue)}</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {redeemablePairs.length > 0 && (
+              <button
+                type="button"
+                disabled={busyId !== null}
+                onClick={() => void handleAction("redeem-pairs", onRedeemPairs)}
+                className="inline-flex min-h-[28px] items-center gap-1.5 rounded-[4px] bg-[#2BD47D]/15 px-2.5 text-[11px] font-semibold text-[#2BD47D] hover:bg-[#2BD47D]/25 disabled:opacity-40"
+              >
+                {busyId === "redeem-pairs" && (
+                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                )}
+                <span>Redeem pairs ({fmtUsd(totalPairUsdc)}, 0% fee)</span>
+              </button>
+            )}
+
+            {openLiveTradeableCount >= 2 && (
+              <button
+                type="button"
+                disabled={busyId !== null}
+                onClick={() => void handleAction("flatten-all", onFlattenAll)}
+                className="inline-flex min-h-[28px] items-center gap-1.5 rounded-[4px] border border-[#F0445A]/45 bg-[#F0445A]/12 px-2.5 text-[11px] font-medium text-[#FF5C70] hover:bg-[#F0445A]/22 disabled:opacity-40"
+              >
+                {busyId === "flatten-all" && (
+                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                )}
+                <span>Flatten all ({openLiveTradeableCount})</span>
+              </button>
+            )}
+
+            {onOpenShareCard && (
+              <button
+                type="button"
+                data-testid="portfolio-open-share-card"
+                onClick={onOpenShareCard}
+                className="inline-flex min-h-[28px] items-center gap-1.5 rounded-[4px] border border-[#252C3A] bg-[#161A23] px-2.5 text-[11px] font-medium text-[#D6DBE5] transition-colors hover:border-[#353F54] hover:text-[#F3F5F8]"
+              >
+                <Share2 className="h-3 w-3" aria-hidden="true" />
+                <span>Share card</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Open Positions Table */}
         <div className="overflow-x-auto">
           {positions.length === 0 ? (
-            <div className="px-4 py-8 text-center text-[12px] text-[#7A8394]">
+            <div className="px-4 py-5 text-[12px] leading-relaxed text-[#7A8394]">
               No open outcome positions. Pick a strategy above and execute an atomic bundle to open
               positions on Solana Devnet.
             </div>
@@ -170,11 +291,21 @@ export function PortfolioPanel({
             <table className="w-full text-left text-[12px]">
               <thead className="border-b border-[#1D222D] text-[11px] font-medium text-[#7A8394]">
                 <tr>
-                  <th scope="col" className="px-4 py-2 font-medium">Outcome</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Side</th>
-                  <th scope="col" className="px-3 py-2 text-right font-medium">Shares</th>
-                  <th scope="col" className="px-3 py-2 text-right font-medium">Exit value</th>
-                  <th scope="col" className="px-4 py-2 text-right font-medium">Action</th>
+                  <th scope="col" className="px-4 py-2 font-medium">
+                    Outcome
+                  </th>
+                  <th scope="col" className="px-2.5 py-2 font-medium">
+                    Side
+                  </th>
+                  <th scope="col" className="px-2.5 py-2 text-right font-medium">
+                    Shares
+                  </th>
+                  <th scope="col" className="px-2.5 py-2 text-right font-medium">
+                    Exit
+                  </th>
+                  <th scope="col" className="px-4 py-2 text-right font-medium">
+                    Action
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1D222D]/60">
@@ -186,18 +317,18 @@ export function PortfolioPanel({
 
                   return (
                     <tr key={pos.id} className="hover:bg-[#141821]">
-                      <td className="px-4 py-2.5">
-                        <div className="flex items-center gap-2">
+                      <td className="px-4 py-2">
+                        <div className="flex items-center gap-1.5">
                           <span className="font-medium text-[#F3F5F8]">{pos.leg.label}</span>
                           {pos.simulated && (
                             <span className="rounded-[3px] bg-[#4C8DFF]/18 px-1.5 py-0.5 text-[10px] text-[#9BC0FF]">
-                              Simulated
+                              Sim
                             </span>
                           )}
                         </div>
                         <div className="text-[11px] text-[#7A8394]">{pos.stripTitle}</div>
                       </td>
-                      <td className="px-3 py-2.5">
+                      <td className="px-2.5 py-2">
                         <span
                           className={`rounded-[3px] px-1.5 py-0.5 text-[10.5px] font-medium ${
                             pos.side === "yes"
@@ -208,50 +339,64 @@ export function PortfolioPanel({
                           {pos.side === "yes" ? "Yes" : "No"}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 text-right font-num text-[#F3F5F8]">
+                      <td className="px-2.5 py-2 text-right font-num text-[#F3F5F8]">
                         {pos.tokens.toFixed(2)}
                       </td>
                       <td
-                        className={`px-3 py-2.5 text-right font-num font-medium ${
+                        className={`px-2.5 py-2 text-right font-num font-medium ${
                           isLoser ? "text-[#7A8394]" : "text-[#2BD47D]"
                         }`}
                       >
-                        ${exitVal.toFixed(2)}
+                        {fmtUsd(exitVal)}
                       </td>
-                      <td className="px-4 py-2.5 text-right">
-                        {isWinner ? (
-                          <button
-                            type="button"
-                            disabled={isBusy || pos.simulated}
-                            onClick={() => void handleAction(pos.id, () => onClaimPosition(pos))}
-                            className="rounded-[4px] bg-[#2BD47D] px-2.5 py-1 text-[11px] font-semibold text-[#08120C] hover:bg-[#35de87] disabled:opacity-40"
-                          >
-                            {isBusy ? (
-                              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                            ) : (
-                              `Claim $${exitVal.toFixed(2)}`
-                            )}
-                          </button>
-                        ) : isLoser ? (
-                          <span className="font-num text-[11px] text-[#7A8394]">Settled ($0)</span>
-                        ) : expired ? (
-                          <span className="text-[11px] text-[#7A8394]">Awaiting resolve</span>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleAction(pos.id, () => onSellPosition(pos))}
-                            className="rounded-[4px] border border-[#252C3A] bg-[#161A23] px-2.5 py-1 text-[11px] text-[#D6DBE5] hover:border-[#F0445A]/60 hover:text-[#FF5C70]"
-                          >
-                            {isBusy ? (
-                              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                            ) : pos.simulated ? (
-                              "Remove"
-                            ) : (
-                              "Close"
-                            )}
-                          </button>
-                        )}
+                      <td className="px-4 py-2 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {isWinner ? (
+                            <button
+                              type="button"
+                              disabled={isBusy || pos.simulated}
+                              onClick={() => void handleAction(pos.id, () => onClaimPosition(pos))}
+                              className="inline-flex min-h-[28px] items-center justify-center rounded-[4px] bg-[#2BD47D] px-2.5 text-[11px] font-semibold text-[#08120C] hover:bg-[#35de87] disabled:opacity-40"
+                            >
+                              {isBusy ? (
+                                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                              ) : (
+                                `Claim ${fmtUsd(exitVal)}`
+                              )}
+                            </button>
+                          ) : isLoser ? (
+                            <span className="font-num text-[11px] text-[#7A8394]">Settled ($0)</span>
+                          ) : expired ? (
+                            <span className="text-[11px] text-[#7A8394]">Awaiting resolve</span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleAction(pos.id, () => onSellPosition(pos))}
+                              className="inline-flex min-h-[28px] items-center justify-center rounded-[4px] border border-[#252C3A] bg-[#161A23] px-2.5 text-[11px] text-[#D6DBE5] hover:border-[#F0445A]/60 hover:text-[#FF5C70]"
+                            >
+                              {isBusy ? (
+                                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                              ) : pos.simulated ? (
+                                "Remove"
+                              ) : (
+                                "Close"
+                              )}
+                            </button>
+                          )}
+
+                          {onSharePosition && (
+                            <button
+                              type="button"
+                              onClick={() => onSharePosition(pos, exitVal)}
+                              aria-label={`Share ${pos.leg.label} position card`}
+                              title="Share position card"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] border border-[#252C3A] bg-[#161A23] text-[#8E96A4] hover:border-[#353F54] hover:text-[#F3F5F8]"
+                            >
+                              <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -261,52 +406,115 @@ export function PortfolioPanel({
           )}
         </div>
 
-        {/* Recent Session Fills */}
-        {sessionTrades.length > 0 && (
-          <div className="px-4 py-2.5">
-            <div className="text-[11px] font-medium text-[#7A8394] mb-1.5">Recent fills</div>
-            <div className="space-y-1.5">
-              {sessionTrades.map((tr) => (
-                <div
-                  key={tr.id}
-                  className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-[#F3F5F8]">{tr.label}</span>
-                    <span className="font-num text-[#8E96A4]">
-                      ${tr.stakeUsdc.toFixed(0)} across {tr.legsCount} legs
+        {/* Simulated Session Fills Summary */}
+        {sessionTrades.some((t) => t.simulated) && (
+          <div className="px-4 py-2">
+            <div className="mb-1 text-[11px] font-medium text-[#7A8394]">Simulated preflight fills</div>
+            <div className="space-y-1">
+              {sessionTrades
+                .filter((t) => t.simulated)
+                .slice(0, 3)
+                .map((tr) => (
+                  <div
+                    key={tr.id}
+                    className="flex items-center justify-between gap-2 text-[11.5px]"
+                  >
+                    <span className="truncate text-[#D6DBE5]">
+                      {tr.label} ({fmtUsd(tr.stakeUsdc, 0)}, {tr.legsCount} legs)
+                    </span>
+                    <span className="shrink-0 font-num text-[11px] text-[#8E96A4]">
+                      {tr.serializedBytes.join("+")}B sim
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 font-num text-[11px]">
-                    {tr.simulated ? (
-                      <span className="text-[#8E96A4]">{tr.serializedBytes.join("+")}B sim</span>
-                    ) : (
-                      tr.signatures.map((sig) => (
-                        <a
-                          key={sig}
-                          href={solscanTx(sig)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[#4C8DFF] hover:underline"
-                        >
-                          {shortenAddr(sig, 5)}
-                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        </a>
-                      ))
-                    )}
-                  </div>
-                </div>
-              ))}
+                ))}
             </div>
           </div>
         )}
       </div>
 
-      {/* Right 4 Cols: On-Chain Pyth Oracles & Live Settlement Proofs */}
-      <div className="lg:col-span-4 divide-y divide-[#1D222D]">
-        <div className="px-4 py-3">
+      {/* Col 2 (4 Cols): Live pm-AMM On-Chain Tape */}
+      <div
+        data-testid="pm-amm-global-tape"
+        className="flex flex-col divide-y divide-[#1D222D] lg:col-span-4"
+      >
+        <div className="flex items-center justify-between bg-[#0D1016] px-4 py-2">
+          <div className="flex items-center gap-2">
+            <span
+              className="inline-block h-1.5 w-1.5 rounded-full bg-[#2BD47D]"
+              aria-hidden="true"
+            />
+            <span className="text-[12px] font-semibold text-[#F3F5F8]">
+              Live pm-AMM on-chain tape
+            </span>
+          </div>
+          <a
+            href={solscanAccount(DEVNET_PROGRAM_ID)}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-[24px] items-center gap-1 font-num text-[11px] text-[#8E96A4] hover:text-[#4C8DFF]"
+          >
+            <span>{shortenAddr(DEVNET_PROGRAM_ID.toBase58(), 4)}</span>
+            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+          </a>
+        </div>
+
+        <div className="divide-y divide-[#1D222D]/60">
+          {tapeRows.map((entry, idx) => {
+            const rowKey = entry.id ?? `${entry.signature}-${idx}`;
+            const hasAmount = Number.isFinite(entry.amountUsdc) && entry.amountUsdc > 0;
+            const payerLabel =
+              entry.feePayer === "You"
+                ? "You"
+                : entry.feePayer
+                  ? shortenAddr(entry.feePayer, 3)
+                  : "Devnet";
+
+            return (
+              <div
+                key={rowKey}
+                className="flex items-center justify-between gap-2 px-4 py-2 text-[11.5px] hover:bg-[#141821]"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`shrink-0 rounded-[3px] px-1.5 py-0.5 text-[10px] font-medium ${actionBadgeClasses(
+                        entry.action,
+                      )}`}
+                    >
+                      {entry.action}
+                    </span>
+                    <span className="truncate font-medium text-[#D6DBE5]" title={entry.summary}>
+                      {entry.summary}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-2 font-num text-[10.5px] text-[#7A8394]">
+                    {hasAmount && <span className="text-[#8E96A4]">{fmtUsd(entry.amountUsdc)}</span>}
+                    <span>{payerLabel}</span>
+                    <span>{fmtRelativeAge(entry.timestamp)}</span>
+                  </div>
+                </div>
+
+                <a
+                  href={solscanTx(entry.signature)}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`View ${entry.action} transaction ${shortenAddr(entry.signature, 4)} on Solscan`}
+                  className="inline-flex min-h-[24px] shrink-0 items-center gap-1 font-num text-[11px] text-[#4C8DFF] hover:underline"
+                >
+                  <span>{shortenAddr(entry.signature, 4)}</span>
+                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                </a>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Col 3 (3 Cols): On-Chain Pyth Oracles & Live Settlement Proofs */}
+      <div className="divide-y divide-[#1D222D] lg:col-span-3">
+        <div className="px-4 py-2.5">
           <div className="text-[12px] font-semibold text-[#F3F5F8]">On-chain Pyth oracles</div>
-          <div className="mt-2 space-y-1.5 text-[12px]">
+          <div className="mt-1.5 space-y-1 text-[12px]">
             {(["SOL", "BTC", "ETH"] as SupportedAsset[]).map((asset) => {
               const p = pythPrices[asset];
               const cfg = PYTH_DEVNET_FEEDS[asset];
@@ -316,7 +524,7 @@ export function PortfolioPanel({
                     href={solscanAccount(cfg.account)}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-[#8E96A4] hover:text-[#F3F5F8]"
+                    className="inline-flex min-h-[24px] items-center gap-1.5 text-[#8E96A4] hover:text-[#F3F5F8]"
                   >
                     <span className="font-medium text-[#D6DBE5]">{cfg.symbol}</span>
                     <span className="font-num text-[11px] text-[#7A8394]">
@@ -338,44 +546,44 @@ export function PortfolioPanel({
           </div>
         </div>
 
-        <div className="px-4 py-3">
+        <div className="px-4 py-2.5">
           <div className="flex items-center justify-between">
             <span className="text-[12px] font-semibold text-[#F3F5F8]">Recent settlements</span>
             {fastProof?.resolutionProof && (
               <span className="font-num text-[10.5px] text-[#2BD47D]">Verified on Devnet</span>
             )}
           </div>
-          <div className="mt-2 space-y-2 text-[11.5px]">
+          <div className="mt-1.5 space-y-1.5 text-[11.5px]">
             {fastProof?.resolutionProof && (
-              <div className="rounded-[6px] border border-[#2BD47D]/30 bg-[#2BD47D]/[0.06] p-2.5">
+              <div className="rounded-[6px] border border-[#2BD47D]/30 bg-[#2BD47D]/[0.06] p-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium text-[#F3F5F8]">
-                    SOL &gt; ${fastProof.strikePrice.toFixed(2)} (5m Pyth round)
+                    SOL &gt; ${fastProof.strikePrice.toFixed(2)} (5m Pyth)
                   </span>
                   <span className="font-num text-[11px] font-semibold text-[#2BD47D]">
                     {fastProof.resolutionProof.winningSide.toUpperCase()} won
                   </span>
                 </div>
-                <div className="mt-1 font-num text-[11px] text-[#8E96A4]">
+                <div className="mt-0.5 font-num text-[11px] text-[#8E96A4]">
                   Settled at ${fastProof.resolutionProof.settledPrice.toFixed(4)}
                 </div>
-                <div className="mt-1.5 flex items-center gap-3 font-num text-[11px]">
+                <div className="mt-1 flex items-center gap-3 font-num text-[11px]">
                   <a
                     href={solscanTx(fastProof.resolutionProof.resolveSignature)}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[#4C8DFF] hover:underline"
+                    className="inline-flex min-h-[24px] items-center gap-1 text-[#4C8DFF] hover:underline"
                   >
-                    Resolve tx
+                    <span>Resolve tx</span>
                     <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
                   </a>
                   <a
                     href={solscanTx(fastProof.resolutionProof.claimSignature)}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[#2BD47D] hover:underline"
+                    className="inline-flex min-h-[24px] items-center gap-1 text-[#2BD47D] hover:underline"
                   >
-                    Claim tx
+                    <span>Claim tx</span>
                     <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
                   </a>
                 </div>
@@ -388,11 +596,11 @@ export function PortfolioPanel({
                   href={solscanAccount(rm.pda)}
                   target="_blank"
                   rel="noreferrer"
-                  className="truncate text-[#8E96A4] hover:text-[#F3F5F8]"
+                  className="inline-flex min-h-[24px] items-center truncate text-[#8E96A4] hover:text-[#F3F5F8]"
                 >
                   {decodeOnChainName(rm.market.name)}
                 </a>
-                <span className="font-num text-[11px] text-[#2BD47D] shrink-0">
+                <span className="shrink-0 font-num text-[11px] text-[#2BD47D]">
                   {rm.market.winningSide === 1 ? "Yes $1" : "No $1"}
                 </span>
               </div>

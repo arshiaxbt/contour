@@ -14,6 +14,7 @@ interface CommandPaletteModalProps {
   arbRoiByStripId: Record<string, number>;
   openPositionCount: number;
   redeemablePairsCount: number;
+  workspaceMode?: "pro" | "express";
   onSelectStrip: (id: string) => void;
   onSelectPreset: (p: StrategyPresetId) => void;
   onSelectStake: (amt: number) => void;
@@ -25,6 +26,10 @@ interface CommandPaletteModalProps {
   onFlattenAll: () => void;
   onRedeemPairs: () => void;
   onUseFundedDemo: () => void;
+  onToggleWorkspaceMode?: () => void;
+  onOpenWickBacktester?: () => void;
+  onOpenShareCard?: () => void;
+  onOpenNetworkTelemetry?: () => void;
 }
 
 export function CommandPaletteModal({
@@ -35,6 +40,7 @@ export function CommandPaletteModal({
   arbRoiByStripId,
   openPositionCount,
   redeemablePairsCount,
+  workspaceMode = "pro",
   onSelectStrip,
   onSelectPreset,
   onSelectStake,
@@ -46,6 +52,10 @@ export function CommandPaletteModal({
   onFlattenAll,
   onRedeemPairs,
   onUseFundedDemo,
+  onToggleWorkspaceMode,
+  onOpenWickBacktester,
+  onOpenShareCard,
+  onOpenNetworkTelemetry,
 }: CommandPaletteModalProps) {
   useEffect(() => {
     if (!open) return;
@@ -86,12 +96,13 @@ export function CommandPaletteModal({
               autoFocus
               aria-label="Search markets, strategies, and commands"
               placeholder="Jump to market, strategy preset, or action…"
-              className="h-11 w-full bg-transparent text-[13px] text-[#F3F5F8] placeholder:text-[#7A8394] focus:outline-none"
+              className="h-11 w-full bg-transparent text-[16px] lg:text-[13px] text-[#F3F5F8] placeholder:text-[#7A8394] focus:outline-none"
             />
             <button
               type="button"
+              aria-label="Close command palette"
               onClick={() => onOpenChange(false)}
-              className="rounded-[4px] border border-[#252C3A] px-1.5 py-0.5 font-num text-[10px] text-[#8E96A4] hover:text-[#F3F5F8]"
+              className="inline-flex min-h-[26px] min-w-[34px] items-center justify-center rounded-[4px] border border-[#252C3A] px-2 py-1 font-num text-[11px] text-[#8E96A4] hover:text-[#F3F5F8]"
             >
               Esc
             </button>
@@ -164,6 +175,63 @@ export function CommandPaletteModal({
           </Command.Group>
 
           <Command.Group heading="Views & execution">
+            {onToggleWorkspaceMode && (
+              <Command.Item
+                value="toggle-desk-mode"
+                keywords={["express", "pro", "desk", "mode", "thesis", "toggle"]}
+                onSelect={() => run(onToggleWorkspaceMode)}
+                className="flex cursor-pointer items-center justify-between rounded-[5px] px-2.5 py-1.5 text-[12.5px] text-[#D6DBE5]"
+              >
+                <span>
+                  {workspaceMode === "express"
+                    ? "Switch to Pro desk mode"
+                    : "Toggle Express / Pro desk mode"}
+                </span>
+                <span className="font-num text-[11px] text-[#9CA5B5]">E</span>
+              </Command.Item>
+            )}
+            {onOpenWickBacktester && (
+              <Command.Item
+                value="open-wick-backtester"
+                keywords={["wick", "backtest", "backtester", "72h", "liquidation", "perp"]}
+                onSelect={() => run(onOpenWickBacktester)}
+                className="flex cursor-pointer items-center justify-between rounded-[5px] px-2.5 py-1.5 text-[12.5px] text-[#D6DBE5]"
+              >
+                <span>Open 72h wick liquidation backtester</span>
+                <span className="font-num text-[11px] text-[#9CA5B5]">W</span>
+              </Command.Item>
+            )}
+            {onOpenShareCard && (
+              <Command.Item
+                value="open-share-card"
+                keywords={["retina", "pnl", "share", "card", "image", "png", "export"]}
+                onSelect={() => run(onOpenShareCard)}
+                className="flex cursor-pointer items-center justify-between rounded-[5px] px-2.5 py-1.5 text-[12.5px] text-[#D6DBE5]"
+              >
+                <span>Generate Retina PnL share card</span>
+                <span className="font-num text-[11px] text-[#9CA5B5]">PNG</span>
+              </Command.Item>
+            )}
+            {onOpenNetworkTelemetry && (
+              <Command.Item
+                value="inspect-network-telemetry"
+                keywords={[
+                  "rpc",
+                  "network",
+                  "telemetry",
+                  "dual",
+                  "helius",
+                  "orbitflare",
+                  "pyth",
+                  "latency",
+                ]}
+                onSelect={() => run(onOpenNetworkTelemetry)}
+                className="flex cursor-pointer items-center justify-between rounded-[5px] px-2.5 py-1.5 text-[12.5px] text-[#D6DBE5]"
+              >
+                <span>Inspect dual-RPC network telemetry</span>
+                <span className="font-num text-[11px] text-[#9CA5B5]">RPC</span>
+              </Command.Item>
+            )}
             <Command.Item
               value="toggle-heatmap"
               keywords={["heatmap", "2d", "price time", "early exit"]}

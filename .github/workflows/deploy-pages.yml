@@ -37,6 +37,8 @@ jobs:
         run: npm run test:unit
 
       - name: Typecheck and build relative production bundle
+        env:
+          VITE_SOLANA_RPC_URL: ${{ secrets.VITE_SOLANA_RPC_URL || vars.VITE_SOLANA_RPC_URL || '' }}
         run: npm run build
 
       - name: Ensure SPA 404.html fallback and verify relative asset URLs
@@ -45,6 +47,7 @@ jobs:
             cp dist/index.html dist/404.html
           fi
           grep -q 'src="./assets/' dist/index.html
+          ! grep -q 'DM+Sans' dist/assets/*.css
           test -f dist/404.html
           ls -lh dist dist/assets
 

@@ -174,7 +174,7 @@ export function AtomicExecutionTicket({
                 key={amt}
                 type="button"
                 onClick={() => onChangeStake(amt)}
-                className={`rounded-[5px] py-1 font-num text-[11px] transition-colors ${
+                className={`min-h-[28px] rounded-[5px] py-1 font-num text-[11px] transition-colors ${
                   stakeUsdc === amt
                     ? "bg-[#1E2534] font-medium text-[#F3F5F8]"
                     : "bg-[#141821] text-[#8E96A4] hover:bg-[#1A202D] hover:text-[#D6DBE5]"
@@ -187,7 +187,7 @@ export function AtomicExecutionTicket({
               type="button"
               onClick={() => onChangeStake(Math.max(1, Math.min(250, Math.floor(usdcBalance))))}
               title="Cap quick-max at $250 per ticket to protect pool slippage"
-              className="rounded-[5px] bg-[#141821] py-1 text-[11px] text-[#8E96A4] hover:bg-[#1A202D] hover:text-[#D6DBE5]"
+              className="min-h-[28px] rounded-[5px] bg-[#141821] py-1 text-[11px] text-[#8E96A4] hover:bg-[#1A202D] hover:text-[#D6DBE5]"
             >
               Max
             </button>
@@ -204,7 +204,7 @@ export function AtomicExecutionTicket({
                 type="button"
                 aria-pressed={slippageBps === bps}
                 onClick={() => onChangeSlippageBps(bps)}
-                className={`rounded-[4px] px-2 py-0.5 font-num text-[11px] transition-colors ${
+                className={`min-h-[26px] rounded-[4px] px-2.5 py-0.5 font-num text-[11px] transition-colors ${
                   slippageBps === bps
                     ? "bg-[#1C2230] font-medium text-[#F3F5F8]"
                     : "text-[#8E96A4] hover:text-[#D6DBE5]"
@@ -296,7 +296,7 @@ export function AtomicExecutionTicket({
             data-testid="preflight-xray-trigger"
             aria-expanded={xrayOpen}
             onClick={onToggleXray}
-            className="flex w-full items-center justify-between px-3 py-2 text-left text-[11.5px] hover:bg-[#131722]"
+            className="flex min-h-[34px] w-full items-center justify-between px-3 py-2 text-left text-[11.5px] hover:bg-[#131722]"
           >
             <span className="font-medium text-[#D6DBE5]">Transaction X-Ray</span>
             <span className="flex items-center gap-1.5 font-num text-[11px] text-[#8E96A4]">
@@ -397,8 +397,21 @@ export function AtomicExecutionTicket({
                     );
                   })}
 
-                  {/* Fee Split & Rent */}
+                  {/* Fee Split, Priority Fee & Rent */}
                   <div className="space-y-1 border-t border-[#1D222D] pt-2 font-num text-[10.5px]">
+                    {typeof (xrayData as { priorityFeeMicroLamports?: number }).priorityFeeMicroLamports ===
+                      "number" && (
+                      <div className="flex justify-between text-[#8E96A4]">
+                        <span className="font-sans">Priority fee</span>
+                        <span className="text-[#D6DBE5]">
+                          {(
+                            (xrayData as { priorityFeeMicroLamports: number })
+                              .priorityFeeMicroLamports
+                          ).toLocaleString("en-US")}{" "}
+                          µL/CU
+                        </span>
+                      </div>
+                    )}
                     <div className="flex justify-between text-[#8E96A4]">
                       <span className="font-sans">DAO fee (1.0%) / Creator (1.0%)</span>
                       <span className="text-[#D6DBE5]">
@@ -426,7 +439,7 @@ export function AtomicExecutionTicket({
             type="button"
             aria-expanded={showLegs}
             onClick={() => setShowLegs((v) => !v)}
-            className="flex w-full items-center justify-between text-[12px] font-medium text-[#8E96A4] hover:text-[#F3F5F8]"
+            className="flex min-h-[28px] w-full items-center justify-between py-1 text-[12px] font-medium text-[#8E96A4] hover:text-[#F3F5F8]"
           >
             <span>
               Leg breakdown (
@@ -588,7 +601,7 @@ export function AtomicExecutionTicket({
                       href={solscanTx(sig)}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[#4C8DFF] hover:underline"
+                      className="inline-flex min-h-[24px] items-center gap-1 text-[#4C8DFF] hover:underline"
                     >
                       Tx {lastResult.result.signatures.length > 1 ? `#${i + 1}` : ""}
                       <ExternalLink className="h-3 w-3" aria-hidden="true" />

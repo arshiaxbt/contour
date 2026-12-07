@@ -14,6 +14,7 @@ export default defineConfig({
       "@solana/web3.js",
       "@anchor-lang/core",
       "@solana/spl-token",
+      "@noble/hashes",
       "buffer",
       "react",
       "react-dom",
@@ -21,6 +22,9 @@ export default defineConfig({
   },
   optimizeDeps: {
     include: ["buffer", "bs58", "@solana/web3.js", "@solana/spl-token", "@pm-amm/sdk"],
+  },
+  esbuild: {
+    legalComments: "none",
   },
   build: {
     target: "es2022",
@@ -37,10 +41,33 @@ export default defineConfig({
             return "vendor-charts";
           }
           if (
+            id.includes("/motion/") ||
+            id.includes("/framer-motion/") ||
+            id.includes("/motion-dom/") ||
+            id.includes("/motion-utils/")
+          ) {
+            return "vendor-motion";
+          }
+          if (
             id.includes("/cmdk/") ||
             id.includes("@radix-ui") ||
             id.includes("/sonner/") ||
-            id.includes("lucide-react")
+            id.includes("/vaul/") ||
+            id.includes("/react-remove-scroll") ||
+            id.includes("/react-style-singleton/") ||
+            id.includes("/use-callback-ref/") ||
+            id.includes("/use-sidecar/") ||
+            id.includes("/aria-hidden/") ||
+            id.includes("/get-nonce/")
+          ) {
+            return "vendor-overlays";
+          }
+          if (
+            id.includes("lucide-react") ||
+            id.includes("/react-resizable-panels/") ||
+            id.includes("/@number-flow/") ||
+            id.includes("/number-flow/") ||
+            id.includes("/esm-env/")
           ) {
             return "vendor-ui";
           }
