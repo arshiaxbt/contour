@@ -80,6 +80,7 @@ interface NormalizedProviderRow {
   slotLag: number;
   wins: number;
   isPrimary: boolean;
+  isWsActive: boolean;
 }
 
 const DEFAULT_HOSTS: Record<"orbitflare" | "helius" | "public" | "custom", string> = {
@@ -176,6 +177,8 @@ export function NetworkTelemetryPopover({
   }, [open, onClose, triggerRef]);
 
   const activePrimaryId = snapshot?.activePrimaryId ?? snapshot?.winnerId ?? "public";
+  const activeWsProviderId = snapshot?.activeWsProviderId;
+  const autoProbedOnOpenRef = useRef(false);
 
   const providerRows = useMemo<NormalizedProviderRow[]>(() => {
     const map = snapshot?.providers ?? {};
@@ -199,11 +202,17 @@ export function NetworkTelemetryPopover({
         id === "public" ? false : configured,
       );
       const rawRtt =
-        raw?.lastLatencyMs ??
-        raw?.ewmaLatencyMs ??
-        raw?.lastRttMs ??
-        raw?.emaRttMs ??
-        (activePrimaryId === id ? fallbackLatencyMs : null);
+        raw?.lastLatencyMs != null
+          ? raw.lastLatencyMs
+          : raw?.ewmaLatencyMs != null
+            ? raw.ewmaLatencyMs
+            : raw?.lastRttMs != null
+              ? raw.lastRttMs
+              : raw?.emaRttMs != null
+                ? raw.emaRttMs
+                : activePrimaryId === id
+                  ? fallbackLatencyMs
+                  : null;
       const latencyMs =
         rawRtt != null && Number.isFinite(rawRtt) && rawRtt >= 0
           ? Math.max(1, Math.round(rawRtt))
@@ -221,9 +230,26 @@ export function NetworkTelemetryPopover({
         slotLag: Math.max(0, Math.round(raw?.slotLag ?? 0)),
         wins: Math.max(0, Math.round(raw?.hedgedWins ?? raw?.winCount ?? 0)),
         isPrimary: configured && activePrimaryId === id,
+        isWsActive: configured && activeWsProviderId === id,
       };
     });
-  }, [snapshot, activePrimaryId, fallbackLatencyMs]);
+  }, [snapshot, activePrimaryId, activeWsProviderId, fallbackLatencyMs]);
+
+  // If opened while a configured provider still lacks an initial RTT sample, trigger one probe.
+  useEffect(() => {
+    if (!open) {
+      autoProbedOnOpenRef.current = false;
+      return;
+    }
+    if (autoProbedOnOpenRef.current || !onRefreshTelemetry || snapshot?.isProbing) return;
+    const missingConfiguredSample = providerRows.some(
+      (r) => r.configured && r.latencyMs === null,
+    );
+    if (missingConfiguredSample) {
+      autoProbedOnOpenRef.current = true;
+      void onRefreshTelemetry();
+    }
+  }, [open, onRefreshTelemetry, providerRows, snapshot?.isProbing]);
 
   const highestPythSlot = useMemo(() => {
     const slots = (["SOL", "BTC", "ETH"] as const)
@@ -320,7 +346,7 @@ export function NetworkTelemetryPopover({
       aria-label="Network and oracle telemetry"
       data-testid="network-telemetry-popover"
       style={{ transformOrigin: "top right" }}
-      className="surface-floating absolute right-0 top-full z-50 mt-1.5 w-[352px] max-w-[calc(100vw-24px)] rounded-[8px] p-3.5 text-[#F3F5F8]"
+      className="surface-floating absolute right-0 top-full z-50 mt-1.5 w-[388px] max-w-[calc(100vw-24px)] rounded-[8px] p-3.5 text-[#F3F5F8]"
     >
       {/* Header: Title + Confirmed Slot & Sync Badge */}
       <div className="flex items-center justify-between gap-2 border-b border-[#1D222D] pb-2.5">
@@ -354,17 +380,42 @@ export function NetworkTelemetryPopover({
       {/* Dual-RPC Provider Latency & Failover Matrix */}
       <div className="mt-2.5 space-y-1.5">
         {providerRows.map((row) => {
+          const effectiveRtt =
+            row.latencyMs ??
+            (row.configured && row.id === "public" && fallbackLatencyMs != null
+              ? Math.max(1, Math.round(fallbackLatencyMs))
+              : null);
           const barPct =
-            row.latencyMs != null
-              ? Math.max(10, Math.min(100, Math.round((row.latencyMs / maxObservedLatency) * 100)))
+            effectiveRtt != null
+              ? Math.max(10, Math.min(100, Math.round((effectiveRtt / maxObservedLatency) * 100)))
               : 0;
+          const isDegraded =
+            row.health === "lagging" ||
+            row.health === "rate_limited" ||
+            row.health === "degraded" ||
+            row.health === "down";
           const statusBadge = row.isPrimary
             ? "Primary"
             : row.configured
-              ? row.health === "lagging" || row.health === "rate_limited" || row.health === "degraded"
+              ? isDegraded
                 ? "Degraded"
-                : "Hedged"
+                : row.isWsActive
+                  ? "WSS stream"
+                  : row.id === "orbitflare"
+                    ? "WSS hedged"
+                    : "Hedged"
               : "No key";
+
+          const secondaryRightText =
+            row.slot != null && row.wins > 0
+              ? `Slot #${row.slot.toLocaleString("en-US")} (${row.wins}w)`
+              : row.slot != null
+                ? `Slot #${row.slot.toLocaleString("en-US")}`
+                : row.wins > 0
+                  ? `${row.wins} ${row.wins === 1 ? "win" : "wins"}`
+                  : row.id === "orbitflare" && row.configured
+                    ? "WSS hedged"
+                    : null;
 
           return (
             <div
@@ -383,7 +434,7 @@ export function NetworkTelemetryPopover({
                     </span>
                     <span
                       className={`rounded-[3px] px-1.5 py-0.2 font-num text-[10px] font-medium ${
-                        row.isPrimary
+                        row.isPrimary || (!isDegraded && row.isWsActive)
                           ? "bg-[#2BD47D]/18 text-[#2BD47D]"
                           : row.configured
                             ? "bg-[#4C8DFF]/15 text-[#9BC0FF]"
@@ -408,32 +459,32 @@ export function NetworkTelemetryPopover({
                     className={`font-num text-[12px] font-semibold ${
                       row.isPrimary
                         ? "text-[#2BD47D]"
-                        : row.latencyMs != null
+                        : effectiveRtt != null
                           ? "text-[#F3F5F8]"
                           : "text-[#8E96A4]"
                     }`}
                   >
-                    {row.latencyMs != null
-                      ? `${row.latencyMs}ms`
+                    {effectiveRtt != null
+                      ? `${effectiveRtt}ms`
                       : row.configured
-                        ? fallbackLatencyMs != null && row.id === "public"
-                          ? `${Math.round(fallbackLatencyMs)}ms`
-                          : "Ready"
+                        ? isProbing
+                          ? "Probing…"
+                          : "WSS ready"
                         : "Unconfigured"}
                   </div>
-                  {row.wins > 0 && (
+                  {secondaryRightText && (
                     <div className="font-num text-[10px] text-[#8E96A4]">
-                      {row.wins} {row.wins === 1 ? "win" : "wins"}
+                      {secondaryRightText}
                     </div>
                   )}
                 </div>
               </div>
 
-              {row.configured && row.latencyMs != null && (
+              {effectiveRtt != null && (
                 <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-[#161A23]">
                   <div
                     className={`h-full rounded-full ${
-                      row.isPrimary ? "bg-[#2BD47D]" : "bg-[#4C8DFF]"
+                      row.isPrimary || row.isWsActive ? "bg-[#2BD47D]" : "bg-[#4C8DFF]"
                     }`}
                     style={{ width: `${barPct}%` }}
                   />

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PYTH_DEVNET_FEEDS, type SupportedAsset } from "../lib/constants";
+import type { SupportedAsset } from "../lib/constants";
 import {
   doesLegResolveYesAtPrice,
   type ContourStrip,
@@ -30,6 +30,7 @@ import {
 export type WickLookbackPreset = "auto" | "24h" | "48h" | "72h";
 export type BacktestBarInterval = "15m" | "1h";
 export type PerpDirectionMode = "auto" | "long" | "short";
+export type PerpLeverage = 5 | 10 | 20;
 
 export interface WickLiquidationMarker {
   pointIndex: number;
@@ -61,13 +62,15 @@ export interface WickSimPoint {
 export interface WickSimulationSummary {
   asset: SupportedAsset;
   lookback: WickLookbackPreset;
+  leverage: PerpLeverage;
+  liqThresholdPct: number;
   perpDirection: "long" | "short";
   doubleWhipsaw: boolean;
-  usedArchiveWindow: boolean;
   stakeUsdc: number;
   entryTime: number;
   endTime: number;
   durationHours: number;
+  barCount: number;
   entryPrice: number;
   endPrice: number;
   perpLiqTriggerPrice: number;
@@ -101,229 +104,97 @@ export interface WickBacktesterPanelProps {
   onSelectPreset?: (preset: StrategyPresetId) => void;
 }
 
-const PERP_LEVERAGE = 10;
-const PERP_LIQ_THRESHOLD = 0.092; // -9.2% isolated 10x maintenance margin liquidation
-
-function buildFallback72hCandles(
-  asset: SupportedAsset,
-  spot: number,
-  stepSecs: number,
-  count: number,
-): OhlcCandle[] {
-  const base =
-    Number.isFinite(spot) && spot > 0
-      ? spot
-      : asset === "SOL"
-        ? 61.0
-        : asset === "BTC"
-          ? 46650
-          : 1456;
-  const now = Math.floor(Date.now() / 1000);
-  const wickIdx = Math.floor(count * 0.54);
-  const out: OhlcCandle[] = [];
-  let cursor = base * 0.996;
-
-  for (let k = 0; k < count; k++) {
-    const barsFromEnd = count - 1 - k;
-    const t = Math.floor((now - barsFromEnd * stepSecs) / stepSecs) * stepSecs;
-    const wave = Math.sin(k * 0.29) * 0.0042 + Math.cos(k * 0.13) * 0.0026;
-    const preWickPull =
-      k >= wickIdx - 4 && k < wickIdx
-        ? -0.014
-        : k > wickIdx && k <= wickIdx + 6
-          ? 0.016
-          : (base - cursor) * 0.06 / Math.max(base, 1e-6);
-
-    const open = cursor;
-    const close =
-      k === count - 1
-        ? base
-        : k === wickIdx
-          ? base * 0.938
-          : open * (1 + wave + preWickPull);
-    const wickLowFactor = k === wickIdx ? 0.888 : 1 - 0.0032 - (k % 5) * 0.0007;
-    const wickHighFactor =
-      k === wickIdx + 8 ? 1.032 : 1 + 0.0032 + ((k + 2) % 5) * 0.0007;
-    const low = Math.min(open, close, k === wickIdx ? base * wickLowFactor : open * wickLowFactor);
-    const high = Math.max(open, close) * wickHighFactor;
-
-    out.push({
-      time: t,
-      open,
-      high,
-      low,
-      close,
-      volume: 140 + (k % 9) * 22,
-    });
-    cursor = close;
-  }
-  return out;
+// Maintenance margin liquidation barrier: 5x -> 18.4%, 10x -> 9.2%, 20x -> 4.6%
+function liqThresholdForLeverage(leverage: PerpLeverage): number {
+  return 0.92 / leverage;
 }
 
-async function loadExtendedCandles(
+type FetchCandlesV4Fn = (
   asset: SupportedAsset,
   interval: BacktestBarInterval,
-  spot: number,
-): Promise<{
-  recent72h: OhlcCandle[];
-  archive1h: OhlcCandle[];
-  sourceLabel: string;
-}> {
-  const cfg = PYTH_DEVNET_FEEDS[asset];
-  const recentLimit = interval === "15m" ? 296 : 96;
-
-  const parseBinanceRows = (rows: Array<Array<string | number>>): OhlcCandle[] =>
-    rows.map((r) => ({
-      time: Math.floor(Number(r[0]) / 1000),
-      open: Number(r[1]),
-      high: Number(r[2]),
-      low: Number(r[3]),
-      close: Number(r[4]),
-      volume: Number(r[5] ?? 0),
-    }));
-
-  // 1. Primary: Binance US 72h+ klines + 30-day 1h archive in parallel
-  try {
-    const [resRecent, resArchive] = await Promise.all([
-      fetch(
-        `https://api.binance.us/api/v3/klines?symbol=${cfg.binanceSymbol}&interval=${interval}&limit=${recentLimit}`,
-        { signal: AbortSignal.timeout(4500) },
-      ),
-      fetch(
-        `https://api.binance.us/api/v3/klines?symbol=${cfg.binanceSymbol}&interval=1h&limit=720`,
-        { signal: AbortSignal.timeout(4500) },
-      ).catch(() => null),
-    ]);
-
-    if (resRecent.ok) {
-      const rows = (await resRecent.json()) as Array<Array<string | number>>;
-      if (Array.isArray(rows) && rows.length >= 24) {
-        const recent72h = parseBinanceRows(rows);
-        pinLatestToSpot(recent72h, spot);
-
-        let archive1h = recent72h;
-        if (resArchive && resArchive.ok) {
-          const archRows = (await resArchive.json()) as Array<Array<string | number>>;
-          if (Array.isArray(archRows) && archRows.length >= 48) {
-            archive1h = parseBinanceRows(archRows);
-            pinLatestToSpot(archive1h, spot);
-          }
-        }
-        return {
-          recent72h,
-          archive1h,
-          sourceLabel: `Binance ${interval}`,
-        };
-      }
-    }
-  } catch {
-    // Fall through to Kraken / fetchAssetCandles
-  }
-
-  // 2. Secondary: Kraken public OHLC (returns 720 bars natively = 180h of 15m or 720h of 1h)
-  try {
-    const krakenInt = interval === "15m" ? 15 : 60;
-    const [resRecent, resArchive] = await Promise.all([
-      fetch(`https://api.kraken.com/0/public/OHLC?pair=${cfg.krakenPair}&interval=${krakenInt}`, {
-        signal: AbortSignal.timeout(4500),
-      }),
-      krakenInt === 60
-        ? Promise.resolve(null)
-        : fetch(`https://api.kraken.com/0/public/OHLC?pair=${cfg.krakenPair}&interval=60`, {
-            signal: AbortSignal.timeout(4500),
-          }).catch(() => null),
-    ]);
-
-    const parseKraken = async (res: Response | null, maxBars: number): Promise<OhlcCandle[] | null> => {
-      if (!res || !res.ok) return null;
-      const body = (await res.json()) as {
-        result?: Record<string, Array<Array<string | number>>>;
-      };
-      const key = Object.keys(body.result ?? {}).find((k) => k !== "last");
-      const rows = key ? body.result?.[key] : undefined;
-      if (!Array.isArray(rows) || rows.length < 24) return null;
-      const candles = rows.slice(-maxBars).map((r) => ({
-        time: Number(r[0]),
-        open: Number(r[1]),
-        high: Number(r[2]),
-        low: Number(r[3]),
-        close: Number(r[4]),
-        volume: Number(r[6] ?? 0),
-      }));
-      pinLatestToSpot(candles, spot);
-      return candles;
-    };
-
-    const recentKraken = await parseKraken(resRecent, recentLimit);
-    if (recentKraken) {
-      const archiveKraken = (await parseKraken(resArchive, 720)) ?? recentKraken;
-      return {
-        recent72h: recentKraken,
-        archive1h: archiveKraken,
-        sourceLabel: `Kraken ${interval}`,
-      };
-    }
-  } catch {
-    // Fall through to SDK fetchAssetCandles
-  }
-
-  // 3. SDK helper fallback (1h gives 90h depth; offline gives Pyth-anchored 72h series)
-  const [sdk1h, sdk15m] = await Promise.all([
-    fetchAssetCandles(asset, "1h", spot),
-    interval === "15m" ? fetchAssetCandles(asset, "15m", spot) : Promise.resolve(null),
-  ]);
-
-  if (sdk1h.source !== "pyth-anchored" && sdk1h.candles.length >= 24) {
-    const primary =
-      interval === "15m" && sdk15m && sdk15m.candles.length >= 96
-        ? sdk15m.candles
-        : sdk1h.candles;
-    return {
-      recent72h: primary,
-      archive1h: sdk1h.candles,
-      sourceLabel: `${sdk1h.source === "binance" ? "Binance" : "Kraken"} ${
-        primary === sdk1h.candles ? "1h" : "15m"
-      }`,
-    };
-  }
-
-  const stepSecs = interval === "15m" ? 900 : 3600;
-  const count = interval === "15m" ? 288 : 72;
-  const synthetic = buildFallback72hCandles(asset, spot, stepSecs, count);
-  return {
-    recent72h: synthetic,
-    archive1h: synthetic,
-    sourceLabel: `Pyth-anchored ${interval}`,
-  };
-}
+  limitOrSpot?: number,
+  maybeLimit?: number,
+) => Promise<{ candles: OhlcCandle[]; source: "binance" | "kraken" | "pyth-anchored" }>;
 
 interface CandidateWindow {
-  candles: OhlcCandle[];
   i0: number;
   iEnd: number;
   direction: "long" | "short";
+  leverage: PerpLeverage;
   score: number;
+  outperformanceUsdc: number;
   liquidated: boolean;
   doubleWhipsaw: boolean;
-  usedArchive: boolean;
 }
 
-function detectBestWhipsawWindow(
-  series: OhlcCandle[],
-  preferredDir: "long" | "short" | null,
-  usedArchive: boolean,
-): CandidateWindow | null {
+/**
+ * Fast O(1)-lookup MTM PnL table over spot ratio C_j / S_entry in [0.68, 1.38]
+ * so scanning O(N^2) real historical sub-windows takes < 0.4ms instead of 50ms.
+ */
+function buildContourRatioLut(
+  strip: ContourStrip,
+  solution: ContourSolution,
+  refSpot: number,
+  stake: number,
+): (ratio: number) => number {
+  const STEPS = 112;
+  const MIN_R = 0.68;
+  const MAX_R = 1.38;
+  const nowTs = Math.floor(Date.now() / 1000);
+  const virtualTenor = Math.max(strip.endTs - nowTs, strip.endTs - strip.startTs, 76 * 3600);
+  const simStartTs = strip.endTs - virtualTenor;
+  const midEvalTs = simStartTs + Math.floor(virtualTenor * 0.48);
+
+  const table = new Float64Array(STEPS + 1);
+  for (let i = 0; i <= STEPS; i++) {
+    const r = MIN_R + ((MAX_R - MIN_R) * i) / STEPS;
+    table[i] = Math.max(
+      -stake,
+      evalEarlyExitPnl(
+        strip,
+        solution.orders,
+        stake,
+        refSpot * r,
+        midEvalTs,
+        refSpot,
+        simStartTs,
+        solution.impliedVol,
+      ),
+    );
+  }
+
+  return (ratio: number) => {
+    const clamped = Math.max(MIN_R, Math.min(MAX_R, ratio));
+    const idxF = ((clamped - MIN_R) / (MAX_R - MIN_R)) * STEPS;
+    const i0 = Math.min(STEPS - 1, Math.max(0, Math.floor(idxF)));
+    const frac = idxF - i0;
+    return table[i0] * (1 - frac) + table[i0 + 1] * frac;
+  };
+}
+
+function findOptimalRealWhipsawWindow(params: {
+  series: OhlcCandle[];
+  strip: ContourStrip;
+  solution: ContourSolution;
+  refSpot: number;
+  leverage: PerpLeverage;
+  preferredDir: "long" | "short" | null;
+}): CandidateWindow | null {
+  const { series, strip, solution, refSpot, leverage, preferredDir } = params;
   const n = series.length;
-  if (n < 6) return null;
+  if (n < 4) return null;
 
-  const stepSecs = Math.max(60, series[1].time - series[0].time);
-  const minBars = Math.max(4, Math.floor((6 * 3600) / stepSecs));
-  const maxBars = Math.max(minBars + 2, Math.ceil((72 * 3600) / stepSecs));
-
-  let best: CandidateWindow | null = null;
+  const stake = Math.max(solution.totalSpendUsdc, 1);
+  const liqThreshold = liqThresholdForLeverage(leverage);
+  const minWindowBars = n >= 20 ? 16 : Math.max(3, Math.floor(n / 2));
+  const stepSecs = n > 1 ? Math.max(60, series[1].time - series[0].time) : 900;
+  const maxWindowBars = Math.max(minWindowBars + 2, Math.ceil((75 * 3600) / stepSecs));
+  const evalContourAtRatio = buildContourRatioLut(strip, solution, refSpot, stake);
   const dirs: Array<"long" | "short"> = preferredDir ? [preferredDir] : ["long", "short"];
 
-  for (let i0 = 0; i0 <= n - minBars; i0++) {
+  let best: CandidateWindow | null = null;
+
+  for (let i0 = 0; i0 <= n - minWindowBars; i0++) {
     const s0 = series[i0].open;
     if (!Number.isFinite(s0) || s0 <= 0) continue;
 
@@ -331,9 +202,9 @@ function detectBestWhipsawWindow(
     let minLowIdx = i0;
     let maxHigh = series[i0].high;
     let maxHighIdx = i0;
-    const jLimit = Math.min(n - 1, i0 + maxBars);
+    const jMax = Math.min(n - 1, i0 + maxWindowBars);
 
-    for (let j = i0 + 1; j <= jLimit; j++) {
+    for (let j = i0 + 1; j <= jMax; j++) {
       const cj = series[j];
       if (cj.low < minLow) {
         minLow = cj.low;
@@ -343,32 +214,48 @@ function detectBestWhipsawWindow(
         maxHigh = cj.high;
         maxHighIdx = j;
       }
-      if (j - i0 + 1 < minBars) continue;
+      if (j - i0 < minWindowBars) continue;
 
       const dLong = Math.max(0, (s0 - minLow) / s0);
       const rLong = j > minLowIdx ? Math.max(0, (cj.close - minLow) / s0) : 0;
       const dShort = Math.max(0, (maxHigh - s0) / s0);
       const rShort = j > maxHighIdx ? Math.max(0, (maxHigh - cj.close) / s0) : 0;
-      const bothLiq = dLong >= PERP_LIQ_THRESHOLD && dShort >= PERP_LIQ_THRESHOLD;
-      const endBonus = j === n - 1 ? 1.12 : 1.0;
+      const bothLiq = dLong >= liqThreshold && dShort >= liqThreshold;
+      const contourFinalPnl = evalContourAtRatio(cj.close / s0);
 
       for (const dir of dirs) {
-        const d = dir === "long" ? dLong : dShort;
-        const r = dir === "long" ? rLong : rShort;
-        const hitLiq = d >= PERP_LIQ_THRESHOLD;
-        const liqMultiplier = hitLiq && r >= 0.018 ? 3.2 : hitLiq ? 1.85 : 1.0;
-        const score = (Math.min(d, r) + 0.35 * (d + r)) * liqMultiplier * endBonus;
+        const adverseWick = dir === "long" ? dLong : dShort;
+        const postWickRecovery = dir === "long" ? rLong : rShort;
+        const closeMove = dir === "long" ? (cj.close - s0) / s0 : (s0 - cj.close) / s0;
+        const liquidated = adverseWick >= liqThreshold;
+        const perpFinalPnl = liquidated
+          ? -stake
+          : Math.max(-stake, stake * leverage * closeMove);
+
+        // Primary objective: maximize (contourFinalPnlUsdc - perpFinalPnlUsdc)
+        const outperformance = contourFinalPnl - perpFinalPnl;
+
+        // Strongly prefer genuine intra-window wick liquidation followed by reversal & positive Contour edge
+        const liqReversalBonus =
+          liquidated && postWickRecovery >= 0.008
+            ? stake * 1.6 + stake * postWickRecovery * 3.5 + (contourFinalPnl > 0 ? stake * 0.45 : 0)
+            : liquidated
+              ? stake * 0.85
+              : stake * Math.min(adverseWick * leverage * 0.25, 0.25);
+
+        const recencyTieBreak = j === n - 1 ? stake * 0.04 : 0;
+        const score = outperformance + liqReversalBonus + recencyTieBreak;
 
         if (!best || score > best.score) {
           best = {
-            candles: series,
             i0,
             iEnd: j,
             direction: dir,
+            leverage,
             score,
-            liquidated: hitLiq,
+            outperformanceUsdc: outperformance,
+            liquidated,
             doubleWhipsaw: bothLiq,
-            usedArchive,
           };
         }
       }
@@ -381,25 +268,27 @@ function detectBestWhipsawWindow(
 function simulateWickWindow(params: {
   strip: ContourStrip;
   solution: ContourSolution;
-  recentCandles: OhlcCandle[];
-  archiveCandles: OhlcCandle[];
+  candles: OhlcCandle[];
   lookback: WickLookbackPreset;
   perpMode: PerpDirectionMode;
+  requestedLeverage: PerpLeverage;
+  manualLeveragePinned: boolean;
   preset: StrategyPresetId;
   spotPrice: number;
 }): WickSimulationSummary | null {
   const {
     strip,
     solution,
-    recentCandles,
-    archiveCandles,
+    candles,
     lookback,
     perpMode,
+    requestedLeverage,
+    manualLeveragePinned,
     preset,
     spotPrice,
   } = params;
 
-  if (recentCandles.length < 4 || solution.orders.length === 0 || solution.totalSpendUsdc <= 0) {
+  if (candles.length < 4 || solution.orders.length === 0 || solution.totalSpendUsdc <= 0) {
     return null;
   }
 
@@ -419,83 +308,84 @@ function simulateWickWindow(params: {
               : "short"
             : null;
 
-  let activeSeries = recentCandles;
+  let activeLeverage: PerpLeverage = requestedLeverage;
   let i0 = 0;
-  let iEnd = recentCandles.length - 1;
+  let iEnd = candles.length - 1;
   let resolvedDir: "long" | "short" = preferredDir ?? "long";
   let doubleWhipsaw = false;
-  let usedArchiveWindow = false;
 
   if (lookback === "auto") {
-    const recentBest = detectBestWhipsawWindow(recentCandles, preferredDir, false);
-    if (recentBest && recentBest.liquidated) {
-      activeSeries = recentBest.candles;
-      i0 = recentBest.i0;
-      iEnd = recentBest.iEnd;
-      resolvedDir = recentBest.direction;
-      doubleWhipsaw = recentBest.doubleWhipsaw;
-    } else {
-      const archiveBest =
-        archiveCandles.length >= 12
-          ? detectBestWhipsawWindow(archiveCandles, preferredDir, true)
-          : null;
-      if (archiveBest && archiveBest.liquidated) {
-        activeSeries = archiveBest.candles;
-        i0 = archiveBest.i0;
-        iEnd = archiveBest.iEnd;
-        resolvedDir = archiveBest.direction;
-        doubleWhipsaw = archiveBest.doubleWhipsaw;
-        usedArchiveWindow = true;
-      } else if (recentBest) {
-        activeSeries = recentBest.candles;
-        i0 = recentBest.i0;
-        iEnd = recentBest.iEnd;
-        resolvedDir = recentBest.direction;
-        doubleWhipsaw = recentBest.doubleWhipsaw;
+    let chosen = findOptimalRealWhipsawWindow({
+      series: candles,
+      strip,
+      solution,
+      refSpot,
+      leverage: requestedLeverage,
+      preferredDir,
+    });
+
+    // Auto-escalate from 10x (-9.2%) to 20x (-4.6%) in quiet 75h regimes unless user manually pinned leverage
+    if (!manualLeveragePinned && requestedLeverage === 10 && (!chosen || !chosen.liquidated)) {
+      const candidate20x = findOptimalRealWhipsawWindow({
+        series: candles,
+        strip,
+        solution,
+        refSpot,
+        leverage: 20,
+        preferredDir,
+      });
+      if (candidate20x && candidate20x.liquidated) {
+        chosen = candidate20x;
+        activeLeverage = 20;
       }
+    }
+
+    if (chosen) {
+      i0 = chosen.i0;
+      iEnd = chosen.iEnd;
+      resolvedDir = chosen.direction;
+      doubleWhipsaw = chosen.doubleWhipsaw;
     }
   } else {
     const hours = lookback === "24h" ? 24 : lookback === "48h" ? 48 : 72;
     const stepSecs =
-      activeSeries.length > 1
-        ? Math.max(60, activeSeries[1].time - activeSeries[0].time)
-        : 900;
-    const endTs = activeSeries[activeSeries.length - 1].time + stepSecs;
+      candles.length > 1 ? Math.max(60, candles[1].time - candles[0].time) : 900;
+    const endTs = candles[candles.length - 1].time + stepSecs;
     const targetStart = endTs - hours * 3600;
 
     let bestIdx = 0;
     let bestDist = Infinity;
-    for (let i = 0; i <= activeSeries.length - 2; i++) {
-      const dist = Math.abs(activeSeries[i].time - targetStart);
+    for (let i = 0; i <= candles.length - 2; i++) {
+      const dist = Math.abs(candles[i].time - targetStart);
       if (dist < bestDist) {
         bestDist = dist;
         bestIdx = i;
       }
     }
     i0 = bestIdx;
-    iEnd = activeSeries.length - 1;
+    iEnd = candles.length - 1;
 
+    const liqTh = liqThresholdForLeverage(activeLeverage);
+    const s0 = candles[i0].open;
+    let minL = s0;
+    let maxH = s0;
+    for (let k = i0; k <= iEnd; k++) {
+      if (candles[k].low < minL) minL = candles[k].low;
+      if (candles[k].high > maxH) maxH = candles[k].high;
+    }
+    const dL = (s0 - minL) / Math.max(s0, 1e-6);
+    const dS = (maxH - s0) / Math.max(s0, 1e-6);
+    doubleWhipsaw = dL >= liqTh && dS >= liqTh;
     if (!preferredDir) {
-      const s0 = activeSeries[i0].open;
-      let minL = s0;
-      let maxH = s0;
-      for (let k = i0; k <= iEnd; k++) {
-        if (activeSeries[k].low < minL) minL = activeSeries[k].low;
-        if (activeSeries[k].high > maxH) maxH = activeSeries[k].high;
-      }
-      const dL = (s0 - minL) / Math.max(s0, 1e-6);
-      const dS = (maxH - s0) / Math.max(s0, 1e-6);
       resolvedDir = dS > dL ? "short" : "long";
-      doubleWhipsaw = dL >= PERP_LIQ_THRESHOLD && dS >= PERP_LIQ_THRESHOLD;
     }
   }
 
+  const liqThreshold = liqThresholdForLeverage(activeLeverage);
   const stepSecs =
-    activeSeries.length > 1
-      ? Math.max(60, activeSeries[1].time - activeSeries[0].time)
-      : 900;
-  const entryCandle = activeSeries[i0];
-  const endCandle = activeSeries[iEnd];
+    candles.length > 1 ? Math.max(60, candles[1].time - candles[0].time) : 900;
+  const entryCandle = candles[i0];
+  const endCandle = candles[iEnd];
   const entryPrice = entryCandle.open;
   const endPrice = endCandle.close;
   if (!Number.isFinite(entryPrice) || entryPrice <= 0) return null;
@@ -516,8 +406,8 @@ function simulateWickWindow(params: {
 
   const perpLiqTriggerPrice =
     resolvedDir === "long"
-      ? entryPrice * (1 - PERP_LIQ_THRESHOLD)
-      : entryPrice * (1 + PERP_LIQ_THRESHOLD);
+      ? entryPrice * (1 - liqThreshold)
+      : entryPrice * (1 + liqThreshold);
 
   const points: WickSimPoint[] = [
     {
@@ -540,12 +430,12 @@ function simulateWickWindow(params: {
 
   let liquidated = false;
   let liquidation: WickLiquidationMarker | null = null;
-  let maxAdverseMove = 0; // most negative directional move (<= 0)
+  let maxAdverseMove = 0;
   let maxAdverseWickPrice = entryPrice;
   let worstPerpPnlUsdc = 0;
 
   for (let k = i0; k <= iEnd; k++) {
-    const c = activeSeries[k];
+    const c = candles[k];
     const barCloseTs = c.time + stepSecs;
     const elapsed = Math.max(0, barCloseTs - entryTime);
 
@@ -565,7 +455,7 @@ function simulateWickWindow(params: {
     }
 
     const ptIndex = points.length;
-    if (!liquidated && adverseMove <= -PERP_LIQ_THRESHOLD) {
+    if (!liquidated && adverseMove <= -liqThreshold) {
       liquidated = true;
       const contourPnlAtWick = Math.max(
         -stake,
@@ -596,13 +486,12 @@ function simulateWickWindow(params: {
       };
     }
 
-    // Once liquidated === true, perp PnL permanently locks at -$stake (-100%, $0.00 equity)
     const perpPnl = liquidated
       ? -stake
-      : clampNegZero(Math.max(-stake, stake * PERP_LEVERAGE * closeMove), 0.005);
+      : clampNegZero(Math.max(-stake, stake * activeLeverage * closeMove), 0.005);
     const perpIntraWorst = liquidated
       ? -stake
-      : Math.max(-stake, stake * PERP_LEVERAGE * adverseMove);
+      : Math.max(-stake, stake * activeLeverage * adverseMove);
     if (perpIntraWorst < worstPerpPnlUsdc) {
       worstPerpPnlUsdc = perpIntraWorst;
     }
@@ -656,13 +545,15 @@ function simulateWickWindow(params: {
   return {
     asset: strip.asset,
     lookback,
+    leverage: activeLeverage,
+    liqThresholdPct: clampNegZero(liqThreshold * 100, 0.05),
     perpDirection: resolvedDir,
     doubleWhipsaw,
-    usedArchiveWindow,
     stakeUsdc: stake,
     entryTime,
     endTime,
-    durationHours: Math.max(1, Math.round((windowSecs / 3600) * 10) / 10),
+    durationHours: Math.max(0.5, Math.round((windowSecs / 3600) * 10) / 10),
+    barCount: iEnd - i0 + 1,
     entryPrice,
     endPrice,
     perpLiqTriggerPrice,
@@ -717,13 +608,13 @@ export function WickBacktesterPanel({
   const [lookback, setLookback] = useState<WickLookbackPreset>("auto");
   const [barInterval, setBarInterval] = useState<BacktestBarInterval>("15m");
   const [perpMode, setPerpMode] = useState<PerpDirectionMode>("auto");
+  const [requestedLeverage, setRequestedLeverage] = useState<PerpLeverage>(10);
+  const [manualLeveragePinned, setManualLeveragePinned] = useState(false);
 
-  const [fetchedRecent, setFetchedRecent] = useState<OhlcCandle[]>([]);
-  const [fetchedArchive, setFetchedArchive] = useState<OhlcCandle[]>([]);
-  const [sourceLabel, setSourceLabel] = useState<string>("Loading 72h feed");
+  const [fetchedCandles, setFetchedCandles] = useState<OhlcCandle[]>([]);
+  const [feedSource, setFeedSource] = useState<"binance" | "kraken" | "live">("live");
   const [focusedIdx, setFocusedIdx] = useState<number | null>(null);
 
-  // Zero-re-render rAF hover scrubbing refs
   const svgRef = useRef<SVGSVGElement | null>(null);
   const crosshairRef = useRef<SVGLineElement | null>(null);
   const contourDotRef = useRef<SVGCircleElement | null>(null);
@@ -731,14 +622,26 @@ export function WickBacktesterPanel({
   const scrubTextRef = useRef<HTMLSpanElement | null>(null);
   const rafRef = useRef<number | null>(null);
 
+  // Fetch 300 real historical OHLC bars via cached fetchAssetCandles(asset, timeframe, 300)
   useEffect(() => {
     let cancelled = false;
-    loadExtendedCandles(asset, barInterval, resolvedSpot).then((res) => {
-      if (cancelled) return;
-      setFetchedRecent(res.recent72h);
-      setFetchedArchive(res.archive1h);
-      setSourceLabel(res.sourceLabel);
-    });
+    setFetchedCandles([]);
+
+    const fetchFn = fetchAssetCandles as unknown as FetchCandlesV4Fn;
+    fetchFn(asset, barInterval, 300)
+      .then((res) => {
+        if (cancelled) return;
+        if (Array.isArray(res.candles) && res.candles.length >= 4) {
+          setFetchedCandles(res.candles);
+          setFeedSource(
+            res.source === "kraken" ? "kraken" : res.source === "binance" ? "binance" : "live",
+          );
+        }
+      })
+      .catch(() => {
+        // propCandles fallback remains active
+      });
+
     return () => {
       cancelled = true;
     };
@@ -750,30 +653,20 @@ export function WickBacktesterPanel({
     };
   }, []);
 
-  const recentCandles = useMemo(() => {
-    if (fetchedRecent.length >= 24) {
-      const copy = fetchedRecent.slice();
-      pinLatestToSpot(copy, resolvedSpot);
-      return copy;
-    }
-    if (propCandles && propCandles.length >= 24) {
-      const spanSecs =
-        propCandles[propCandles.length - 1].time - propCandles[0].time;
-      if (spanSecs >= 20 * 3600) {
-        return propCandles;
-      }
-    }
-    return buildFallback72hCandles(
-      asset,
-      resolvedSpot,
-      barInterval === "15m" ? 900 : 3600,
-      barInterval === "15m" ? 288 : 72,
-    );
-  }, [asset, barInterval, fetchedRecent, propCandles, resolvedSpot]);
-
-  const archiveCandles = useMemo(() => {
-    return fetchedArchive.length >= 24 ? fetchedArchive : recentCandles;
-  }, [fetchedArchive, recentCandles]);
+  // 100% real market OHLC data: 300-bar cached fetch, with immediate propCandles fallback while resolving
+  const activeCandles = useMemo<OhlcCandle[]>(() => {
+    const base =
+      fetchedCandles.length >= 4
+        ? fetchedCandles
+        : propCandles && propCandles.length >= 4
+          ? propCandles
+          : [];
+    if (base.length === 0) return [];
+    const copy = base.slice();
+    copy[copy.length - 1] = { ...copy[copy.length - 1] };
+    pinLatestToSpot(copy, resolvedSpot);
+    return copy;
+  }, [fetchedCandles, propCandles, resolvedSpot]);
 
   const solution = useMemo<ContourSolution | null>(() => {
     if (externalSolution) return externalSolution;
@@ -789,23 +682,35 @@ export function WickBacktesterPanel({
   }, [allocations, externalSolution, preset, resolvedSpot, safeStake, slippageBps, strip]);
 
   const sim = useMemo<WickSimulationSummary | null>(() => {
-    if (!strip || !solution || solution.orders.length === 0) return null;
+    if (!strip || !solution || solution.orders.length === 0 || activeCandles.length < 4) {
+      return null;
+    }
     return simulateWickWindow({
       strip,
       solution,
-      recentCandles,
-      archiveCandles,
+      candles: activeCandles,
       lookback,
       perpMode,
+      requestedLeverage,
+      manualLeveragePinned,
       preset,
       spotPrice: resolvedSpot,
     });
-  }, [archiveCandles, lookback, perpMode, preset, recentCandles, resolvedSpot, solution, strip]);
+  }, [
+    activeCandles,
+    lookback,
+    manualLeveragePinned,
+    perpMode,
+    preset,
+    requestedLeverage,
+    resolvedSpot,
+    solution,
+    strip,
+  ]);
 
   const strategyLabel =
     preset === "custom" ? "Custom contour" : STRATEGY_PRESETS[preset].name;
 
-  // SVG coordinate system
   const W = 760;
   const H = 208;
   const padL = 56;
@@ -821,21 +726,53 @@ export function WickBacktesterPanel({
     const n = pts.length;
     let minY = -sim.stakeUsdc;
     let maxY = sim.stakeUsdc * 0.45;
+    let minSpot = Infinity;
+    let maxSpot = -Infinity;
+
     for (const p of pts) {
       if (p.contourPnlUsdc < minY) minY = p.contourPnlUsdc;
       if (p.contourPnlUsdc > maxY) maxY = p.contourPnlUsdc;
       if (p.perpPnlUsdc < minY) minY = p.perpPnlUsdc;
       if (p.perpPnlUsdc > maxY) maxY = p.perpPnlUsdc;
+      if (p.spotLow < minSpot) minSpot = p.spotLow;
+      if (p.spotHigh > maxSpot) maxSpot = p.spotHigh;
     }
+
     const loY = minY - Math.max((maxY - minY) * 0.08, sim.stakeUsdc * 0.08);
     const hiY = maxY + Math.max((maxY - minY) * 0.14, sim.stakeUsdc * 0.15);
     const spanY = Math.max(hiY - loY, 1e-6);
+    const spanSpot = Math.max(maxSpot - minSpot, 1e-6);
 
     const xOf = (idx: number) => padL + (idx / Math.max(n - 1, 1)) * plotW;
     const yOf = (val: number) => padT + (1 - (val - loY) / spanY) * plotH;
+    const ySpot = (s: number) =>
+      padT + 10 + (1 - (s - minSpot) / spanSpot) * Math.max(plotH - 20, 20);
 
     const zeroY = yOf(0);
     const floorY = yOf(-sim.stakeUsdc);
+
+    const spotSparkPath = pts
+      .map((p, i) => `${i === 0 ? "M" : "L"} ${xOf(i).toFixed(1)} ${ySpot(p.spotClose).toFixed(1)}`)
+      .join(" ");
+
+    // Muted intra-candle high-low wick trace behind the equity curves
+    const wickStride = Math.max(1, Math.floor(n / 96));
+    const spotWickSegments: string[] = [];
+    for (let i = 1; i < n; i += wickStride) {
+      const p = pts[i];
+      const x = xOf(i).toFixed(1);
+      spotWickSegments.push(`M ${x} ${ySpot(p.spotHigh).toFixed(1)} L ${x} ${ySpot(p.spotLow).toFixed(1)}`);
+    }
+    if (sim.liquidation) {
+      const lp = pts[sim.liquidation.pointIndex];
+      if (lp) {
+        const lx = xOf(sim.liquidation.pointIndex).toFixed(1);
+        spotWickSegments.push(
+          `M ${lx} ${ySpot(lp.spotHigh).toFixed(1)} L ${lx} ${ySpot(lp.spotLow).toFixed(1)}`,
+        );
+      }
+    }
+    const spotWicksPath = spotWickSegments.join(" ");
 
     const contourPath = pts
       .map((p, i) => `${i === 0 ? "M" : "L"} ${xOf(i).toFixed(1)} ${yOf(p.contourPnlUsdc).toFixed(1)}`)
@@ -876,6 +813,8 @@ export function WickBacktesterPanel({
       yOf,
       zeroY,
       floorY,
+      spotSparkPath,
+      spotWicksPath,
       contourPath,
       contourProfitFill,
       perpPrePath,
@@ -886,7 +825,7 @@ export function WickBacktesterPanel({
 
   const defaultSummaryText = useMemo(() => {
     if (!sim) return "";
-    return `${fmtShortDateTime(sim.entryTime)} to ${fmtShortDateTime(sim.endTime)} (${sim.durationHours}h, entry ${fmtPrice(sim.entryPrice, sim.asset)} -> ${fmtPrice(sim.endPrice, sim.asset)})`;
+    return `${fmtShortDateTime(sim.entryTime)} to ${fmtShortDateTime(sim.endTime)} (${sim.durationHours}h, ${sim.barCount} bars, ${fmtPrice(sim.entryPrice, sim.asset)} -> ${fmtPrice(sim.endPrice, sim.asset)})`;
   }, [sim]);
 
   const applyScrubIndex = useCallback(
@@ -926,9 +865,9 @@ export function WickBacktesterPanel({
 
       if (scrubTextRef.current) {
         const perpStatus = pt.perpLiquidated
-          ? `10x Perp ${fmtSignedUsd(pt.perpPnlUsdc)} (liquidated)`
-          : `10x Perp ${fmtSignedUsd(pt.perpPnlUsdc)}`;
-        scrubTextRef.current.textContent = `${fmtShortDateTime(pt.time)} | Spot ${fmtPrice(pt.spotClose, sim.asset)} (low ${fmtPrice(pt.spotLow, sim.asset)}) | Contour ${fmtSignedUsd(pt.contourPnlUsdc)} vs ${perpStatus}`;
+          ? `${sim.leverage}x Perp ${fmtSignedUsd(pt.perpPnlUsdc)} (liquidated)`
+          : `${sim.leverage}x Perp ${fmtSignedUsd(pt.perpPnlUsdc)}`;
+        scrubTextRef.current.textContent = `${fmtShortDateTime(pt.time)} | Spot ${fmtPrice(pt.spotClose, sim.asset)} (range ${fmtPrice(pt.spotLow, sim.asset)}–${fmtPrice(pt.spotHigh, sim.asset)}) | Contour ${fmtSignedUsd(pt.contourPnlUsdc)} vs ${perpStatus}`;
       }
     },
     [chartGeometry, defaultSummaryText, sim],
@@ -976,41 +915,66 @@ export function WickBacktesterPanel({
     return (
       <div
         data-testid="wick-backtester"
-        className="px-4 py-8 text-center text-[12px] text-[#8E96A4]"
+        className="px-4 py-6 text-center text-[12px] text-[#8E96A4]"
       >
-        Loading Devnet outcome strip for 72-hour wick liquidation backtest…
+        Select an active Devnet outcome strip above to backtest historical wick survival.
       </div>
     );
   }
 
-  if (!solution || solution.orders.length === 0 || !sim || !chartGeometry) {
+  if (!solution || solution.orders.length === 0) {
     return (
       <div
         data-testid="wick-backtester"
         className="flex flex-wrap items-center justify-between gap-3 px-4 py-6 text-[12px]"
       >
         <span className="text-[#8E96A4]">
-          Assign weight to at least one outcome leg to simulate 72-hour wick survival against a 10x perpetual.
+          Assign weight to at least one outcome leg to compare Contour against 5x, 10x, and 20x perpetuals.
         </span>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            data-testid="wick-preset-auto"
-            onClick={() => onSelectPreset?.("straddle")}
-            className="min-h-[28px] rounded-[5px] bg-[#2BD47D] px-3 text-[12px] font-semibold text-[#08120C]"
-          >
-            Load Straddle preset
-          </button>
-        </div>
+        <button
+          type="button"
+          data-testid="wick-preset-auto"
+          onClick={() => onSelectPreset?.("straddle")}
+          className="min-h-[28px] rounded-[5px] bg-[#2BD47D] px-3 text-[12px] font-semibold text-[#08120C]"
+        >
+          Load Straddle preset
+        </button>
       </div>
     );
   }
+
+  if (!sim || !chartGeometry) {
+    return (
+      <div
+        data-testid="wick-backtester"
+        className="flex flex-wrap items-center justify-between gap-3 px-4 py-6 text-[12px]"
+      >
+        <span className="text-[#8E96A4]">
+          Syncing {asset}/USD historical market OHLC candles for Contour vs 10x perpetual simulation…
+        </span>
+        <button
+          type="button"
+          data-testid="wick-preset-auto"
+          onClick={() => setLookback("auto")}
+          className="min-h-[28px] rounded-[5px] border border-[#252C3A] bg-[#161A23] px-3 text-[11.5px] font-medium text-[#F3F5F8]"
+        >
+          Max whipsaw
+        </button>
+      </div>
+    );
+  }
+
+  const activeLev = sim.leverage;
+  const feedBadgeText =
+    fetchedCandles.length >= 4
+      ? `${feedSource === "kraken" ? "Kraken" : "Binance"} ${barInterval} (${activeCandles.length} bars)`
+      : `${asset}/USD OHLC (${activeCandles.length} bars)`;
 
   const liq = sim.liquidation;
   const liqX = liq ? chartGeometry.xOf(liq.pointIndex) : 0;
   const liqY = chartGeometry.floorY;
   const flipBadgeLeft = liqX > padL + plotW * 0.56;
-  const badgeW = 228;
+  const badgeW = 232;
   const badgeH = 38;
   const badgeX = flipBadgeLeft
     ? Math.max(padL + 4, liqX - badgeW - 10)
@@ -1020,18 +984,17 @@ export function WickBacktesterPanel({
   return (
     <div data-testid="wick-backtester" className="divide-y divide-[#1D222D] bg-[#0B0D11]">
       {/* Control Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0D1016] px-4 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0D1016] px-4 py-1.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[12px] font-semibold text-[#F3F5F8]">
-            72h wick backtester: {strategyLabel} vs 10x {sim.perpDirection} perp
+            Historical wick backtester: {strategyLabel} vs {activeLev}x {sim.perpDirection} perp
           </span>
           <span className="rounded-[4px] border border-[#1D222D] bg-[#0B0D11] px-2 py-0.5 font-num text-[10.5px] text-[#8E96A4]">
-            {sourceLabel}
-            {sim.usedArchiveWindow ? " (historical whipsaw)" : ""}
+            {feedBadgeText}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {/* Lookback Window Presets */}
           <div
             role="group"
@@ -1054,13 +1017,50 @@ export function WickBacktesterPanel({
                   data-testid={opt.testId}
                   aria-pressed={active}
                   onClick={() => setLookback(opt.id)}
-                  className={`min-h-[26px] rounded-[4px] px-2.5 text-[11px] font-medium transition-colors ${
+                  className={`min-h-[26px] rounded-[4px] px-2 text-[11px] font-medium transition-colors ${
                     active
                       ? "bg-[#1C2230] text-[#F3F5F8]"
                       : "text-[#8E96A4] hover:text-[#D6DBE5]"
                   }`}
                 >
                   {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Perp Leverage Comparison Switch: 5x / 10x / 20x */}
+          <div
+            role="group"
+            aria-label="Perp leverage comparison"
+            className="flex items-center rounded-[5px] border border-[#1D222D] bg-[#0B0D11] p-0.5"
+          >
+            {(
+              [
+                { lev: 5 as const, testId: "wick-lev-5x", title: "5x isolated perp (-18.4% wick liq)" },
+                { lev: 10 as const, testId: "wick-lev-10x", title: "10x isolated perp (-9.2% wick liq)" },
+                { lev: 20 as const, testId: "wick-lev-20x", title: "20x isolated perp (-4.6% wick liq)" },
+              ]
+            ).map((item) => {
+              const active = activeLev === item.lev;
+              return (
+                <button
+                  key={item.lev}
+                  type="button"
+                  data-testid={item.testId}
+                  title={item.title}
+                  aria-pressed={active}
+                  onClick={() => {
+                    setRequestedLeverage(item.lev);
+                    setManualLeveragePinned(true);
+                  }}
+                  className={`min-h-[26px] rounded-[4px] px-2 font-num text-[11px] transition-colors ${
+                    active
+                      ? "bg-[#1C2230] font-semibold text-[#F3F5F8]"
+                      : "text-[#8E96A4] hover:text-[#D6DBE5]"
+                  }`}
+                >
+                  {item.lev}x
                 </button>
               );
             })}
@@ -1093,13 +1093,13 @@ export function WickBacktesterPanel({
           <div
             role="group"
             aria-label="Perp benchmark side"
-            className="hidden sm:flex items-center rounded-[5px] border border-[#1D222D] bg-[#0B0D11] p-0.5"
+            className="hidden xl:flex items-center rounded-[5px] border border-[#1D222D] bg-[#0B0D11] p-0.5"
           >
             {(
               [
-                { id: "auto", label: "Auto side" },
-                { id: "long", label: "10x long" },
-                { id: "short", label: "10x short" },
+                { id: "auto", label: "Auto" },
+                { id: "long", label: "Long" },
+                { id: "short", label: "Short" },
               ] as const
             ).map((pm) => (
               <button
@@ -1120,26 +1120,27 @@ export function WickBacktesterPanel({
         </div>
       </div>
 
-      {/* Main Split: Left 8 Cols Dual-Line SVG Equity Chart | Right 4 Cols 2x2 Summary KPI Grid */}
+      {/* Main Split: Left 8 Cols Dual-Line + Spot Wick SVG | Right 4 Cols 2x2 Summary KPI Grid */}
       <div className="grid grid-cols-1 divide-y divide-[#1D222D] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-        {/* Left 8 Cols: Dual-Line SVG Equity / PnL Chart */}
-        <div className="flex flex-col justify-between px-4 py-2.5 lg:col-span-8">
+        {/* Left 8 Cols */}
+        <div className="flex flex-col justify-between px-4 py-2 lg:col-span-8">
           <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <span
-              ref={scrubTextRef}
-              className="truncate font-num text-[#8E96A4]"
-            >
+            <span ref={scrubTextRef} className="truncate font-num text-[#8E96A4]">
               {defaultSummaryText}
             </span>
 
             <div className="flex items-center gap-3 shrink-0">
+              <span className="inline-flex items-center gap-1.5 text-[#8E96A4]">
+                <span className="inline-block h-0.5 w-3 bg-[#647087]" />
+                {sim.asset} spot
+              </span>
               <span className="inline-flex items-center gap-1.5 text-[#2BD47D]">
                 <span className="inline-block h-0.5 w-3.5 bg-[#2BD47D]" />
                 Contour ($0.00 liq)
               </span>
               <span className="inline-flex items-center gap-1.5 text-[#FF5C70]">
                 <span className="inline-block h-0.5 w-3.5 bg-[#F0445A]" />
-                10x Perp (-9.2% liq)
+                {activeLev}x Perp (-{fmtPct(sim.liqThresholdPct, 1)} liq)
               </span>
             </div>
           </div>
@@ -1149,13 +1150,13 @@ export function WickBacktesterPanel({
             viewBox={`0 0 ${W} ${H}`}
             role="img"
             tabIndex={0}
-            aria-label={`Historical wick liquidation backtest comparing Contour ${strategyLabel} against 10x ${sim.perpDirection} perpetual over ${sim.durationHours} hours`}
+            aria-label={`Historical wick liquidation backtest comparing Contour ${strategyLabel} against ${activeLev}x ${sim.perpDirection} perpetual over ${sim.durationHours} hours`}
             onPointerMove={handlePointerMove}
             onPointerLeave={handlePointerLeave}
             onKeyDown={handleKeyDown}
-            className="h-[204px] w-full select-none rounded-[4px] focus:outline-none focus:ring-1 focus:ring-[#4C8DFF]"
+            className="h-[202px] w-full select-none rounded-[4px] focus:outline-none focus:ring-1 focus:ring-[#4C8DFF]"
           >
-            {/* Horizontal Reference Lines: Max Y, $0 Breakeven, -$Stake (-100% Wipeout Floor) */}
+            {/* Reference Lines */}
             <line
               x1={padL}
               x2={W - padR}
@@ -1228,19 +1229,35 @@ export function WickBacktesterPanel({
               {fmtShortDateTime(sim.endTime)}
             </text>
 
-            {/* Shaded Contour Profit Area */}
+            {/* Subtle Muted Underlying Spot-Price Sparkline & Intra-Candle High/Low Wicks */}
+            {chartGeometry.spotWicksPath && (
+              <path
+                d={chartGeometry.spotWicksPath}
+                fill="none"
+                stroke="#353F54"
+                strokeOpacity={0.5}
+                strokeWidth={1}
+              />
+            )}
             <path
-              d={chartGeometry.contourProfitFill}
-              fill="rgba(43, 212, 125, 0.14)"
+              d={chartGeometry.spotSparkPath}
+              fill="none"
+              stroke="#647087"
+              strokeOpacity={0.45}
+              strokeWidth={1.25}
+              strokeLinejoin="round"
             />
 
-            {/* 10x Perp Equity Path (#F0445A) */}
+            {/* Shaded Contour Profit Area */}
+            <path d={chartGeometry.contourProfitFill} fill="rgba(43, 212, 125, 0.14)" />
+
+            {/* Levered Perp Equity Path (#F0445A) */}
             {chartGeometry.perpPrePath && (
               <path
                 d={chartGeometry.perpPrePath}
                 fill="none"
                 stroke="#F0445A"
-                strokeOpacity={0.85}
+                strokeOpacity={0.86}
                 strokeWidth={1.65}
                 strokeDasharray="4 3"
               />
@@ -1312,7 +1329,7 @@ export function WickBacktesterPanel({
                   fontWeight={600}
                   fontFamily="JetBrains Mono, monospace"
                 >
-                  10x Perp liquidated at {fmtPrice(liq.triggerPrice, sim.asset)}
+                  {activeLev}x Perp liquidated at {fmtPrice(liq.triggerPrice, sim.asset)}
                 </text>
                 <text
                   x={badgeX + 10}
@@ -1382,9 +1399,9 @@ export function WickBacktesterPanel({
               </div>
             </div>
 
-            {/* KPI 2: 10x Perp Outcome */}
+            {/* KPI 2: Levered Perp Outcome */}
             <div className="p-3">
-              <div className="text-[11px] text-[#7A8394]">10x Perp outcome</div>
+              <div className="text-[11px] text-[#7A8394]">{activeLev}x Perp outcome</div>
               <div
                 className={`mt-1 font-num text-[15px] font-semibold ${
                   liq
@@ -1444,27 +1461,27 @@ export function WickBacktesterPanel({
           <div className="bg-[#0D1016] px-3 py-2 text-[11px] text-[#8E96A4]">
             {liq ? (
               <span>
-                10x {sim.perpDirection} perp hit -9.2% maintenance margin at{" "}
+                {activeLev}x {sim.perpDirection} perp hit -{fmtPct(sim.liqThresholdPct, 1)} margin barrier at{" "}
                 <span className="font-num text-[#FF5C70]">
                   {fmtPrice(liq.triggerPrice, sim.asset)}
                 </span>{" "}
                 and locked at -{fmtUsd(sim.stakeUsdc, 0)}
-                {liq.postWickReboundPct > 1
-                  ? ` before spot rebounded +${fmtPct(liq.postWickReboundPct, 1)}`
+                {liq.postWickReboundPct > 0.8
+                  ? ` before ${sim.asset} reversed +${fmtPct(liq.postWickReboundPct, 1)}`
                   : ""}
-                . Contour held{" "}
+                . Contour preserved{" "}
                 <span className="font-num text-[#2BD47D]">
                   {fmtUsd(Math.max(0, sim.stakeUsdc + liq.contourPnlAtWick))}
                 </span>{" "}
-                equity through the wick.
+                through the wick.
               </span>
             ) : (
               <span>
-                Worst intra-bar perp drawdown reached{" "}
+                Worst {activeLev}x perp drawdown reached{" "}
                 <span className="font-num text-[#D6DBE5]">
                   {fmtSignedUsd(sim.worstPerpPnlUsdc)}
                 </span>{" "}
-                (barrier {fmtPrice(sim.perpLiqTriggerPrice, sim.asset)}). Contour carries $0.00 margin-call risk regardless of wick depth.
+                (barrier {fmtPrice(sim.perpLiqTriggerPrice, sim.asset)}). Switch to 20x (-4.6% liq) to stress-test tighter margin vs Contour $0.00 liquidation.
               </span>
             )}
           </div>

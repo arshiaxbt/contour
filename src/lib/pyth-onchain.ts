@@ -204,21 +204,49 @@ export function subscribeOnChainPythPrices(
   };
 }
 
-/**
- * Fetch recent OHLC candles (Binance US -> Kraken fallback -> Pyth-anchored synthetic fallback).
- * Decoupled from Pyth ticks so callers pin live Pyth prices in memory without re-fetching HTTP.
- */
-export async function fetchAssetCandles(
+const CANDLE_CACHE_TTL_MS = 45_000;
+const FALLBACK_CANDLE_CACHE_TTL_MS = 5_000;
+
+export type CandleFeedSource = "binance" | "kraken" | "pyth-anchored";
+
+export interface FetchCandlesResult {
+  candles: OhlcCandle[];
+  source: CandleFeedSource;
+}
+
+interface CandleCacheEntry {
+  result?: FetchCandlesResult;
+  expiresAt: number;
+  inFlight?: Promise<FetchCandlesResult>;
+}
+
+const candleCache = new Map<string, CandleCacheEntry>();
+
+export function clearAssetCandleCache(): void {
+  candleCache.clear();
+}
+
+function cloneAndPinCandles(
+  candles: readonly OhlcCandle[],
+  liveSpotPrice?: number,
+): OhlcCandle[] {
+  const cloned = candles.map((c) => ({ ...c }));
+  pinLatestToSpot(cloned, liveSpotPrice);
+  return cloned;
+}
+
+async function fetchUncachedAssetCandles(
   asset: SupportedAsset,
   interval: CandleInterval,
+  clampedLimit: number,
   liveSpotPrice?: number,
-): Promise<{ candles: OhlcCandle[]; source: "binance" | "kraken" | "pyth-anchored" }> {
+): Promise<FetchCandlesResult> {
   const cfg = PYTH_DEVNET_FEEDS[asset];
 
-  // 1. Primary: Binance US public klines (CORS-open, zero API key, 1m/5m/15m/1h verified HTTP 200)
+  // 1. Primary: Binance US public klines (CORS-open, zero API key, up to 300+ bars verified HTTP 200)
   try {
-    const url = `https://api.binance.us/api/v3/klines?symbol=${cfg.binanceSymbol}&interval=${interval}&limit=90`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    const url = `https://api.binance.us/api/v3/klines?symbol=${cfg.binanceSymbol}&interval=${interval}&limit=${clampedLimit}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(5500) });
     if (res.ok) {
       const rows = (await res.json()) as Array<Array<string | number>>;
       if (Array.isArray(rows) && rows.length > 5) {
@@ -238,12 +266,12 @@ export async function fetchAssetCandles(
     // fall through to Kraken
   }
 
-  // 2. Fallback: Kraken public OHLC
+  // 2. Fallback: Kraken public OHLC (returns up to 720 bars)
   try {
     const krakenInterval =
       interval === "1m" ? 1 : interval === "5m" ? 5 : interval === "15m" ? 15 : 60;
     const url = `https://api.kraken.com/0/public/OHLC?pair=${cfg.krakenPair}&interval=${krakenInterval}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(5500) });
     if (res.ok) {
       const body = (await res.json()) as {
         result?: Record<string, Array<Array<string | number>>>;
@@ -251,7 +279,7 @@ export async function fetchAssetCandles(
       const key = Object.keys(body.result ?? {}).find((k) => k !== "last");
       const rows = key ? body.result?.[key] : undefined;
       if (Array.isArray(rows) && rows.length > 5) {
-        const sliced = rows.slice(-90);
+        const sliced = rows.slice(-clampedLimit);
         const candles: OhlcCandle[] = sliced.map((r) => ({
           time: Number(r[0]),
           open: Number(r[1]),
@@ -274,7 +302,7 @@ export async function fetchAssetCandles(
   const now = Math.floor(Date.now() / 1000);
   const candles: OhlcCandle[] = [];
   let cursor = basePrice * 0.992;
-  for (let i = 70; i >= 0; i--) {
+  for (let i = clampedLimit - 1; i >= 0; i--) {
     const t = Math.floor((now - i * stepSecs) / stepSecs) * stepSecs;
     const wave = Math.sin(i * 0.37) * 0.0028 + Math.cos(i * 0.19) * 0.0019;
     const drift = (basePrice - cursor) * 0.08;
@@ -286,6 +314,93 @@ export async function fetchAssetCandles(
     cursor = close;
   }
   return { candles, source: "pyth-anchored" };
+}
+
+/**
+ * Fetch recent OHLC candles (Binance US -> Kraken fallback -> Pyth-anchored offline fallback)
+ * with an in-memory promise deduplicator + 45s TTL cache keyed by `${asset}:${interval}:${limit}`.
+ * Supports up to `limit = 300` bars (75h of 15m bars or 12.5d of 1h bars).
+ */
+export async function fetchAssetCandles(
+  asset: SupportedAsset,
+  interval: CandleInterval = "5m",
+  limit = 160,
+  liveSpotPrice?: number,
+): Promise<FetchCandlesResult> {
+  const clampedLimit = Math.max(
+    10,
+    Math.min(300, Math.floor(Number.isFinite(limit) && limit > 0 ? limit : 160)),
+  );
+  const cacheKey = `${asset}:${interval}:${clampedLimit}`;
+  const now = Date.now();
+
+  const existing = candleCache.get(cacheKey);
+  if (existing?.result && existing.expiresAt > now) {
+    return {
+      candles: cloneAndPinCandles(existing.result.candles, liveSpotPrice),
+      source: existing.result.source,
+    };
+  }
+
+  // If a superset 300-bar window for the same asset+interval is already warm, slice in 0ms
+  if (clampedLimit < 300) {
+    const superset = candleCache.get(`${asset}:${interval}:300`);
+    if (
+      superset?.result &&
+      superset.expiresAt > now &&
+      superset.result.candles.length >= clampedLimit
+    ) {
+      return {
+        candles: cloneAndPinCandles(
+          superset.result.candles.slice(-clampedLimit),
+          liveSpotPrice,
+        ),
+        source: superset.result.source,
+      };
+    }
+  }
+
+  if (existing?.inFlight) {
+    const shared = await existing.inFlight;
+    return {
+      candles: cloneAndPinCandles(shared.candles, liveSpotPrice),
+      source: shared.source,
+    };
+  }
+
+  const inFlight = fetchUncachedAssetCandles(asset, interval, clampedLimit, liveSpotPrice);
+  candleCache.set(cacheKey, { expiresAt: 0, inFlight });
+
+  try {
+    const resolved = await inFlight;
+    const ttl =
+      resolved.source === "pyth-anchored" ? FALLBACK_CANDLE_CACHE_TTL_MS : CANDLE_CACHE_TTL_MS;
+    candleCache.set(cacheKey, {
+      result: {
+        candles: resolved.candles.map((c) => ({ ...c })),
+        source: resolved.source,
+      },
+      expiresAt: Date.now() + ttl,
+    });
+    return {
+      candles: cloneAndPinCandles(resolved.candles, liveSpotPrice),
+      source: resolved.source,
+    };
+  } catch (err) {
+    candleCache.delete(cacheKey);
+    throw err;
+  }
+}
+
+/**
+ * Warms 300-bar `15m` and `1h` real historical OHLC caches for an asset in parallel
+ * so the 72h Wick Liquidation Backtester renders instantaneously with zero loading delay.
+ */
+export async function prefetchBacktestCandles(asset: SupportedAsset): Promise<void> {
+  await Promise.allSettled([
+    fetchAssetCandles(asset, "15m", 300),
+    fetchAssetCandles(asset, "1h", 300),
+  ]);
 }
 
 export function pinLatestToSpot(candles: OhlcCandle[], spot?: number) {

@@ -1174,3 +1174,393 @@ export function analyzeCoherenceArb(
     legs: legPlans,
   };
 }
+
+// ---- v4 Closed-Form Equal-Payout & Pyth Kelly Statistical Alpha Optimizers ----
+
+export interface StripPythAlphaAnalysis {
+  impliedVol: number;
+  kellyAllocations: LegAllocationInput[];
+  kellyEvUsdc: number;
+  kellyRoiPct: number;
+  bestLegIndex: number;
+  bestSide: "yes" | "no";
+  bestEdgePct: number;
+  fairProbs: number[];
+  marketProbs: number[];
+}
+
+function sanitizeFiniteZero(value: number, eps = 1e-9): number {
+  if (!Number.isFinite(value) || Math.abs(value) < eps) return 0;
+  return value;
+}
+
+function apportionPositiveIntegers(values: number[], targetSum: number): number[] {
+  const k = values.length;
+  if (k === 0) return [];
+  const safeTotal = values.reduce((s, v) => s + Math.max(0, v), 0);
+  if (safeTotal <= 0) {
+    const even = Math.max(1, Math.floor(targetSum / k));
+    return values.map((_, i) => (i === 0 ? Math.max(1, targetSum - even * (k - 1)) : even));
+  }
+  const exact = values.map((v) => (Math.max(0, v) / safeTotal) * targetSum);
+  const floors = exact.map((e) => Math.max(1, Math.floor(e)));
+  let currentSum = floors.reduce((s, v) => s + v, 0);
+
+  if (currentSum < targetSum) {
+    const order = exact
+      .map((e, idx) => ({ idx, rem: e - Math.floor(e) }))
+      .sort((a, b) => b.rem - a.rem);
+    let ptr = 0;
+    while (currentSum < targetSum && ptr < k * 100) {
+      const targetIdx = order[ptr % k].idx;
+      if (floors[targetIdx] < 100) {
+        floors[targetIdx]++;
+        currentSum++;
+      } else if (floors.every((w) => w >= 100)) {
+        break;
+      }
+      ptr++;
+    }
+  } else if (currentSum > targetSum) {
+    const order = exact
+      .map((e, idx) => ({ idx, rem: e - Math.floor(e) }))
+      .sort((a, b) => a.rem - b.rem);
+    let ptr = 0;
+    while (currentSum > targetSum && ptr < k * 100) {
+      const targetIdx = order[ptr % k].idx;
+      if (floors[targetIdx] > 1) {
+        floors[targetIdx]--;
+        currentSum--;
+      } else if (floors.every((w) => w <= 1)) {
+        break;
+      }
+      ptr++;
+    }
+  }
+  return floors.map((w) => Math.max(1, Math.min(100, w)));
+}
+
+/**
+ * Solves exact integer leg weights (1..100) across active legs (or outer wings [0, N-1] if none active)
+ * using O(1) closed-form solveUsdcForTargetTokens + 24-step binary search on targetTokensRaw so total
+ * USDC spend matches stakeUsdc and every active winning leg yields the same token payout.
+ */
+export function solveEqualPayoutWeights(
+  strip: ContourStrip,
+  allocations: LegAllocationInput[],
+  stakeUsdc = 25,
+  now?: number,
+): LegAllocationInput[] {
+  const n = strip.legs.length;
+  if (n === 0) return [];
+
+  const base: LegAllocationInput[] = strip.legs.map((leg) => {
+    const found = allocations.find((a) => a.legIndex === leg.index);
+    return {
+      legIndex: leg.index,
+      weight: found && Number.isFinite(found.weight) ? Math.max(0, Math.min(100, Math.round(found.weight))) : 0,
+      side: found?.side === "no" ? "no" : "yes",
+    };
+  });
+
+  const isTradable = (idx: number) => {
+    const leg = strip.legs[idx];
+    return Boolean(leg && !leg.state.resolved && !leg.state.expired);
+  };
+
+  let activeIndices = base
+    .filter((a) => a.weight > 0 && isTradable(a.legIndex))
+    .map((a) => a.legIndex);
+
+  if (activeIndices.length === 0) {
+    const outerWings = n >= 2 ? [0, n - 1] : [0];
+    activeIndices = outerWings.filter(isTradable);
+    if (activeIndices.length === 0) {
+      activeIndices = strip.legs.filter((_, idx) => isTradable(idx)).map((l) => l.index);
+    }
+  }
+
+  if (activeIndices.length === 0) {
+    return base.map((a) => ({ ...a, weight: 0 }));
+  }
+  if (activeIndices.length === 1) {
+    return base.map((a) => ({
+      ...a,
+      weight: a.legIndex === activeIndices[0] ? 100 : 0,
+    }));
+  }
+
+  const safeStakeUsdc = Number.isFinite(stakeUsdc) && stakeUsdc > 0 ? stakeUsdc : 25;
+  const targetBudgetRaw = Math.max(activeIndices.length * 20_000, Math.round(safeStakeUsdc * USDC_MICRO));
+
+  const evalSpendsAtTarget = (qRaw: number): number[] =>
+    activeIndices.map((idx) => {
+      const dir = base[idx].side === "no" ? "usdcToNo" : "usdcToYes";
+      return solveUsdcForTargetTokens(strip.legs[idx], dir, qRaw, now).spendRaw;
+    });
+
+  let loQ = 10_000;
+  let hiQ = Math.max(targetBudgetRaw * 2, 100_000);
+  for (let expand = 0; expand < 10; expand++) {
+    const sumHi = evalSpendsAtTarget(hiQ).reduce((s, v) => s + v, 0);
+    if (sumHi >= targetBudgetRaw) break;
+    loQ = hiQ;
+    hiQ *= 2;
+  }
+
+  for (let step = 0; step < 24; step++) {
+    const midQ = Math.floor((loQ + hiQ) * 0.5);
+    const sumMid = evalSpendsAtTarget(midQ).reduce((s, v) => s + v, 0);
+    if (sumMid < targetBudgetRaw) {
+      loQ = midQ;
+    } else {
+      hiQ = midQ;
+    }
+  }
+
+  const targetTokensRaw = Math.max(10_000, Math.floor((loQ + hiQ) * 0.5));
+  const solvedSpends = evalSpendsAtTarget(targetTokensRaw);
+
+  const measurePayoutSpread = (candWeights: number[]): number => {
+    const wSum = candWeights.reduce((s, w) => s + w, 0);
+    if (wSum <= 0) return Infinity;
+    let minOut = Infinity;
+    let maxOut = 0;
+    for (let i = 0; i < activeIndices.length; i++) {
+      const idx = activeIndices[i];
+      const spendRaw = Math.max(10_000, Math.floor(targetBudgetRaw * (candWeights[i] / wSum)));
+      const dir = base[idx].side === "no" ? "usdcToNo" : "usdcToYes";
+      const out = quoteSwap(strip.legs[idx].market, dir, spendRaw, now).out;
+      if (out < minOut) minOut = out;
+      if (out > maxOut) maxOut = out;
+    }
+    return maxOut > 0 ? (maxOut - minOut) / maxOut : 0;
+  };
+
+  let bestWeights = apportionPositiveIntegers(solvedSpends, 100);
+  let bestSpread = measurePayoutSpread(bestWeights);
+
+  if (bestSpread > 0.01) {
+    const maxSpend = Math.max(...solvedSpends, 1);
+    for (let peakW = 100; peakW >= 88; peakW--) {
+      const cand = solvedSpends.map((sp) => Math.max(1, Math.min(100, Math.round((sp / maxSpend) * peakW))));
+      const spread = measurePayoutSpread(cand);
+      if (spread < bestSpread) {
+        bestSpread = spread;
+        bestWeights = cand;
+      }
+    }
+  }
+
+  const weightByLeg = new Map<number, number>();
+  activeIndices.forEach((legIdx, i) => {
+    weightByLeg.set(legIdx, bestWeights[i]);
+  });
+
+  return base.map((a) => ({
+    legIndex: a.legIndex,
+    weight: weightByLeg.get(a.legIndex) ?? 0,
+    side: a.side,
+  }));
+}
+
+interface InternalPythLegEdge {
+  legIndex: number;
+  tradable: boolean;
+  fairProb: number;
+  marketProb: number;
+  bestSide: "yes" | "no";
+  bestEdge: number;
+  bestExpectedReturn: number;
+  kellyFraction: number;
+}
+
+function evaluateStripLegEdges(
+  strip: ContourStrip,
+  spotPrice?: number,
+  now?: number,
+): { impliedVol: number; fairProbs: number[]; marketProbs: number[]; legEdges: InternalPythLegEdge[] } {
+  const nowTs = now ?? Math.floor(Date.now() / 1000);
+  const refSpot =
+    spotPrice != null && Number.isFinite(spotPrice) && spotPrice > 0 ? spotPrice : strip.anchorPrice;
+  const remSecs = Math.max(strip.endTs - nowTs, 60);
+  const marketProbs = strip.legs.map((l) =>
+    Number.isFinite(l.state.price) ? Math.max(0.001, Math.min(0.999, l.state.price)) : 0.5,
+  );
+  const rawImpliedVol = computeStripImpliedVol(
+    strip.thresholds,
+    marketProbs,
+    refSpot,
+    remSecs,
+    strip.kind === "exhaustive_group",
+  );
+  const impliedVol = Number.isFinite(rawImpliedVol) && rawImpliedVol > 0 ? rawImpliedVol : 0.72;
+  const rawFair = computeGaussianFairProbabilities(strip, refSpot, impliedVol, nowTs);
+  const fairProbs = strip.legs.map((_, i) => {
+    const fp = rawFair[i];
+    return Number.isFinite(fp) ? Math.max(0.001, Math.min(0.999, fp)) : marketProbs[i];
+  });
+
+  const legEdges: InternalPythLegEdge[] = strip.legs.map((leg, i) => {
+    const pFair = fairProbs[i];
+    const pMkt = marketProbs[i];
+    const effCostYes = Math.max(0.02, Math.min(0.99, pMkt / EXIT_FEE_MULT));
+    const effCostNo = Math.max(0.02, Math.min(0.99, (1 - pMkt) / EXIT_FEE_MULT));
+
+    const edgeYes = pFair - effCostYes;
+    const edgeNo = 1 - pFair - effCostNo;
+    const retYes = pFair / effCostYes - 1;
+    const retNo = (1 - pFair) / effCostNo - 1;
+
+    const pickYes = edgeYes >= edgeNo;
+    const bestSide: "yes" | "no" = pickYes ? "yes" : "no";
+    const bestEdge = pickYes ? edgeYes : edgeNo;
+    const bestEffCost = pickYes ? effCostYes : effCostNo;
+    const bestExpectedReturn = pickYes ? retYes : retNo;
+    const tradable = !leg.state.resolved && !leg.state.expired;
+
+    const kellyFraction =
+      tradable && bestEdge > 0.005 ? Math.max(0, bestEdge / Math.max(1 - bestEffCost, 0.05)) : 0;
+
+    return {
+      legIndex: leg.index,
+      tradable,
+      fairProb: pFair,
+      marketProb: pMkt,
+      bestSide,
+      bestEdge,
+      bestExpectedReturn,
+      kellyFraction,
+    };
+  });
+
+  return { impliedVol, fairProbs, marketProbs, legEdges };
+}
+
+/**
+ * Computes fractional-Kelly integer leg weights (0..100) comparing Pyth log-normal fair probabilities
+ * against post-2%-fee pm-AMM prices across both Yes and No sides.
+ */
+export function solveKellyEdgeWeights(
+  strip: ContourStrip,
+  stakeUsdc = 25,
+  spotPrice?: number,
+  now?: number,
+): LegAllocationInput[] {
+  if (strip.legs.length === 0) return [];
+  void stakeUsdc;
+  const { legEdges } = evaluateStripLegEdges(strip, spotPrice, now);
+  const positive = legEdges.filter((e) => e.tradable && e.kellyFraction > 0);
+
+  if (positive.length > 0) {
+    const weights = apportionPositiveIntegers(
+      positive.map((p) => p.kellyFraction),
+      100,
+    );
+    const byLeg = new Map<number, { weight: number; side: "yes" | "no" }>();
+    positive.forEach((p, idx) => {
+      byLeg.set(p.legIndex, { weight: weights[idx], side: p.bestSide });
+    });
+
+    return strip.legs.map((leg) => {
+      const hit = byLeg.get(leg.index);
+      return {
+        legIndex: leg.index,
+        weight: hit ? hit.weight : 0,
+        side: hit ? hit.side : "yes",
+      };
+    });
+  }
+
+  // Fallback when all post-fee edges <= 0.005: pick single highest expected-return tradable leg+side at 100%
+  const tradableEdges = legEdges.filter((e) => e.tradable);
+  const pool = tradableEdges.length > 0 ? tradableEdges : legEdges;
+  let best = pool[0];
+  for (let i = 1; i < pool.length; i++) {
+    if (pool[i].bestExpectedReturn > best.bestExpectedReturn) {
+      best = pool[i];
+    }
+  }
+
+  return strip.legs.map((leg) => ({
+    legIndex: leg.index,
+    weight: leg.index === best.legIndex ? 100 : 0,
+    side: leg.index === best.legIndex ? best.bestSide : "yes",
+  }));
+}
+
+/**
+ * Full strip Pyth statistical alpha diagnostic for cross-asset scanner ranking & Kelly sizing.
+ */
+export function analyzeStripPythAlpha(
+  strip: ContourStrip,
+  stakeUsdc = 25,
+  spotPrice?: number,
+  now?: number,
+): StripPythAlphaAnalysis {
+  const nowTs = now ?? Math.floor(Date.now() / 1000);
+  const safeStake = Number.isFinite(stakeUsdc) && stakeUsdc > 0 ? stakeUsdc : 25;
+  if (strip.legs.length === 0) {
+    return {
+      impliedVol: 0.72,
+      kellyAllocations: [],
+      kellyEvUsdc: 0,
+      kellyRoiPct: 0,
+      bestLegIndex: 0,
+      bestSide: "yes",
+      bestEdgePct: 0,
+      fairProbs: [],
+      marketProbs: [],
+    };
+  }
+
+  const { impliedVol, fairProbs, marketProbs, legEdges } = evaluateStripLegEdges(strip, spotPrice, nowTs);
+  const kellyAllocations = solveKellyEdgeWeights(strip, safeStake, spotPrice, nowTs);
+
+  const tradableEdges = legEdges.filter((e) => e.tradable);
+  const candidateEdges = tradableEdges.length > 0 ? tradableEdges : legEdges;
+  let bestEdgeEntry = candidateEdges[0];
+  for (let i = 1; i < candidateEdges.length; i++) {
+    if (candidateEdges[i].bestEdge > bestEdgeEntry.bestEdge) {
+      bestEdgeEntry = candidateEdges[i];
+    }
+  }
+
+  const activeAllocs = kellyAllocations.filter((a) => {
+    const leg = strip.legs[a.legIndex];
+    return a.weight > 0 && leg && !leg.state.resolved && !leg.state.expired;
+  });
+  const weightSum = activeAllocs.reduce((s, a) => s + a.weight, 0);
+
+  let totalSpendUsdc = 0;
+  let expectedPayoutUsdc = 0;
+
+  if (weightSum > 0) {
+    for (const item of activeAllocs) {
+      const leg = strip.legs[item.legIndex];
+      const spendRaw = Math.floor(safeStake * (item.weight / weightSum) * USDC_MICRO);
+      if (spendRaw < 10_000) continue;
+      const dir: SwapDirection = item.side === "yes" ? "usdcToYes" : "usdcToNo";
+      const q = quoteSwap(leg.market, dir, spendRaw, nowTs);
+      const tokens = q.out / USDC_MICRO;
+      const winProb = item.side === "yes" ? fairProbs[item.legIndex] : 1 - fairProbs[item.legIndex];
+      totalSpendUsdc += spendRaw / USDC_MICRO;
+      expectedPayoutUsdc += tokens * winProb;
+    }
+  }
+
+  const rawEv = expectedPayoutUsdc - totalSpendUsdc;
+  const rawRoi = totalSpendUsdc > 0 ? (rawEv / totalSpendUsdc) * 100 : 0;
+
+  return {
+    impliedVol: sanitizeFiniteZero(impliedVol),
+    kellyAllocations,
+    kellyEvUsdc: sanitizeFiniteZero(rawEv),
+    kellyRoiPct: sanitizeFiniteZero(rawRoi),
+    bestLegIndex: bestEdgeEntry.legIndex,
+    bestSide: bestEdgeEntry.bestSide,
+    bestEdgePct: sanitizeFiniteZero(bestEdgeEntry.bestEdge * 100),
+    fairProbs: fairProbs.map((p) => sanitizeFiniteZero(p)),
+    marketProbs: marketProbs.map((p) => sanitizeFiniteZero(p)),
+  };
+}

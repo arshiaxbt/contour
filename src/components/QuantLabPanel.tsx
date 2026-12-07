@@ -31,6 +31,10 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
 
   const leg = strip?.legs[selectedLegIdx] ?? strip?.legs[0] ?? null;
 
+  useEffect(() => {
+    setSelectedLegIdx(0);
+  }, [strip?.id]);
+
   // Fetch user's live on-chain LpPositionAccount for the selected leg
   useEffect(() => {
     let cancelled = false;
@@ -237,9 +241,31 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
       <div className="lg:col-span-7 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-[13px] font-semibold text-[#F3F5F8]">
-              Dynamic liquidity decay and LVR profile
-            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-[13px] font-semibold text-[#F3F5F8]">
+                Dynamic liquidity decay and LVR profile
+              </h3>
+              {lpAccount && quantData && quantData.userShares > 0 && quantData.lpPnl && (
+                <button
+                  type="button"
+                  data-testid="live-lp-position-badge"
+                  onClick={() => setLpMode("withdraw")}
+                  className="inline-flex min-h-[26px] items-center gap-1.5 rounded-[4px] border border-[#2BD47D]/35 bg-[#2BD47D]/14 px-2.5 py-0.5 font-num text-[11px] font-medium text-[#2BD47D] transition-colors hover:bg-[#2BD47D]/24"
+                >
+                  <span
+                    className="inline-block h-1.5 w-1.5 rounded-full bg-[#2BD47D]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Live LP position: ${quantData.lpPnl.currentValue.toFixed(2)} (
+                    {quantData.lpPnl.poolSharePct.toFixed(1)}% share)
+                  </span>
+                  {lpMode !== "withdraw" && (
+                    <span className="font-sans font-semibold underline">Withdraw</span>
+                  )}
+                </button>
+              )}
+            </div>
             <p className="mt-0.5 text-[11.5px] text-[#8E96A4]">
               Gaussian pm-AMM scales effective depth by √(T−t) to hold LVR flat into expiry.
             </p>

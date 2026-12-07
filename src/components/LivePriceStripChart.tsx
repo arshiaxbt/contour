@@ -103,8 +103,13 @@ export function LivePriceStripChart({
   const priceLinesRef = useRef<IPriceLine[]>([]);
   const lastHoveredTimeRef = useRef<unknown>(null);
   const candlesCountRef = useRef<number>(0);
+  const chartWidthRef = useRef<number>(640);
+  const isCompactWidthRef = useRef<boolean>(false);
+  const framedKeyRef = useRef<string>("");
 
   const [showCone, setShowCone] = useState(true);
+  const [isCompactChart, setIsCompactChart] = useState(false);
+  const [chartHeight, setChartHeight] = useState(288);
   const [focusedLegIdx, setFocusedLegIdx] = useState<number | null>(0);
   const [hoverOhlc, setHoverOhlc] = useState<{
     open: number;
@@ -144,7 +149,14 @@ export function LivePriceStripChart({
     if (!el) return;
 
     const initialWidth = Math.max(200, Math.floor(el.clientWidth || 640));
-    const initialHeight = Math.max(200, Math.floor(el.clientHeight || 288));
+    const rawInitialHeight = Math.floor(el.clientHeight || 288);
+    const initialHeight = Math.max(200, rawInitialHeight);
+    const initialCompact = initialWidth < 520;
+    chartWidthRef.current = initialWidth;
+    isCompactWidthRef.current = initialCompact;
+    framedKeyRef.current = "";
+    setIsCompactChart(initialCompact);
+    setChartHeight(rawInitialHeight);
 
     const chart = createChart(el, {
       width: initialWidth,
@@ -183,7 +195,7 @@ export function LivePriceStripChart({
         borderColor: "#1D222D",
         timeVisible: true,
         secondsVisible: false,
-        rightOffset: 16,
+        rightOffset: initialCompact ? 5 : 12,
         barSpacing: 7,
       },
     });
@@ -244,9 +256,24 @@ export function LivePriceStripChart({
 
     const ro = new ResizeObserver(() => {
       const width = Math.floor(el.clientWidth);
-      const height = Math.max(200, Math.floor(el.clientHeight || 288));
+      const rawH = Math.floor(el.clientHeight || 288);
+      const height = Math.max(200, rawH);
+      setChartHeight((prev) => (Math.abs(prev - rawH) >= 2 ? rawH : prev));
       if (width > 0) {
+        chartWidthRef.current = width;
+        const compact = width < 520;
         chart.applyOptions({ width, height });
+        chart.timeScale().applyOptions({ rightOffset: compact ? 5 : 12 });
+        if (compact !== isCompactWidthRef.current) {
+          isCompactWidthRef.current = compact;
+          setIsCompactChart(compact);
+          if (candlesCountRef.current > 0) {
+            chart.timeScale().setVisibleLogicalRange({
+              from: Math.max(0, candlesCountRef.current - (compact ? 42 : 78)),
+              to: candlesCountRef.current + (compact ? 6 : 13),
+            });
+          }
+        }
       }
     });
     ro.observe(el);
@@ -290,8 +317,22 @@ export function LivePriceStripChart({
       color: c.close >= c.open ? "rgba(43, 212, 125, 0.18)" : "rgba(240, 68, 90, 0.18)",
     }));
     vSeries.setData(volBars);
-    chart.timeScale().scrollToRealTime();
-  }, [candles]);
+
+    const width = Math.max(
+      200,
+      Math.floor(containerRef.current?.clientWidth || chartWidthRef.current || 640),
+    );
+    const compact = width < 520;
+    const frameKey = `${strip?.id ?? "default"}:${interval}:${compact ? "m" : "d"}:${sorted.length}`;
+    if (framedKeyRef.current !== frameKey) {
+      framedKeyRef.current = frameKey;
+      chart.timeScale().applyOptions({ rightOffset: compact ? 5 : 12 });
+      chart.timeScale().setVisibleLogicalRange({
+        from: Math.max(0, sorted.length - (compact ? 42 : 78)),
+        to: sorted.length + (compact ? 6 : 13),
+      });
+    }
+  }, [candles, strip?.id, interval]);
 
   // Live Pyth Spot line + Strike Threshold lines + Custom Canvas Profit/Loss Bands & Volatility Cone
   useEffect(() => {
@@ -380,12 +421,22 @@ export function LivePriceStripChart({
         spotPrice: spot,
         annualizedVol: impliedVol,
         anchorLogicalIndex: candlesCountRef.current - 1,
-        horizonBars: 14,
+        horizonBars: isCompactChart ? 5 : 12,
         barIntervalSec: intervalToSeconds(interval),
         enabled: showCone,
       });
     }
-  }, [spot, strip?.id, strip?.thresholds, solution, impliedVol, interval, showCone, candles.length]);
+  }, [
+    spot,
+    strip?.id,
+    strip?.thresholds,
+    solution,
+    impliedVol,
+    interval,
+    showCone,
+    isCompactChart,
+    candles.length,
+  ]);
 
   const displayOhlc = hoverOhlc ?? (candles.length > 0 ? candles[candles.length - 1] : null);
   const safeIvPct = Math.max(0, Math.round(clampNegZero(impliedVol * 100)));
@@ -558,41 +609,44 @@ export function LivePriceStripChart({
             </div>
           </div>
 
-          {/* Compact Virtual pm-AMM Depth Rung Strip for Focused Band */}
-          {virtualRungs.length > 0 ? (
-            <div className="hidden xl:block shrink-0 border-t border-[#1D222D] bg-[#0B0D11] px-2.5 py-1">
-              <div className="mb-0.5 flex items-center justify-between text-[10px] leading-[1.2] text-[#8E96A4]">
-                <span className="truncate pr-1">
-                  Depth ({strip?.legs[effectiveFocusIdx]?.label ?? "leg"})
-                </span>
-                <span className="shrink-0 font-num">Impact</span>
+          {/* Compact Virtual pm-AMM Depth Rung Strip for Focused Band (auto-hidden when vertical pane is <232px with 4+ legs) */}
+          {!(chartHeight < 232 && (strip?.legs.length ?? 0) >= 4) &&
+            (virtualRungs.length > 0 ? (
+              <div className="hidden xl:block shrink-0 border-t border-[#1D222D] bg-[#0B0D11] px-2.5 py-1">
+                <div className="mb-0.5 flex items-center justify-between text-[10px] leading-[1.2] text-[#8E96A4]">
+                  <span className="truncate pr-1">
+                    Depth ({strip?.legs[effectiveFocusIdx]?.label ?? "leg"})
+                  </span>
+                  <span className="shrink-0 font-num">Impact</span>
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {virtualRungs.map((r, idx) => {
+                    const safeImpact = Math.max(0, clampNegZero(r.impactBps / 100));
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() =>
+                          onSelectDepthSize?.(Math.min(250, Math.max(5, Math.round(r.cumUsdc))))
+                        }
+                        className="min-h-[26px] rounded-[3px] border border-[#1D222D] bg-[#0F1218] px-1 py-0.5 text-center font-num text-[10px] leading-[1.15] text-[#D6DBE5] hover:border-[#4C8DFF]/60"
+                        title={`Push odds to ${(r.targetProb * 100).toFixed(1)}%: $${r.cumUsdc.toFixed(0)} for ${r.cumShares.toFixed(1)} sh`}
+                      >
+                        <div>
+                          ${r.cumUsdc >= 100 ? Math.round(r.cumUsdc) : r.cumUsdc.toFixed(0)}
+                        </div>
+                        <div className="text-[9.5px] text-[#8E96A4]">+{safeImpact.toFixed(1)}%</div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="grid grid-cols-4 gap-1">
-                {virtualRungs.map((r, idx) => {
-                  const safeImpact = Math.max(0, clampNegZero(r.impactBps / 100));
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() =>
-                        onSelectDepthSize?.(Math.min(250, Math.max(5, Math.round(r.cumUsdc))))
-                      }
-                      className="min-h-[26px] rounded-[3px] border border-[#1D222D] bg-[#0F1218] px-1 py-0.5 text-center font-num text-[10px] leading-[1.15] text-[#D6DBE5] hover:border-[#4C8DFF]/60"
-                      title={`Push odds to ${(r.targetProb * 100).toFixed(1)}%: $${r.cumUsdc.toFixed(0)} for ${r.cumShares.toFixed(1)} sh`}
-                    >
-                      <div>${r.cumUsdc >= 100 ? Math.round(r.cumUsdc) : r.cumUsdc.toFixed(0)}</div>
-                      <div className="text-[9.5px] text-[#8E96A4]">+{safeImpact.toFixed(1)}%</div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            <div
-              aria-hidden="true"
-              className="hidden xl:block h-[48px] shrink-0 border-t border-[#1D222D] bg-[#0B0D11] px-2.5 py-1"
-            />
-          )}
+            ) : (
+              <div
+                aria-hidden="true"
+                className="hidden xl:block h-[48px] shrink-0 border-t border-[#1D222D] bg-[#0B0D11] px-2.5 py-1"
+              />
+            ))}
         </div>
       </div>
     </div>

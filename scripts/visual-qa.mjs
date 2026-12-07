@@ -1,20 +1,22 @@
 #!/usr/bin/env node
 /**
- * CONTOUR v3 — Headless Chromium Visual QA, Core Web Vitals & WCAG 2.1 AA Benchmark Suite
+ * CONTOUR v4 — Headless Chromium Visual QA, Core Web Vitals & WCAG 2.1 AA Benchmark Suite
  *
  * Measures:
  *   1. Real Core Web Vitals (TTFB, FCP, LCP, session-windowed CLS) + JS/CSS transfer & decoded KB
  *   2. Accessibility & Invariants (lang/title/viewport/main, missing ARIA names, orphaned inputs,
  *      canvas-composited WCAG 2.1 AA contrast ratios, 0px horizontal overflow, tap targets,
  *      zero -0.00/NaN formatting bugs, zero DM Sans requests, zero leaked API keys in DOM)
- *   3. Full 13-feature / 15-view interactive E2E matrix:
- *      01-workbench-desktop, 02-payoff-hover (payoffScrub), 03-cmdk-palette (cmdKPalette),
- *      04-payoff-heatmap (payoffHeatmap), 05-preflight-xray (preflightXRay),
- *      06-arbitrage-desktop (arbitrageScanner), 07-duels-desktop (duels),
- *      08-liquidity-lvr-desktop (liquidityLvr), 09-create-strip-modal (createStripModal),
- *      10-mobile-workbench, 11-mobile-order-drawer (mobileOrderDrawer),
- *      12-express-mode (expressMode), 13-wick-backtester (wickBacktester),
- *      14-share-card-modal (shareCardModal), 15-network-telemetry (networkTelemetry)
+ *   3. Full 15-feature / 16-view interactive E2E matrix:
+ *      01-workbench-desktop, 02-payoff-hover (payoffScrub), 16-payoff-optimizers (payoffOptimizers),
+ *      03-cmdk-palette (cmdKPalette), 04-payoff-heatmap (payoffHeatmap),
+ *      05-preflight-xray (preflightXRay), 12-express-mode (expressMode),
+ *      14-share-card-modal (shareCardModal), 15-network-telemetry (networkTelemetry + OrbitFlare ms),
+ *      06-arbitrage-desktop (arbitrageScanner + non-zero mUSDC + alphaScanner),
+ *      13-wick-backtester (wickBacktester + real 300-bar feed, zero stuck loading badge),
+ *      07-duels-desktop (duels), 08-liquidity-lvr-desktop (liquidityLvr on SOL Dec 16),
+ *      09-create-strip-modal (createStripModal), 10-mobile-workbench,
+ *      11-mobile-order-drawer (mobileOrderDrawer)
  */
 import { chromium } from "playwright";
 import fs from "node:fs";
@@ -35,10 +37,12 @@ const CWV_BUDGETS = {
 
 const REQUIRED_FEATURES = [
   "payoffScrub",
+  "payoffOptimizers",
   "cmdKPalette",
   "payoffHeatmap",
   "preflightXRay",
   "arbitrageScanner",
+  "alphaScanner",
   "duels",
   "liquidityLvr",
   "createStripModal",
@@ -401,7 +405,6 @@ try {
       if (msg.type() === "error") {
         const txt = msg.text();
         const locUrl = msg.location()?.url || "";
-        // Ignore transient external RPC HTTP rate-limit/timeout noise while keeping all same-origin, React, Radix & Pyth errors
         const isExternalRpcNetNoise =
           /Failed to load resource/i.test(txt) &&
           locUrl &&
@@ -541,6 +544,39 @@ try {
     report.features.payoffScrub = { status: "failed", reason: "Payoff SVG not found" };
   }
 
+  // 2b. Closed-Form Payoff Optimizers (optimize-equalize & optimize-kelly)
+  const equalizeBtn = await firstVisible(page, [page.getByTestId("optimize-equalize")]);
+  const kellyBtn = await firstVisible(page, [page.getByTestId("optimize-kelly")]);
+  if (equalizeBtn && kellyBtn) {
+    try {
+      await equalizeBtn.scrollIntoViewIfNeeded();
+      await equalizeBtn.click();
+      await page.waitForTimeout(200);
+      report.a11y.push(await runA11yAudit(page, "desktop-payoff-equalize", false));
+
+      await kellyBtn.scrollIntoViewIfNeeded();
+      await kellyBtn.click();
+      await page.waitForTimeout(200);
+      await snap("16-payoff-optimizers.png");
+      report.a11y.push(await runA11yAudit(page, "desktop-payoff-kelly", false));
+
+      // Restore clean Straddle preset for subsequent deterministic views
+      await page.keyboard.press("1");
+      await page.waitForTimeout(150);
+      report.features.payoffOptimizers = { status: "passed" };
+    } catch (err) {
+      report.features.payoffOptimizers = {
+        status: "failed",
+        reason: `Payoff optimizer click failed: ${err.message}`,
+      };
+    }
+  } else {
+    report.features.payoffOptimizers = {
+      status: "missing",
+      reason: `Missing optimizer button(s): equalize=${Boolean(equalizeBtn)}, kelly=${Boolean(kellyBtn)}`,
+    };
+  }
+
   // 3. Cmd+K Command Palette (wait for lazy chunk hydration before fallback; Escape + wait hidden)
   await page.keyboard.press("Control+k");
   let cmdPalette = null;
@@ -641,7 +677,6 @@ try {
       await snap("12-express-mode.png");
       report.a11y.push(await runA11yAudit(page, "desktop-express-mode", false));
 
-      // Click [data-testid="toggle-express-mode"] back to Pro mode
       const expressToggleBack = await firstVisible(page, [page.getByTestId("toggle-express-mode")]);
       if (expressToggleBack) {
         await expressToggleBack.click();
@@ -651,7 +686,6 @@ try {
         await expressPanel.waitFor({ state: "hidden", timeout: 2_500 });
         toggledBackCleanly = true;
       } catch {
-        // Fallback recovery so remaining Pro-mode tests can still run even if toggle was one-way
         const proFallback = await firstVisible(page, [
           page.getByTestId("toggle-pro-mode"),
           page.getByRole("button", { name: /^pro(\s+desk)?$/i }),
@@ -741,27 +775,66 @@ try {
     };
   }
 
-  // 8. Network Telemetry Popover (network-telemetry-trigger -> network-telemetry-popover -> Escape + wait hidden)
+  // 8. Network Telemetry Popover (asserts OrbitFlare shows numeric ms latency + Escape + wait hidden)
   const telemetryTrigger = await firstVisible(page, [page.getByTestId("network-telemetry-trigger")]);
   if (telemetryTrigger) {
     await telemetryTrigger.click();
     const telemetryPopover = page.getByTestId("network-telemetry-popover").first();
     try {
       await telemetryPopover.waitFor({ state: "visible", timeout: 5_000 });
-      await page.waitForTimeout(250);
-      const popText = ((await telemetryPopover.innerText()) || "").trim();
+      // Wait up to 4.5s for OrbitFlare WSS slotSubscribe probe to report numeric ms latency
+      await page
+        .waitForFunction(
+          () => {
+            const el = document.querySelector('[data-testid="network-telemetry-popover"]');
+            if (!el) return false;
+            const txt = el.innerText || "";
+            const oIdx = txt.search(/OrbitFlare/i);
+            const hIdx = txt.search(/Helius/i);
+            if (oIdx < 0) return false;
+            const slice = txt.slice(oIdx, hIdx > oIdx ? hIdx : oIdx + 220);
+            return /\b\d+\s*ms\b/i.test(slice);
+          },
+          { timeout: 4_500 },
+        )
+        .catch(() => {});
+      await page.waitForTimeout(200);
+
+      const orbitDiag = await telemetryPopover.evaluate((popEl) => {
+        const fullText = (popEl.innerText || "").trim();
+        const oIdx = fullText.search(/OrbitFlare/i);
+        const hIdx = fullText.search(/Helius/i);
+        const orbitSlice =
+          oIdx >= 0 ? fullText.slice(oIdx, hIdx > oIdx ? hIdx : oIdx + 220) : "";
+        const msMatch = orbitSlice.match(/\b(\d+)\s*ms\b/i);
+        return {
+          fullText,
+          orbitSlice: orbitSlice.replace(/\s+/g, " ").trim(),
+          orbitLatencyMs: msMatch ? Number(msMatch[1]) : null,
+        };
+      });
+
       await snap("15-network-telemetry.png");
       report.a11y.push(await runA11yAudit(page, "desktop-network-telemetry", false));
       await page.keyboard.press("Escape");
       await telemetryPopover.waitFor({ state: "hidden", timeout: 5_000 });
-      const hasRpcInfo = /orbitflare|helius|devnet|rpc/i.test(popText);
-      const hasPythOrWs = /pyth|oracle|websocket|ws|slot/i.test(popText);
-      if (popText.length > 20 && hasRpcInfo && hasPythOrWs) {
-        report.features.networkTelemetry = { status: "passed" };
-      } else {
+
+      const hasRpcInfo = /orbitflare|helius|devnet|rpc/i.test(orbitDiag.fullText);
+      const hasPythOrWs = /pyth|oracle|websocket|ws|slot/i.test(orbitDiag.fullText);
+      if (orbitDiag.fullText.length <= 20 || !hasRpcInfo || !hasPythOrWs) {
         report.features.networkTelemetry = {
           status: "failed",
           reason: "Network telemetry popover missing RPC / WebSocket / Pyth readout",
+        };
+      } else if (orbitDiag.orbitLatencyMs === null) {
+        report.features.networkTelemetry = {
+          status: "failed",
+          reason: `OrbitFlare did not display numeric ms latency (card="${orbitDiag.orbitSlice}")`,
+        };
+      } else {
+        report.features.networkTelemetry = {
+          status: "passed",
+          orbitflareLatencyMs: orbitDiag.orbitLatencyMs,
         };
       }
     } catch (err) {
@@ -778,12 +851,36 @@ try {
     };
   }
 
-  // 9. Arbitrage Scanner + SOL Band Dutch-Book Ticket (clicks both Ticket Arbitrage tab & Blotter Arbitrage tab)
+  // 9. SOL Band Funded mUSDC Check + Arbitrage Scanner + Cross-Asset Pyth Alpha Scanner
   const solBandBtn = await firstVisible(page, [page.getByRole("button", { name: /SOL Band/i })]);
   if (solBandBtn) {
     await solBandBtn.click();
-    await page.waitForTimeout(900);
+    // Wait for Devnet mUSDC balance refresh on SOL Band
+    await page
+      .waitForFunction(
+        () => {
+          const pill = document.querySelector('[data-testid="wallet-collateral-trigger"]');
+          const txt = (pill?.textContent || "").trim();
+          if (!/mUSDC/i.test(txt)) return false;
+          const m = txt.replace(/,/g, "").match(/([0-9]+(?:\.[0-9]+)?)\s*mUSDC/i);
+          return Boolean(m && Number(m[1]) > 0);
+        },
+        { timeout: 6_500 },
+      )
+      .catch(() => {});
+    await page.waitForTimeout(300);
   }
+
+  const mUsdcCheck = await page.evaluate(() => {
+    const pill = document.querySelector('[data-testid="wallet-collateral-trigger"]');
+    const pillText = (pill?.textContent || "").replace(/\s+/g, " ").trim();
+    const numMatch = pillText.replace(/,/g, "").match(/([0-9]+(?:\.[0-9]+)?)\s*mUSDC/i);
+    const balance = numMatch ? Number(numMatch[1]) : null;
+    const bodyText = document.body.innerText || "";
+    const showsZeroHoldingWarning = /Wallet holds 0(?:\.00)?\s*mUSDC/i.test(bodyText);
+    return { pillText, balance, showsZeroHoldingWarning };
+  });
+
   const arbTabs = page.getByRole("tab", { name: /^Arbitrage/i });
   const arbCount = await arbTabs.count();
   let clickedArbTabs = 0;
@@ -794,35 +891,120 @@ try {
       await page.waitForTimeout(250);
     }
   }
+
+  const alphaPanel = page.getByTestId("alpha-scanner-panel").first();
+  let alphaVisible = false;
+  try {
+    await alphaPanel.waitFor({ state: "visible", timeout: 6_000 });
+    alphaVisible = true;
+    await page.waitForTimeout(250);
+  } catch {
+    alphaVisible = false;
+  }
+
   await snap("06-arbitrage-desktop.png");
   report.a11y.push(await runA11yAudit(page, "desktop-arbitrage", false));
-  report.features.arbitrageScanner =
-    clickedArbTabs > 0
-      ? { status: "passed", tabsOpened: clickedArbTabs }
-      : { status: "missing", reason: "Arbitrage tab not found" };
 
-  // 10. 72h Historical Wick Liquidation Backtester
+  if (clickedArbTabs === 0) {
+    report.features.arbitrageScanner = { status: "missing", reason: "Arbitrage tab not found" };
+  } else if (
+    mUsdcCheck.balance === null ||
+    mUsdcCheck.balance <= 0 ||
+    mUsdcCheck.showsZeroHoldingWarning
+  ) {
+    report.features.arbitrageScanner = {
+      status: "failed",
+      reason: `Demo wallet still shows 0 mUSDC on SOL Band (pill="${mUsdcCheck.pillText}", zeroWarning=${mUsdcCheck.showsZeroHoldingWarning})`,
+    };
+  } else {
+    report.features.arbitrageScanner = {
+      status: "passed",
+      tabsOpened: clickedArbTabs,
+      mUsdcBalance: mUsdcCheck.balance,
+    };
+  }
+
+  if (alphaVisible) {
+    const alphaBox = await alphaPanel.boundingBox();
+    const alphaText = ((await alphaPanel.innerText()) || "").trim();
+    const hasAlphaMetrics = /pyth|edge|iv/i.test(alphaText) && /sol/i.test(alphaText);
+    if (alphaBox && alphaBox.width > 0 && alphaBox.height > 0 && hasAlphaMetrics) {
+      report.features.alphaScanner = { status: "passed" };
+    } else {
+      report.features.alphaScanner = {
+        status: "failed",
+        reason: "Alpha scanner panel rendered empty or missing IV / Pyth edge metrics",
+      };
+    }
+  } else {
+    report.features.alphaScanner = {
+      status: "missing",
+      reason: '[data-testid="alpha-scanner-panel"] not found inside Arbitrage blotter',
+    };
+  }
+
+  // Switch back to SOL Dec 16 so Wick Backtester & Liquidity/LVR showcase flagship cUSDC strip & seeded LP position
+  const solDec16Btn = await firstVisible(page, [page.getByRole("button", { name: /SOL Dec 16/i })]);
+  if (solDec16Btn) {
+    await solDec16Btn.click();
+    await page.waitForTimeout(700);
+  }
+
+  // 10. 72h Historical Wick Liquidation Backtester (assert "Loading 72h feed" NOT visible + real candle stats)
   const wickTab = await firstVisible(page, [page.getByTestId("tab-wick-backtester")]);
   if (wickTab) {
     await wickTab.click();
     const wickPanel = page.getByTestId("wick-backtester").first();
     try {
       await wickPanel.waitFor({ state: "visible", timeout: 8_000 });
+      await page
+        .waitForFunction(
+          () => {
+            const el = document.querySelector('[data-testid="wick-backtester"]');
+            if (!el) return false;
+            const txt = el.innerText || "";
+            return !/Loading 72h feed/i.test(txt) && txt.trim().length > 40;
+          },
+          { timeout: 8_000 },
+        )
+        .catch(() => {});
+
       const autoPresetBtn = page.getByTestId("wick-preset-auto").first();
       await autoPresetBtn.waitFor({ state: "visible", timeout: 5_000 });
       await autoPresetBtn.click();
       await page.waitForTimeout(450);
       await wickPanel.scrollIntoViewIfNeeded();
+
       const wickText = ((await wickPanel.innerText()) || "").trim();
+      const wickSvg = wickPanel.locator("svg").first();
+      const wickSvgBox = (await wickSvg.count()) > 0 ? await wickSvg.boundingBox() : null;
+
       await snap("13-wick-backtester.png");
       report.a11y.push(await runA11yAudit(page, "desktop-wick-backtester", false));
-      const hasComparison = /10x/i.test(wickText) && /contour/i.test(wickText);
-      report.features.wickBacktester = hasComparison
-        ? { status: "passed" }
-        : {
-            status: "failed",
-            reason: "Wick backtester missing 10x Perp vs Contour readout",
-          };
+
+      const stillLoading = /Loading 72h feed/i.test(wickText);
+      const hasComparison = /perp/i.test(wickText) && /contour/i.test(wickText);
+      const hasWindowStats = Boolean(
+        wickSvgBox &&
+          wickSvgBox.width > 0 &&
+          wickSvgBox.height > 0 &&
+          (/\b\d+h\b|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/i.test(wickText) ||
+            /%/.test(wickText)),
+      );
+
+      if (stillLoading) {
+        report.features.wickBacktester = {
+          status: "failed",
+          reason: '"Loading 72h feed" badge is still visible in Wick Backtester',
+        };
+      } else if (!hasComparison || !hasWindowStats) {
+        report.features.wickBacktester = {
+          status: "failed",
+          reason: "Wick backtester missing real candle window stats or Perp vs Contour readout",
+        };
+      } else {
+        report.features.wickBacktester = { status: "passed" };
+      }
     } catch (err) {
       report.features.wickBacktester = {
         status: "failed",
@@ -850,11 +1032,11 @@ try {
     report.features.duels = { status: "missing", reason: "Duels tab not found" };
   }
 
-  // 12. Liquidity & LVR (QuantLabPanel)
+  // 12. Liquidity & LVR (QuantLabPanel on SOL Dec 16 with live seeded LP position)
   const quantTab = await firstVisible(page, [page.getByRole("tab", { name: /Liquidity & LVR/i })]);
   if (quantTab) {
     await quantTab.click();
-    await page.waitForTimeout(700);
+    await page.waitForTimeout(1000);
     const full = path.join(OUT_DIR, "08-liquidity-lvr-desktop.png");
     await page.screenshot({ path: full, fullPage: true });
     report.screenshots.push(full);
@@ -932,7 +1114,6 @@ try {
     const mobileDrawer = mPage.getByTestId("mobile-order-drawer").first();
     try {
       await mobileDrawer.waitFor({ state: "visible", timeout: 5_000 });
-      // Wait 550ms for Vaul's 500ms slide/opacity transition to finish before WCAG contrast audit
       await mPage.waitForTimeout(550);
       const mobileSnap2 = path.join(OUT_DIR, "11-mobile-order-drawer.png");
       await mPage.screenshot({ path: mobileSnap2, fullPage: false });
@@ -959,7 +1140,7 @@ try {
   const reportPath = path.join(OUT_DIR, "qa-report.json");
   fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
 
-  console.log("\n=== CONTOUR v3 QA, CORE WEB VITALS & WCAG 2.1 AA BENCHMARK ===");
+  console.log("\n=== CONTOUR v4 QA, CORE WEB VITALS & WCAG 2.1 AA BENCHMARK ===");
   console.table({
     "TTFB (ms)": { value: report.coreWebVitals.ttfbMs, budget: `<= ${CWV_BUDGETS.ttfbMs}` },
     "FCP (ms)": { value: report.coreWebVitals.fcpMs, budget: `<= ${CWV_BUDGETS.fcpMs}` },

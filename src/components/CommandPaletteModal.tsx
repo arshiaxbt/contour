@@ -30,6 +30,8 @@ interface CommandPaletteModalProps {
   onOpenWickBacktester?: () => void;
   onOpenShareCard?: () => void;
   onOpenNetworkTelemetry?: () => void;
+  onOptimizeEqualize?: () => void;
+  onOptimizeKelly?: () => void;
 }
 
 export function CommandPaletteModal({
@@ -56,6 +58,8 @@ export function CommandPaletteModal({
   onOpenWickBacktester,
   onOpenShareCard,
   onOpenNetworkTelemetry,
+  onOptimizeEqualize,
+  onOptimizeKelly,
 }: CommandPaletteModalProps) {
   useEffect(() => {
     if (!open) return;
@@ -172,6 +176,28 @@ export function CommandPaletteModal({
               <span>Load Dutch-Book Arbitrage</span>
               <span className="font-num text-[11px] text-[#9CA5B5]">A</span>
             </Command.Item>
+            {onOptimizeEqualize && (
+              <Command.Item
+                value="optimize-equalize-payouts"
+                keywords={["equalize", "wing", "payout", "balance", "symmetry", "straddle"]}
+                onSelect={() => run(onOptimizeEqualize)}
+                className="flex cursor-pointer items-center justify-between rounded-[5px] px-2.5 py-1.5 text-[12.5px] text-[#D6DBE5]"
+              >
+                <span>Equalize strategy wing payouts</span>
+                <span className="font-num text-[11px] text-[#9CA5B5]">EQ</span>
+              </Command.Item>
+            )}
+            {onOptimizeKelly && (
+              <Command.Item
+                value="optimize-kelly-ev"
+                keywords={["kelly", "pyth", "ev", "optimize", "alpha", "fair value", "edge"]}
+                onSelect={() => run(onOptimizeKelly)}
+                className="flex cursor-pointer items-center justify-between rounded-[5px] px-2.5 py-1.5 text-[12.5px] text-[#2BD47D]"
+              >
+                <span>Optimize weights for Pyth Kelly EV</span>
+                <span className="font-num text-[11px] text-[#9CA5B5]">EV</span>
+              </Command.Item>
+            )}
           </Command.Group>
 
           <Command.Group heading="Views & execution">

@@ -8,6 +8,8 @@ import { clampNegZero, fmtSignedPct, fmtSignedUsd } from "../lib/number-format";
 import {
   STRATEGY_PRESETS,
   computePayoffHeatmapGrid,
+  solveEqualPayoutWeights,
+  solveKellyEdgeWeights,
   type ContourSolution,
   type LegAllocationInput,
   type StrategyPresetId,
@@ -20,6 +22,10 @@ export interface PayoffContourCanvasProps {
   onSelectPreset: (p: StrategyPresetId) => void;
   allocations: LegAllocationInput[];
   onChangeAllocation: (legIndex: number, patch: Partial<LegAllocationInput>) => void;
+  onApplyAllocations?: (next: LegAllocationInput[]) => void;
+  onOptimizeEqualize?: () => void;
+  onOptimizeKelly?: () => void;
+  stakeUsdc?: number;
   showPerpComparison: boolean;
   onTogglePerpComparison: () => void;
   spotPrice: number;
@@ -82,12 +88,12 @@ const SIGNED_USD_FORMAT: Format = {
 };
 
 const FLOW_TRANSFORM_TIMING: EffectTiming = {
-  duration: 160,
+  duration: 140,
   easing: "cubic-bezier(0.23, 1, 0.32, 1)",
 };
 
 const FLOW_OPACITY_TIMING: EffectTiming = {
-  duration: 110,
+  duration: 95,
   easing: "ease-out",
 };
 
@@ -205,6 +211,10 @@ export function PayoffContourCanvas({
   onSelectPreset,
   allocations,
   onChangeAllocation,
+  onApplyAllocations,
+  onOptimizeEqualize,
+  onOptimizeKelly,
+  stakeUsdc,
   showPerpComparison,
   onTogglePerpComparison,
   spotPrice,
@@ -274,7 +284,7 @@ export function PayoffContourCanvas({
     rollTimerRef.current = window.setTimeout(() => {
       rollTimerRef.current = 0;
       setAnimateNumbers(false);
-    }, 200);
+    }, 165);
   }, []);
 
   // Ensure keyboard shortcuts (1-5, etc.) always run with 0ms number transitions
@@ -1052,11 +1062,17 @@ export function PayoffContourCanvas({
       moved: false,
       lastWeight: alloc.weight,
     };
+    const repNorm = (bp.repPrice - minP) / Math.max(maxP - minP, 1e-6);
+    applyCrosshairAtNorm(repNorm, true);
   };
 
   const handlePillarPointerMove = (e: React.PointerEvent<SVGGElement>) => {
     const drag = pillarDragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
+    if (e.pointerType === "mouse" && e.buttons === 0) {
+      pillarDragRef.current = null;
+      return;
+    }
     e.stopPropagation();
     const dy = drag.startY - e.clientY;
     if (Math.abs(dy) >= 3) drag.moved = true;
@@ -1217,6 +1233,79 @@ export function PayoffContourCanvas({
     });
   };
 
+  const applySolvedAllocations = useCallback(
+    (next: LegAllocationInput[]) => {
+      if (onApplyAllocations) {
+        onApplyAllocations(next);
+        return;
+      }
+      for (let i = 0; i < next.length; i++) {
+        onChangeAllocation(next[i].legIndex, { weight: next[i].weight, side: next[i].side });
+      }
+    },
+    [onApplyAllocations, onChangeAllocation],
+  );
+
+  const handleEqualizeClick = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      if (e.detail > 0) triggerDiscreteRoll();
+      else cancelDiscreteRoll();
+      if (onOptimizeEqualize) {
+        onOptimizeEqualize();
+        return;
+      }
+      if (!strip) return;
+      const effStake =
+        stakeUsdc != null && Number.isFinite(stakeUsdc) && stakeUsdc > 0
+          ? stakeUsdc
+          : solution && solution.totalSpendUsdc > 0
+            ? solution.totalSpendUsdc
+            : 25;
+      const solved = solveEqualPayoutWeights(strip, allocations, effStake);
+      applySolvedAllocations(solved);
+    },
+    [
+      triggerDiscreteRoll,
+      cancelDiscreteRoll,
+      onOptimizeEqualize,
+      strip,
+      stakeUsdc,
+      solution,
+      allocations,
+      applySolvedAllocations,
+    ],
+  );
+
+  const handleKellyClick = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      if (e.detail > 0) triggerDiscreteRoll();
+      else cancelDiscreteRoll();
+      if (onOptimizeKelly) {
+        onOptimizeKelly();
+        return;
+      }
+      if (!strip) return;
+      const effStake =
+        stakeUsdc != null && Number.isFinite(stakeUsdc) && stakeUsdc > 0
+          ? stakeUsdc
+          : solution && solution.totalSpendUsdc > 0
+            ? solution.totalSpendUsdc
+            : 25;
+      const solved = solveKellyEdgeWeights(strip, effStake, spotPrice);
+      applySolvedAllocations(solved);
+    },
+    [
+      triggerDiscreteRoll,
+      cancelDiscreteRoll,
+      onOptimizeKelly,
+      strip,
+      stakeUsdc,
+      solution,
+      spotPrice,
+      applySolvedAllocations,
+    ],
+  );
+
   const analytics = solution?.analytics;
   const presetTagline =
     preset === "custom"
@@ -1225,10 +1314,12 @@ export function PayoffContourCanvas({
 
   return (
     <div ref={rootRef} className="flex flex-col border-b border-[#1D222D] bg-[#0B0D11]">
-      {/* Row 1 (36px): Payoff Header, Preset Tabs 1-5, [Curve|Heatmap], 10x perp, Share */}
+      {/* Row 1 (36px): Payoff Header, Preset Tabs 1-5, Quant Optimizers, [Curve|Heatmap], 10x perp, Share */}
       <div className="flex min-h-[36px] flex-wrap items-center justify-between gap-2 border-b border-[#1D222D] px-3.5 py-[2.5px] lg:h-[36px] lg:flex-nowrap">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[12px] font-semibold text-[#F3F5F8] whitespace-nowrap">Payoff profile</h2>
+          <h2 className="text-[12px] font-semibold text-[#F3F5F8] whitespace-nowrap">
+            Payoff<span className="hidden xl:inline"> profile</span>
+          </h2>
           <div
             role="tablist"
             aria-label="Strategy presets"
@@ -1247,7 +1338,7 @@ export function PayoffContourCanvas({
                     else cancelDiscreteRoll();
                     onSelectPreset(item.id);
                   }}
-                  className={`flex h-[24px] min-h-[24px] min-w-[24px] items-center gap-1 rounded-[3.5px] px-2 text-[11px] font-medium transition-colors ${
+                  className={`flex h-[24px] min-h-[24px] min-w-[24px] items-center gap-1 rounded-[3.5px] px-1.5 xl:px-2 text-[11px] font-medium transition-colors ${
                     active ? "bg-[#1C2230] text-[#F3F5F8]" : "text-[#8E96A4] hover:text-[#D6DBE5]"
                   }`}
                 >
@@ -1262,6 +1353,29 @@ export function PayoffContourCanvas({
                 </button>
               );
             })}
+          </div>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              data-testid="optimize-equalize"
+              title="Balance leg weights for equal dollar payout across target zones"
+              disabled={!strip}
+              onClick={handleEqualizeClick}
+              className="inline-flex h-[24px] min-h-[24px] min-w-[24px] items-center justify-center rounded-[4px] border border-[#252C3A] bg-[#0F1218] px-2 text-[11px] font-medium text-[#D6DBE5] transition-colors hover:border-[#4C8DFF]/60 hover:bg-[#151C2B] hover:text-[#F3F5F8] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              Equalize
+            </button>
+            <button
+              type="button"
+              data-testid="optimize-kelly"
+              title="Allocate weights to mispriced bands vs live Pyth oracle fair value"
+              disabled={!strip}
+              onClick={handleKellyClick}
+              className="inline-flex h-[24px] min-h-[24px] min-w-[24px] items-center justify-center rounded-[4px] border border-[#2BD47D]/30 bg-[#0F1D18] px-2 text-[11px] font-medium text-[#2BD47D] transition-colors hover:border-[#2BD47D]/60 hover:bg-[#132820] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              Kelly EV
+            </button>
           </div>
         </div>
 
@@ -1816,12 +1930,12 @@ export function PayoffContourCanvas({
                     {alloc.weight > 0 ? `${alloc.weight}%` : isYes ? "Y" : "N"}
                   </text>
 
-                  {/* Generous invisible ns-resize pointer hit target */}
+                  {/* Full-body on-canvas ns-resize vertical drag hit zone (padT + 20 .. baseY + 4) */}
                   <rect
                     x={bp.center - hitHalfW}
-                    y={baseY - 48}
+                    y={padT + 20}
                     width={hitHalfW * 2}
-                    height={52}
+                    height={baseY + 4 - (padT + 20)}
                     fill="transparent"
                   />
                 </g>

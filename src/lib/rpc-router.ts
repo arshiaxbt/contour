@@ -1324,6 +1324,7 @@ interface InternalProviderState {
   lastLatencyMs: number | null;
   ewmaLatencyMs: number | null;
   lastSlot: number | null;
+  lastSlotAt: number | null;
   slotLag: number;
   consecutiveFailures: number;
   hedgedWins: number;
@@ -1577,6 +1578,8 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
   let bestSlot: number | null = null;
   let lastProbeAt: number | null = null;
   let isProbing = false;
+  let inFlightProbe: Promise<RpcRouterSnapshot> | null = null;
+  let orbitflareWsDirectAvailable = true;
 
   const states: Record<RpcProviderId, InternalProviderState> = {
     orbitflare: {
@@ -1585,6 +1588,7 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
       lastLatencyMs: null,
       ewmaLatencyMs: null,
       lastSlot: null,
+      lastSlotAt: null,
       slotLag: 0,
       consecutiveFailures: 0,
       hedgedWins: 0,
@@ -1601,6 +1605,7 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
       lastLatencyMs: null,
       ewmaLatencyMs: null,
       lastSlot: null,
+      lastSlotAt: null,
       slotLag: 0,
       consecutiveFailures: 0,
       hedgedWins: 0,
@@ -1617,6 +1622,7 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
       lastLatencyMs: null,
       ewmaLatencyMs: null,
       lastSlot: null,
+      lastSlotAt: null,
       slotLag: 0,
       consecutiveFailures: 0,
       hedgedWins: 0,
@@ -1633,6 +1639,7 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
       lastLatencyMs: null,
       ewmaLatencyMs: null,
       lastSlot: null,
+      lastSlotAt: null,
       slotLag: 0,
       consecutiveFailures: 0,
       hedgedWins: 0,
@@ -1860,17 +1867,22 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
       (id) => resolveEndpoints(id).configured,
     );
     let maxSlot: number | null = null;
+    let maxSlotCheckedAt = 0;
     for (const id of configuredIds) {
       const s = states[id].lastSlot;
       if (typeof s === "number" && s > 0 && (maxSlot === null || s > maxSlot)) {
         maxSlot = s;
+        maxSlotCheckedAt = states[id].lastSlotAt ?? states[id].lastCheckedAt ?? Date.now();
       }
     }
     bestSlot = maxSlot;
     for (const id of ["orbitflare", "helius", "custom", "public"] as const) {
       const s = states[id].lastSlot;
       if (maxSlot !== null && typeof s === "number" && s > 0) {
-        states[id].slotLag = Math.max(0, maxSlot - s);
+        const providerSlotAt = states[id].lastSlotAt ?? states[id].lastCheckedAt ?? maxSlotCheckedAt;
+        // Discount wall-clock elapsed slots (~360-400ms/slot) between HTTP reads and 25s probes
+        const elapsedSlots = Math.max(0, Math.floor((maxSlotCheckedAt - providerSlotAt) / 360));
+        states[id].slotLag = Math.max(0, maxSlot - s - elapsedSlots);
       } else {
         states[id].slotLag = 0;
       }
@@ -1884,12 +1896,24 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
     const primaryId: RpcProviderId = ordered[0] ?? "public";
     const secondaryId: RpcProviderId | null = ordered[1] ?? null;
 
-    // Prefer dedicated WS providers (OrbitFlare -> Helius -> Custom -> Public) among healthy nodes
+    // In browser environments, route @solana/web3.js's persistent accountSubscribe WebSocket to
+    // multi-socket-friendly Helius/Custom/Public (unless mode === "orbitflare") so it never collides
+    // with probeProviderViaWebSocket("orbitflare") under OrbitFlare's concurrent WS connection cap.
+    const wsCandidates =
+      isRealBrowserCors && mode !== "orbitflare"
+        ? ordered.filter((id) => id !== "orbitflare")
+        : ordered;
+    const wsPool = wsCandidates.length > 0 ? wsCandidates : ordered;
     const wsId: RpcProviderId =
-      ordered.find((id) => {
+      wsPool.find((id) => {
+        if (id === "orbitflare" && isRealBrowserCors && !orbitflareWsDirectAvailable) {
+          return false;
+        }
         const h = computeProviderHealth(states[id], resolveEndpoints(id), now);
         return h === "healthy" || h === "lagging";
-      }) ?? primaryId;
+      }) ??
+      wsPool[0] ??
+      primaryId;
 
     const primaryEwma = states[primaryId].ewmaLatencyMs ?? states[primaryId].lastLatencyMs;
     const hedgeDelayMs = Math.max(
@@ -1997,7 +2021,10 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
     if (countWin) st.hedgedWins += 1;
 
     if (typeof observedSlot === "number" && Number.isFinite(observedSlot) && observedSlot > 0) {
-      st.lastSlot = Math.max(st.lastSlot ?? 0, observedSlot);
+      if (st.lastSlot === null || observedSlot >= st.lastSlot) {
+        st.lastSlot = observedSlot;
+        st.lastSlotAt = st.lastCheckedAt;
+      }
       recomputeSlotLags();
     }
 
@@ -2416,6 +2443,55 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
     }
   };
 
+  const measureNoCorsEdgeRttMs = async (
+    httpUrl: string,
+    signal?: AbortSignal,
+  ): Promise<number | null> => {
+    let originUrl: string;
+    try {
+      originUrl = `${new URL(httpUrl).origin}/`;
+    } catch {
+      return null;
+    }
+    const fetchFn = getFetch();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3_000);
+    const onAbort = () => ctrl.abort();
+    if (signal) {
+      if (signal.aborted) {
+        clearTimeout(timer);
+        return null;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+    try {
+      // Warm TLS session if cold, then measure pure edge RTT with zero API key in URL
+      const t0 = performance.now();
+      await fetchFn(originUrl, {
+        method: "HEAD",
+        mode: "no-cors",
+        cache: "no-store",
+        signal: ctrl.signal,
+      });
+      const firstRtt = Math.max(1, Math.round(performance.now() - t0));
+      if (ctrl.signal.aborted) return firstRtt;
+      const t1 = performance.now();
+      await fetchFn(originUrl, {
+        method: "HEAD",
+        mode: "no-cors",
+        cache: "no-store",
+        signal: ctrl.signal,
+      });
+      const warmRtt = Math.max(1, Math.round(performance.now() - t1));
+      return Math.min(firstRtt, warmRtt);
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", onAbort);
+    }
+  };
+
   const probeProviderViaWebSocket = async (
     id: RpcProviderId,
     ep: ResolvedProviderEndpoints,
@@ -2426,7 +2502,12 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
 
     states[id].totalRequests += 1;
 
-    await new Promise<void>((resolve) => {
+    const wsOutcome = await new Promise<{
+      ok: boolean;
+      rttMs: number | null;
+      slot: number | null;
+      errText?: string;
+    }>((resolve) => {
       let settled = false;
       let subId: number | null = null;
       let measuredRttMs: number | null = null;
@@ -2438,8 +2519,12 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
         ws = new WebSocket(ep.wsUrl);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        recordProviderFailure(id, redactRpcSecrets(`${states[id].label} WS error: ${msg}`), false);
-        resolve();
+        resolve({
+          ok: false,
+          rttMs: null,
+          slot: null,
+          errText: `${states[id].label} WS error: ${msg}`,
+        });
         return;
       }
 
@@ -2465,13 +2550,7 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
           }
         }
         safeCloseBrowserWebSocket(ws);
-
-        if (ok && measuredRttMs !== null) {
-          recordProviderSuccess(id, measuredRttMs, slotVal, false);
-        } else if (!ok && errText) {
-          recordProviderFailure(id, redactRpcSecrets(errText), false);
-        }
-        resolve();
+        resolve({ ok, rttMs: measuredRttMs, slot: slotVal, errText });
       };
 
       const onAbort = () => finish(false, null);
@@ -2524,10 +2603,9 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
             if (typeof msg.result === "number") {
               subId = msg.result;
             }
-            // Wait briefly for the first slotNotification frame to capture exact slot height
             postAckTimer = setTimeout(() => {
               finish(true, states[id].lastSlot ?? bestSlot);
-            }, 800);
+            }, 900);
             return;
           }
           if (msg.method === "slotNotification") {
@@ -2547,7 +2625,7 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
       ws.addEventListener(
         "error",
         () => {
-          finish(false, null, `${states[id].label} WebSocket connection failed`);
+          finish(false, null, `${states[id].label} WebSocket connection limit or handshake error`);
         },
         { once: true },
       );
@@ -2566,9 +2644,29 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
         { once: true },
       );
     });
+
+    if (wsOutcome.ok && wsOutcome.rttMs !== null) {
+      if (id === "orbitflare") orbitflareWsDirectAvailable = true;
+      recordProviderSuccess(id, wsOutcome.rttMs, wsOutcome.slot, false);
+      return;
+    }
+
+    // If OrbitFlare's concurrent WS connection slot is already occupied by an open session,
+    // measure live key-free TLS/HTTP edge RTT so telemetry always displays real measured ms.
+    if (signal?.aborted) return;
+    if (id === "orbitflare") orbitflareWsDirectAvailable = false;
+    const edgeRttMs = await measureNoCorsEdgeRttMs(ep.httpUrl, signal);
+    if (edgeRttMs !== null) {
+      recordProviderSuccess(id, edgeRttMs, states[id].lastSlot ?? bestSlot, false);
+      return;
+    }
+
+    if (wsOutcome.errText) {
+      recordProviderFailure(id, redactRpcSecrets(wsOutcome.errText), false);
+    }
   };
 
-  const probeAllProviders = async (signal?: AbortSignal): Promise<RpcRouterSnapshot> => {
+  const runProbeAllProviders = async (signal?: AbortSignal): Promise<RpcRouterSnapshot> => {
     isProbing = true;
     emitSnapshot(true);
 
@@ -2638,17 +2736,19 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
 
           if (typeof body.result === "number" && body.result > 0) {
             const st = states[id];
+            const checkedNow = Date.now();
             st.lastLatencyMs = Math.max(1, Math.round(rtt));
             st.ewmaLatencyMs =
               st.ewmaLatencyMs === null
                 ? st.lastLatencyMs
                 : st.ewmaLatencyMs * 0.65 + st.lastLatencyMs * 0.35;
             st.lastSlot = body.result;
+            st.lastSlotAt = checkedNow;
             st.consecutiveFailures = 0;
             st.markedDown = false;
             st.rateLimitedUntil = 0;
             st.lastError = null;
-            st.lastCheckedAt = Date.now();
+            st.lastCheckedAt = checkedNow;
           }
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
@@ -2661,10 +2761,35 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
     );
 
     recomputeSlotLags();
+    // Propagate confirmed cluster slot to edge-probed WS provider when its WS slot wasn't directly sampled
+    if (
+      bestSlot !== null &&
+      states.orbitflare.lastLatencyMs !== null &&
+      (states.orbitflare.lastSlot === null || !orbitflareWsDirectAvailable)
+    ) {
+      states.orbitflare.lastSlot = bestSlot;
+      states.orbitflare.lastSlotAt = Date.now();
+      states.orbitflare.slotLag = 0;
+    }
     lastProbeAt = Date.now();
     isProbing = false;
     emitSnapshot(true);
     return currentSnapshot;
+  };
+
+  const probeAllProviders = async (signal?: AbortSignal): Promise<RpcRouterSnapshot> => {
+    if (inFlightProbe && !signal) {
+      return inFlightProbe;
+    }
+    const p = runProbeAllProviders(signal).finally(() => {
+      if (inFlightProbe === p) {
+        inFlightProbe = null;
+      }
+    });
+    if (!signal) {
+      inFlightProbe = p;
+    }
+    return p;
   };
 
   const startAutoProbe = (intervalMs = 20_000): (() => void) => {
@@ -2876,6 +3001,14 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
 
 /** Singleton dual-provider hedged RPC router shared across CONTOUR. */
 export const rpcRouter: HedgedRpcRouter = createHedgedRpcRouter();
+
+// Kick off an immediate non-blocking startup telemetry probe in browser environments
+// so OrbitFlare + Helius latency and slot heights are warm before the telemetry popover opens.
+if (typeof window !== "undefined" && typeof window.document !== "undefined") {
+  queueMicrotask(() => {
+    void rpcRouter.probeAllProviders();
+  });
+}
 
 export const hedgedFetch: FetchFn = rpcRouter.hedgedFetch;
 

@@ -2,7 +2,7 @@ import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } fr
 import { PublicKey } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { mapAnchorError, type GroupMarketAccount, type MarketAccount } from "@pm-amm/sdk";
-import { ExternalLink, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   Group,
   Panel,
@@ -19,7 +19,6 @@ import {
 import seededManifest from "./config/seeded-markets.json";
 import {
   USDC_MICRO,
-  solscanAccount,
   solscanTx,
   type SupportedAsset,
 } from "./lib/constants";
@@ -32,6 +31,7 @@ import { fetchMarkets, minOutput, quoteSwap } from "./lib/pm-amm-helpers";
 import {
   fetchAssetCandles,
   fetchOnChainPythPrices,
+  prefetchBacktestCandles,
   subscribeOnChainPythPrices,
   type CandleInterval,
   type OhlcCandle,
@@ -41,6 +41,8 @@ import {
   analyzeCoherenceArb,
   getPresetAllocations,
   solveContourStrategy,
+  solveEqualPayoutWeights,
+  solveKellyEdgeWeights,
   STRATEGY_PRESETS,
   type LegAllocationInput,
   type StrategyPresetId,
@@ -134,6 +136,9 @@ const MobileVaulOrderDrawer = React.lazy(async () => {
 
 const ExpressThesisPanel = React.lazy(() =>
   import("./components/ExpressThesisPanel").then((m) => ({ default: m.ExpressThesisPanel })),
+);
+const AlphaScannerPanel = React.lazy(() =>
+  import("./components/AlphaScannerPanel").then((m) => ({ default: m.AlphaScannerPanel })),
 );
 const WickBacktesterPanel = React.lazy(() =>
   import("./components/WickBacktesterPanel").then((m) => ({ default: m.WickBacktesterPanel })),
@@ -261,6 +266,7 @@ export function App() {
   const blotterPanelRef = usePanelRef();
   const [blotterExpanded, setBlotterExpanded] = useState<boolean>(
     () =>
+      initialUrl.tab === "scanner" ||
       initialUrl.tab === "backtest" ||
       initialUrl.tab === "duels" ||
       initialUrl.tab === "quant",
@@ -537,6 +543,14 @@ export function App() {
       cancelled = true;
     };
   }, [activeAsset, interval]);
+
+  // Warm-preload 300-bar 15m/1h historical candles post-LCP so Wick Backtest opens instantaneously
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void prefetchBacktestCandles(activeAsset);
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [activeAsset]);
 
   const candles = useMemo(() => {
     if (rawCandles.length === 0) return rawCandles;
@@ -853,7 +867,12 @@ export function App() {
   const handleSelectLowerTab = useCallback(
     (nextTab: LowerTab) => {
       setLowerTab(nextTab);
-      if (nextTab === "backtest" || nextTab === "duels" || nextTab === "quant") {
+      if (
+        nextTab === "scanner" ||
+        nextTab === "backtest" ||
+        nextTab === "duels" ||
+        nextTab === "quant"
+      ) {
         blotterPanelRef.current?.resize("44%");
         setBlotterExpanded(true);
       }
@@ -865,6 +884,7 @@ export function App() {
   useEffect(() => {
     if (!isDesktop) return;
     if (
+      initialUrl.tab === "scanner" ||
       initialUrl.tab === "backtest" ||
       initialUrl.tab === "duels" ||
       initialUrl.tab === "quant"
@@ -872,6 +892,26 @@ export function App() {
       blotterPanelRef.current?.resize("44%");
     }
   }, [isDesktop, initialUrl.tab, blotterPanelRef]);
+
+  const handleApplyAllocations = useCallback((next: LegAllocationInput[]) => {
+    pendingUrlWeightsRef.current = null;
+    setWorkspaceMode("pro");
+    setTicketMode("strategy");
+    setPreset("custom");
+    setAllocations(next);
+  }, []);
+
+  const handleOptimizeEqualize = useCallback(() => {
+    if (!activeStrip) return;
+    const next = solveEqualPayoutWeights(activeStrip, allocations, stakeUsdc);
+    handleApplyAllocations(next);
+  }, [activeStrip, allocations, stakeUsdc, handleApplyAllocations]);
+
+  const handleOptimizeKelly = useCallback(() => {
+    if (!activeStrip) return;
+    const next = solveKellyEdgeWeights(activeStrip, stakeUsdc, liveSpot);
+    handleApplyAllocations(next);
+  }, [activeStrip, stakeUsdc, liveSpot, handleApplyAllocations]);
 
   const handleChangeAllocation = (legIndex: number, patch: Partial<LegAllocationInput>) => {
     setPreset("custom");
@@ -1417,92 +1457,44 @@ export function App() {
       )}
 
       {lowerTab === "scanner" && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-[12px]">
-            <thead className="border-b border-[#1D222D] text-[11px] font-medium text-[#7A8394]">
-              <tr>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  Market strip
-                </th>
-                <th scope="col" className="px-3 py-2 font-medium">
-                  Structure
-                </th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">
-                  Prob. sum
-                </th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">
-                  Signal
-                </th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">
-                  Est. net (${stakeUsdc})
-                </th>
-                <th scope="col" className="px-4 py-2 text-right font-medium">
-                  Action
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#1D222D]/60">
-              {allStripArbs.map(({ strip, arb }) => (
-                <tr key={strip.id} className="hover:bg-[#141821]">
-                  <td className="px-4 py-2.5">
-                    <div className="font-medium text-[#F3F5F8]">{strip.title}</div>
-                    <a
-                      href={solscanAccount(strip.groupPda)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex min-h-[24px] items-center gap-1 font-num text-[10.5px] text-[#7A8394] hover:text-[#4C8DFF]"
-                    >
-                      {strip.groupPda.toBase58().slice(0, 12)}…
-                      <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
-                    </a>
-                  </td>
-                  <td className="px-3 py-2.5 text-[#8E96A4]">
-                    {strip.kind === "exhaustive_group"
-                      ? `${strip.legs.length}-leg group`
-                      : `${strip.legs.length}-strike ladder`}
-                  </td>
-                  <td className="px-3 py-2.5 text-right font-num text-[#F3F5F8]">
-                    {strip.kind === "exhaustive_group"
-                      ? `${(arb.sumProb * 100).toFixed(1)}%`
-                      : "--"}
-                  </td>
-                  <td className="px-3 py-2.5 text-right">
-                    {arb.isRiskFreeDutchBook ? (
-                      <span className="rounded-[4px] bg-[#EAB308]/15 px-2 py-0.5 text-[11px] font-medium text-[#EAB308]">
-                        Dutch-Book
-                      </span>
-                    ) : (
-                      <span className="text-[11px] text-[#8E96A4]">Fair-value edge</span>
-                    )}
-                  </td>
-                  <td
-                    className={`px-3 py-2.5 text-right font-num font-medium ${
-                      arb.netProfitUsdc > 0 ? "text-[#2BD47D]" : "text-[#8E96A4]"
-                    }`}
-                  >
-                    {arb.netProfitUsdc >= 0 ? "+" : ""}${arb.netProfitUsdc.toFixed(2)} (
-                    {arb.netRoiPct.toFixed(1)}%)
-                  </td>
-                  <td className="px-4 py-2.5 text-right">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveStripId(strip.id);
-                        setTicketMode("coherence");
-                        if (!isDesktop) {
-                          window.scrollTo({ top: 0, behavior: "smooth" });
-                        }
-                      }}
-                      className="inline-flex min-h-[28px] items-center justify-center rounded-[4px] border border-[#252C3A] bg-[#161A23] px-3 py-1 text-[11px] font-medium text-[#F3F5F8] hover:border-[#EAB308]/60 hover:text-[#EAB308]"
-                    >
-                      Load
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Suspense
+          fallback={
+            <div className="px-4 py-8 text-[12px] text-[#7A8394]">
+              Loading cross-asset arbitrage &amp; Pyth alpha scanner…
+            </div>
+          }
+        >
+          <AlphaScannerPanel
+            strips={strips}
+            activeStripId={activeStrip?.id ?? activeStripId}
+            pythPrices={pythPrices}
+            stakeUsdc={stakeUsdc}
+            slippageBps={slippageBps}
+            cusdcMint={wallet.cusdcMint}
+            allStripArbs={allStripArbs}
+            onLoadArb={(stripId) => {
+              setActiveStripId(stripId);
+              setWorkspaceMode("pro");
+              setTicketMode("coherence");
+              setLastError(null);
+              if (!isDesktop) {
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }
+            }}
+            onLoadPythEdge={(stripId, nextAllocations) => {
+              pendingUrlWeightsRef.current = null;
+              setActiveStripId(stripId);
+              setWorkspaceMode("pro");
+              setTicketMode("strategy");
+              setPreset("custom");
+              setAllocations(nextAllocations);
+              setLastError(null);
+              if (!isDesktop) {
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {lowerTab === "backtest" && (
@@ -1697,6 +1689,10 @@ export function App() {
                           onSelectPreset={setPreset}
                           allocations={allocations}
                           onChangeAllocation={handleChangeAllocation}
+                          onApplyAllocations={handleApplyAllocations}
+                          onOptimizeEqualize={handleOptimizeEqualize}
+                          onOptimizeKelly={handleOptimizeKelly}
+                          stakeUsdc={stakeUsdc}
                           solution={solution}
                           showPerpComparison={showPerpComparison}
                           onTogglePerpComparison={() => setShowPerpComparison((v) => !v)}
@@ -1778,6 +1774,10 @@ export function App() {
                   onSelectPreset={setPreset}
                   allocations={allocations}
                   onChangeAllocation={handleChangeAllocation}
+                  onApplyAllocations={handleApplyAllocations}
+                  onOptimizeEqualize={handleOptimizeEqualize}
+                  onOptimizeKelly={handleOptimizeKelly}
+                  stakeUsdc={stakeUsdc}
                   solution={solution}
                   showPerpComparison={showPerpComparison}
                   onTogglePerpComparison={() => setShowPerpComparison((v) => !v)}
@@ -1923,6 +1923,8 @@ export function App() {
             }
             onOpenWickBacktester={() => handleSelectLowerTab("backtest")}
             onOpenShareCard={openStrategyShareCard}
+            onOptimizeEqualize={handleOptimizeEqualize}
+            onOptimizeKelly={handleOptimizeKelly}
             onOpenNetworkTelemetry={() => {
               window.setTimeout(() => {
                 document
