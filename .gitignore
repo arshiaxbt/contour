@@ -1,0 +1,18 @@
+# Dependencies & build
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Local secrets & devnet builder wallets (NEVER commit keys)
+.env
+.env.local
+.env.*.local
+devnet-wallet.json
+.devnet-*.json
+*-keypair.json
+
+# Logs & OS
+*.log
+npm-debug.log*
+.DS_Store

@@ -1,0 +1,97 @@
+@import "tailwindcss";
+@import "@solana/wallet-adapter-react-ui/styles.css";
+
+:root {
+  --bg-canvas: #08090c;
+  --bg-panel: #0e1116;
+  --bg-elevated: #141820;
+  --border-hairline: #1c212b;
+  --border-active: #2c3545;
+  --text-primary: #e6eaf2;
+  --text-secondary: #8a94a6;
+  --text-muted: #5a6475;
+  --emerald: #00e599;
+  --coral: #ff4d6a;
+  --amber: #f5a623;
+  --cyan: #38bdf8;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom hairline scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #08090c;
+}
+::-webkit-scrollbar-thumb {
+  background: #232a36;
+  border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #333d4f;
+}
+
+/* Range slider precision styling */
+input[type="range"].contour-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: #1c212b;
+  height: 4px;
+  border-radius: 2px;
+  outline: none;
+}
+input[type="range"].contour-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: #e6eaf2;
+  border: 1px solid #08090c;
+  cursor: pointer;
+}
+input[type="range"].contour-slider::-webkit-slider-thumb:hover {
+  background: #00e599;
+}
+
+/* Override wallet-adapter button to fit obsidian terminal */
+.wallet-adapter-button {
+  height: 30px !important;
+  line-height: 30px !important;
+  padding: 0 10px !important;
+  font-family: "JetBrains Mono", monospace !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  background-color: #141820 !important;
+  border: 1px solid #283040 !important;
+  border-radius: 3px !important;
+  color: #e6eaf2 !important;
+}
+.wallet-adapter-button:hover {
+  background-color: #1b212d !important;
+  border-color: #38bdf8 !important;
+}
+.wallet-adapter-modal-wrapper {
+  background-color: #0e1116 !important;
+  border: 1px solid #1c212b !important;
+  font-family: "Space Grotesk", sans-serif !important;
+}

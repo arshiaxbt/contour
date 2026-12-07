@@ -1,0 +1,92 @@
+# CONTOUR — Structured Non-Linear Perps & Volatility Strips on Solana `pm-AMM`
+
+> **Zero wick-liquidation non-linear perpetuals, volatility straddles, range condors, and live multi-outcome Dutch-Book coherence arbitrage — executed atomically on Solana via Paradigm's dynamic `pm-AMM` and settled against direct on-chain Pyth `PriceUpdateV2` oracles.**
+
+Built for the **Solana Foundation Perps & Prediction Markets Hackathon** (Main Track + **PREDICT Spark `pm-AMM` Bounty**).
+
+---
+
+## Why CONTOUR Exists (The Real Problem)
+
+1. **Linear Perps Punish Volatility Wicks:** On traditional perpetual DEXs, retail and pro traders can only express 1D linear direction (`Long` or `Short`). During high-volatility macro catalysts (FOMC, CPI, liquidation cascades), whipsaws liquidate **both** longs and shorts intra-window even when the thesis is right at expiry.
+2. **On-Chain Options Failed Because of Liquidity Fragmentation & LVR:** Order-book options require institutional market makers across dozens of strikes; constant-product AMMs (`x · y = k`) bleed LPs to catastrophic Loss-Versus-Rebalancing (LVR) as binary payouts approach expiry (`0` or `1`).
+3. **The `pm-AMM` Breakthrough:** Paradigm's dynamic Prediction Market AMM (`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`) decays liquidity dynamically via $L_{\text{eff}}(t) = L_0 \sqrt{T - t}$ along a Gaussian invariant, keeping LP LVR strictly **uniform** through expiry with passive mUSDC liquidity.
+
+**CONTOUR** turns contiguous `pm-AMM` outcome strips (`GroupMarket`s and multi-strike pools) into an institutional **Structured Non-Linear Perp Terminal**:
+- **1-Click Structured Strategies:** `Breakout Straddle` (long volatility either way), `Range Condor` (chop yield), `Zero-Liq Bull Turbo` (convex upside with `$0.00` wick-liquidation risk), `Tail Crash Shield`, and interactive `Custom Sculpt` per-leg weights & `YES/NO` polarity.
+- **Single-Transaction Atomic Bundling:** Packs `ComputeBudget` (1.4M CU) + idempotent missing `YES`/`NO` ATAs (preventing `AccountNotInitialized 3012`) + multiple `client.ix.swap` instructions into **one atomic Solana transaction** under Solana's 1,232-byte legacy packet ceiling (auto-chunking via `signAllTransactions` when >1,200 bytes).
+- **Live Multi-Outcome Coherence Arbitrage Scanner:** Detects $\sum P_i \neq 100\%$ across live Devnet `GroupMarket` strips and solves exact **net-of-2%-fee** risk-free Dutch-Book bundles (`Buy All N YES` when under-sum, `Buy All N NO` guaranteeing $(N-1)\cdot Q$ payout when over-sum) — currently surfacing **+8.2% (`SOL Price Band Dec 19`, $\sum P = 118.9\%$)** and **+11.7% (`Crypto Outperformance Dec 25`, $\sum P = 136.8\%$)** live on Devnet.
+- **Direct On-Chain Solana Devnet Pyth `PriceUpdateV2` Oracles:** Decodes live 134-byte on-chain Pyth Push accounts in one batched `getMultipleAccountsInfo` RPC call (zero HTTP API keys, immune to Hermes 401 token walls).
+- **Zero-Friction Judge UX:** Auto-funded 1-tap Devnet Burner Wallet + native **Solflare & Phantom** wallet adapter + **Anchor RPC Preflight Simulator** (so judges can still compile real instructions, verify byte sizes, and paper-track live Devnet mark-to-market positions even if the public Devnet faucet hits its daily 429 cap).
+- **Deep `pm-AMM` Primitive Coverage:** `GroupMarket`, atomic `ix.swap`, `BetVault v2` (1v1 crowd-bootstrapped duels), passive `LP Deposit` + Uniform-LVR Quant Lab (`@pm-amm/sdk/math`), and `createGroup` / `resolveMarket` Pyth oracle keeper scripts.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    Pyth["Solana Devnet Pyth Push\nPriceUpdateV2 Accounts\n(SOL / BTC / ETH)"] -->|"1x getMultipleAccountsInfo\n(offset 73 LE binary)"| Terminal
+    CEX["Binance US / Kraken\nPublic OHLC Feeds"] --> Terminal
+
+    subgraph Terminal["CONTOUR Terminal (React + Vite + @pm-amm/sdk@0.2.0)"]
+        Chart["Live Price + Strip Band Overlay"]
+        Solver["Non-Linear Payoff Solver\n& Dutch-Book Coherence Engine\n(Accrual-Aware L_eff = L0*sqrt(T-t))"]
+        Bundler["Atomic Multi-Leg Bundler\n(<=1,200B Legacy Packet Check\n+ Idempotent YES/NO ATAs)"]
+        Quant["pm-AMM Quant Lab\n(Uniform LVR vs CPMM + LP)"]
+    end
+
+    Wallet["1-Tap Devnet Burner\nOR Solflare / Phantom"] --> Bundler
+    Bundler -->|"Single Atomic Solana Tx\n(N x pm_amm::swap)"| Program["Solana Devnet pm-AMM\nGV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"]
+    Program -->|"1x Anchor fetchMultiple"| Terminal
+```
+
+---
+
+## Live Verified Solana Devnet Accounts
+
+| Component | Devnet Address (Solscan) | Live Role |
+|---|---|---|
+| **pm-AMM Program** | [`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`](https://solscan.io/account/GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y?cluster=devnet) | Core Paradigm dynamic pm-AMM |
+| **Collateral (`mUSDC`)** | [`3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`](https://solscan.io/account/3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ?cluster=devnet) | 6-decimal Devnet mock USDC |
+| **Pyth `SOL/USD` On-Chain** | [`7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE`](https://solscan.io/account/7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE?cluster=devnet) | Direct Devnet `PriceUpdateV2` oracle |
+| **Pyth `BTC/USD` On-Chain** | [`4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo`](https://solscan.io/account/4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo?cluster=devnet) | Direct Devnet `PriceUpdateV2` oracle |
+| **Pyth `ETH/USD` On-Chain** | [`42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC`](https://solscan.io/account/42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC?cluster=devnet) | Direct Devnet `PriceUpdateV2` oracle |
+| **SOL Band Group (Dec 19)** | [`GYHUREXPUe4qc1wsXQxsHQrhrUv2fw4bDMjxXEKkDrH3`](https://solscan.io/account/GYHUREXPUe4qc1wsXQxsHQrhrUv2fw4bDMjxXEKkDrH3?cluster=devnet) | 3-leg exhaustive strip (`L_eff ≈ 168`, live `+8%` Dutch-Book arb) |
+| **Crypto Basket Group (Dec 25)** | [`9nNCnQ3iaQ2E6hxoMwbGsv3wnbnmzkHHJLwJbiLxQqZn`](https://solscan.io/account/9nNCnQ3iaQ2E6hxoMwbGsv3wnbnmzkHHJLwJbiLxQqZn?cluster=devnet) | 4-leg `SOL/ETH/BTC/HYPE` strip (live `+11%` Dutch-Book arb) |
+| **BTC 4-Strike Convexity Ladder** | `RZ62EmGd…`, `F8VvSW8a…`, `5rLRmseu…`, `8F2HkUvx…` | Deep-liquidity (`L_eff` up to `5,293 mUSDC`) Dec 14–20 strikes |
+| **ETH 4-Strike Convexity Ladder** | `3oDBfpjP…`, `2iocZZGU…`, `E1eJC4AN…`, `78whdp4S…` | Deep-liquidity (`L_eff` up to `4,099 mUSDC`) Dec 14–19 strikes |
+| **Live BetVault v2 Duels** | [`pDJnJurr…`](https://solscan.io/account/pDJnJurrkLU48mVSUzfMF45Jtcx6qZ4Cb27JwjTTzBZ?cluster=devnet), [`45s58kgr…`](https://solscan.io/account/45s58kgrApBphfFikVHJazt8S6cfkWQTDaiG8Kh9C96K?cluster=devnet), [`rTpc41dS…`](https://solscan.io/account/rTpc41dSLtyZnoQ1F8KUapbbp4cUoPuNMwKs18HXFaN?cluster=devnet) | Crowd-bootstrapped 1v1 duels with AMM LP seeding |
+
+---
+
+## Quickstart & Commands
+
+```bash
+# 1. Install dependencies
+npm install --legacy-peer-deps
+
+# 2. Run unit tests (Pyth binary decoder, accrual-aware quoting, payoff & Dutch-Book arb solver)
+npm test
+
+# 3. Start local terminal
+npm run dev
+
+# 4. Production build (static SPA ready for Vercel or Cloudflare Pages)
+npm run build
+
+# 5. Optional: Seed custom CTR| GroupMarkets & run automated Pyth oracle resolver on Devnet
+#    (requires ~0.25 Devnet SOL + mUSDC in ./devnet-wallet.json)
+npm run seed:devnet
+npm run keeper:pyth
+```
+
+### Deploy in 1 Command
+- **Vercel:** `npx vercel --prod` (configured via `vercel.json`)
+- **Cloudflare Pages:** `npx wrangler pages deploy dist --project-name contour-pm-amm` (SPA redirects configured via `public/_redirects`)
+- **Custom RPC (OrbitFlare / Helius):** Set `VITE_SOLANA_RPC_URL` or paste directly in the top-right **RPC Settings** modal at runtime.
+
+---
+
+## Why Solana?
+Packing 2–4 Gaussian-invariant AMM swaps + idempotent SPL Associated Token Account initializations + Compute Budget into **a single sub-second (<400ms), sub-cent atomic transaction** — while decoding live Pyth `PriceUpdateV2` accounts directly from the same chain — makes real-time structured volatility perps accessible to $5–$100 retail tickets for the first time.
