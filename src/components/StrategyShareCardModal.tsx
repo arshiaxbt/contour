@@ -19,6 +19,7 @@ import {
   type ContourSolution,
   type StrategyPresetId,
 } from "../lib/payoff-solver";
+import { CryptoLogo, drawCryptoLogoOnCanvas } from "./CryptoLogo";
 import type { HeldLegPosition } from "./PortfolioPanel";
 
 export type ShareCardSource =
@@ -426,18 +427,62 @@ function paintShareCard(
   ctx.textBaseline = "middle";
   ctx.fillText("Contour", 94, 55);
 
-  // Coin & Spot pills
+  // Coin & Spot pills (with official full-color vector medallion)
   let headerX = 230;
+  const drawLogoPill = (opts: {
+    x: number;
+    y: number;
+    h: number;
+    asset: SupportedAsset;
+    logoR: number;
+    text: string;
+    font: string;
+    fill: string;
+    textColor: string;
+    stroke?: string;
+    strokeWidth?: number;
+  }): number => {
+    ctx.font = opts.font;
+    const textW = ctx.measureText(opts.text).width;
+    const padLeft = 8;
+    const gap = 8;
+    const padRight = 15;
+    const w = Math.ceil(padLeft + opts.logoR * 2 + gap + textW + padRight);
+
+    drawRoundRect(ctx, opts.x, opts.y, w, opts.h, opts.h / 2);
+    ctx.fillStyle = opts.fill;
+    ctx.fill();
+    if (opts.stroke) {
+      ctx.strokeStyle = opts.stroke;
+      ctx.lineWidth = opts.strokeWidth ?? 1;
+      ctx.stroke();
+    }
+
+    const logoCx = opts.x + padLeft + opts.logoR;
+    const logoCy = opts.y + opts.h / 2;
+    drawCryptoLogoOnCanvas(ctx, opts.asset, logoCx, logoCy, opts.logoR);
+
+    ctx.font = opts.font;
+    ctx.fillStyle = opts.textColor;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(opts.text, opts.x + padLeft + opts.logoR * 2 + gap, logoCy + 0.5);
+    return w;
+  };
+
   headerX +=
-    drawPill(ctx, {
+    drawLogoPill({
       x: headerX,
       y: 36,
       h: 36,
-      padX: 16,
+      asset: model.asset,
+      logoR: 11,
       text: model.assetName,
       font: `700 15px ${SANS}`,
-      fill: "#163300",
-      textColor: "#9FE870",
+      fill: "#FFFFFF",
+      textColor: "#163300",
+      stroke: "#163300",
+      strokeWidth: 1.4,
     }) + 8;
 
   headerX +=
@@ -978,15 +1023,16 @@ function paintShareCard(
       stroke: "#D5D8D2",
     }) + 10;
 
-  drawPill(ctx, {
+  drawLogoPill({
     x: footX,
     y: 556,
     h: 38,
-    padX: 16,
+    asset: "SOL",
+    logoR: 11,
     text: "On Solana",
     font: `600 15px ${SANS}`,
     fill: "#FFFFFF",
-    textColor: "#454745",
+    textColor: "#163300",
     stroke: "#D5D8D2",
   });
 
@@ -1361,12 +1407,15 @@ export function StrategyShareCardModal({
         className="surface-floating scroll-pane max-h-[calc(100dvh-32px)] w-full max-w-[680px] overflow-y-auto rounded-[24px] bg-white p-6 text-[#0E0F0C] focus:outline-none"
       >
         <div className="flex items-center justify-between gap-4">
-          <h2
-            id="share-card-modal-title"
-            className="font-display text-[24px] font-extrabold leading-[1.15] tracking-[-0.02em] text-[#163300]"
-          >
-            Share my pick
-          </h2>
+          <div className="flex items-center gap-2.5">
+            {model && <CryptoLogo asset={model.asset} size={24} />}
+            <h2
+              id="share-card-modal-title"
+              className="font-display text-[24px] font-extrabold leading-[1.15] tracking-[-0.02em] text-[#163300]"
+            >
+              Share my pick
+            </h2>
+          </div>
           <button
             type="button"
             onClick={onClose}

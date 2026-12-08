@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
+import { CryptoLogo } from "./CryptoLogo";
 import { toast } from "sonner";
 import type { LpPositionAccount } from "@pm-amm/sdk";
 import { BN } from "@anchor-lang/core";
@@ -298,7 +299,8 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
       {/* Header Row */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <CryptoLogo asset={strip?.asset ?? "SOL"} size={22} />
             <h2 className="font-display text-[24px] font-extrabold tracking-[-0.02em] text-[#163300]">
               Earn pool fees
             </h2>
@@ -436,7 +438,10 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
                       }}
                       className="w-full bg-transparent font-display text-[22px] font-extrabold text-[#0E0F0C] focus:outline-none"
                     />
-                    <span className="font-num text-[14px] font-semibold text-[#454745]">USD</span>
+                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-2.5 py-1 font-num text-[14px] font-semibold text-[#163300]">
+                      <CryptoLogo asset="USDC" size={18} />
+                      <span>USD</span>
+                    </span>
                   </div>
 
                   {/* Quick Amount Pills */}

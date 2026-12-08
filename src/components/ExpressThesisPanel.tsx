@@ -27,6 +27,7 @@ import {
 } from "../lib/payoff-solver";
 import type { AtomicSwapLegSpec } from "../lib/atomic-bundler";
 import type { TicketMode } from "./AtomicExecutionTicket";
+import { CryptoLogo } from "./CryptoLogo";
 
 export type ExpressThesisId =
   | "volatility_breakout"
@@ -608,8 +609,11 @@ export function ExpressThesisPanel({
             Starter ideas
           </h2>
           {primaryStrip && (
-            <span className="rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3 py-0.5 font-num text-[14px] font-semibold text-[#163300]">
-              {primaryStrip.shortTitle} {fmtPrice(displaySpot, primaryStrip.asset)}
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] py-0.5 pr-3 pl-1.5 font-num text-[14px] font-semibold text-[#163300]">
+              <CryptoLogo asset={primaryStrip.asset} size={18} />
+              <span>
+                {primaryStrip.shortTitle} {fmtPrice(displaySpot, primaryStrip.asset)}
+              </span>
             </span>
           )}
           <span className="hidden sm:inline text-[14px] text-[#454745]">
@@ -712,6 +716,7 @@ export function ExpressThesisPanel({
                     {/* Header Row */}
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">
+                        <CryptoLogo asset={card.targetStrip.asset} size={20} />
                         <h3 className="truncate font-display text-[18px] font-extrabold tracking-[-0.02em] text-[#163300]">
                           {card.title}
                         </h3>

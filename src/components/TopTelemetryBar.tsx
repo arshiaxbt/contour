@@ -15,7 +15,7 @@ import {
 } from "./NetworkTelemetryPopover";
 
 export type WorkspaceMode = "pro" | "express";
-export type TopNavRoute = "pick" | "deals" | "duels" | "safety" | "picks";
+export type TopNavRoute = "pick" | "deals" | "duels" | "safety" | "picks" | "guide";
 
 export interface TopTelemetryBarProps {
   strips: ContourStrip[];
@@ -60,6 +60,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: TopNavRoute; label: string; testId: string 
   { id: "duels", label: "1v1", testId: "nav-duels" },
   { id: "safety", label: "Safety", testId: "nav-safety" },
   { id: "picks", label: "My Picks", testId: "nav-picks" },
+  { id: "guide", label: "Guide", testId: "nav-guide" },
 ];
 
 const PILL_SPRING = { type: "spring", stiffness: 520, damping: 40, mass: 0.7 } as const;
@@ -240,7 +241,7 @@ export function TopTelemetryBar({
         <nav
           aria-label="Primary"
           onKeyDown={handleNavKeyDown}
-          className="order-3 -mx-1 flex w-full items-center justify-between gap-0.5 overflow-x-auto px-1 no-scrollbar sm:justify-start sm:gap-1 md:order-2 md:mx-auto md:w-auto md:overflow-visible"
+          className="order-3 -mx-1.5 flex w-full items-center justify-between gap-0 overflow-x-auto px-1 no-scrollbar sm:mx-0 sm:justify-start sm:gap-1 md:order-2 md:mx-auto md:w-auto md:overflow-visible"
         >
           <LayoutGroup id="wise-top-nav-group">
             {NAV_ITEMS.map((item) => {
@@ -252,7 +253,7 @@ export function TopTelemetryBar({
                   data-testid={item.testId}
                   aria-current={active ? "page" : undefined}
                   onClick={() => onSelectNav?.(item.id)}
-                  className={`relative inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[14px] sm:px-4 sm:text-[15px] transition-[color,transform] duration-150 active:scale-[0.97] ${
+                  className={`relative inline-flex h-10 shrink-0 items-center gap-1 rounded-full px-1.5 text-[14px] sm:gap-1.5 sm:px-3.5 sm:text-[15px] lg:px-4 transition-[color,transform] duration-150 active:scale-[0.97] ${
                     active ? "font-bold text-[#163300]" : "font-semibold text-[#454745] hover:text-[#163300]"
                   }`}
                 >
@@ -272,7 +273,7 @@ export function TopTelemetryBar({
                     </span>
                   )}
                   {item.id === "picks" && activePicksCount > 0 && (
-                    <span className="relative inline-flex min-w-[22px] items-center justify-center rounded-full bg-[#163300] px-1.5 text-[14px] font-bold leading-[20px] text-white tabular-nums">
+                    <span className="relative inline-flex min-w-[20px] items-center justify-center rounded-full bg-[#163300] px-1 sm:min-w-[22px] sm:px-1.5 text-[14px] font-bold leading-[20px] text-white tabular-nums">
                       {activePicksCount}
                     </span>
                   )}

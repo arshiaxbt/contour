@@ -69,6 +69,7 @@ const REQUIRED_FEATURES = [
   "shareCardModal",
   "networkTelemetry",
   "mobileOrderDrawer",
+  "guideAndWeb3Footer",
 ];
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -528,7 +529,10 @@ try {
           !locUrl.startsWith(originHost) &&
           !/hermes\.pyth\.network/i.test(locUrl) &&
           !/fonts\.googleapis\.com/i.test(locUrl);
-        if (!isExternalRpcNetNoise && !/429|Too Many Requests|faucet|WebSocket/i.test(txt)) {
+        if (
+          !isExternalRpcNetNoise &&
+          !/429|Too Many Requests|faucet|WebSocket|^ws error:\s*undefined$/i.test(txt)
+        ) {
           report.consoleErrors.push(`${label}: ${txt}`);
         }
       }
@@ -629,18 +633,44 @@ try {
     allSessionAssets: networkAssets,
   };
 
-  const snap = async (filename, fullPage = false, showcaseName = "") => {
+  const snap = async (filename, fullPage = false, showcaseName = "", showcaseFullPage = false) => {
     const full = path.join(OUT_DIR, filename);
     await page.screenshot({ path: full, fullPage });
     report.screenshots.push(full);
     if (SHOWCASE_DIR && showcaseName) {
-      await page.screenshot({ path: path.join(SHOWCASE_DIR, showcaseName), fullPage: false });
+      await page.screenshot({ path: path.join(SHOWCASE_DIR, showcaseName), fullPage: showcaseFullPage });
     }
   };
 
   // 1. Default Beginner `Pick` Stage (Wise Neo-Consumer Light, 2x2 Zone Cards, Wise Conversion Ticket, Zero Jargon/Monospace)
   await snap("01-pick-beginner-desktop.png", false, "v6-01-pick-beginner.png");
   report.a11y.push(await runA11yAudit(page, "desktop-pick-beginner", false));
+
+  const pickLogoAndFooterDiag = await page.evaluate(() => {
+    const hasVisibleLogo = (sym) =>
+      Array.from(document.querySelectorAll(`[data-crypto-logo="${sym}"]`)).some((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width >= 16 && r.height >= 16;
+      });
+    const footer = document.querySelector('[data-testid="app-footer"]');
+    const xEl = document.querySelector('[data-testid="footer-link-x"]');
+    const ghEl = document.querySelector('[data-testid="footer-link-github"]');
+    const docsEl = document.querySelector('[data-testid="footer-link-docs"]');
+    const solEl = document.querySelector('[data-testid="footer-link-solscan"]');
+    return {
+      logos: {
+        SOL: hasVisibleLogo("SOL"),
+        BTC: hasVisibleLogo("BTC"),
+        ETH: hasVisibleLogo("ETH"),
+        USDC: hasVisibleLogo("USDC"),
+      },
+      hasFooter: Boolean(footer && footer.getBoundingClientRect().height > 0),
+      xHref: xEl?.getAttribute("href") || "",
+      ghHref: ghEl?.getAttribute("href") || "",
+      hasDocs: Boolean(docsEl),
+      hasSolscan: Boolean(solEl),
+    };
+  });
 
   try {
     const beginnerDiag = await page.evaluate(() => {
@@ -1226,6 +1256,64 @@ try {
   } else {
     report.features.portfolioMyPicks = { status: "missing", reason: '[data-testid="nav-picks"] not found' };
     report.features.liquidityLvr = { status: "missing", reason: '[data-testid="nav-picks"] not found' };
+  }
+
+  // 7b. `Guide` Top-Level View & Production Web3 `AppFooter` + Official Brand Logos (`guideAndWeb3Footer`)
+  const navGuide = await firstVisible(page, [
+    page.getByTestId("nav-guide"),
+    page.locator("nav").getByRole("button", { name: /^guide$/i }),
+  ]);
+  if (navGuide) {
+    try {
+      const missingPickLogos = Object.entries(pickLogoAndFooterDiag.logos)
+        .filter(([, ok]) => !ok)
+        .map(([sym]) => sym);
+      if (missingPickLogos.length > 0) {
+        throw new Error(`Missing visible >=16px CryptoLogo on Pick view: ${missingPickLogos.join(", ")}`);
+      }
+      if (!pickLogoAndFooterDiag.hasFooter) {
+        throw new Error('Missing visible [data-testid="app-footer"]');
+      }
+      if (
+        !/^https:\/\/x\.com\/0xarshia/i.test(pickLogoAndFooterDiag.xHref) ||
+        !/^https:\/\/github\.com\/arshiaxbt\/contour/i.test(pickLogoAndFooterDiag.ghHref) ||
+        !pickLogoAndFooterDiag.hasDocs ||
+        !pickLogoAndFooterDiag.hasSolscan
+      ) {
+        throw new Error(
+          `AppFooter missing social/dev links (x="${pickLogoAndFooterDiag.xHref}", github="${pickLogoAndFooterDiag.ghHref}", docs=${pickLogoAndFooterDiag.hasDocs}, solscan=${pickLogoAndFooterDiag.hasSolscan})`,
+        );
+      }
+
+      await navGuide.click();
+      const guidePanel = page.getByTestId("guide-panel").first();
+      await guidePanel.waitFor({ state: "visible", timeout: 6_000 });
+      await page.waitForTimeout(350);
+
+      const hasPythLogo = await page.evaluate(() =>
+        Array.from(document.querySelectorAll('[data-crypto-logo="PYTH"]')).some((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width >= 16 && r.height >= 16;
+        }),
+      );
+      if (!hasPythLogo) {
+        throw new Error('Missing visible >=16px [data-crypto-logo="PYTH"] on Guide view');
+      }
+
+      await snap("18-guide-and-footer.png", true, "v6-09-guide-footer.png", true);
+      report.a11y.push(await runA11yAudit(page, "desktop-guide-footer", false));
+      report.features.guideAndWeb3Footer = {
+        status: "passed",
+        logosVerified: ["SOL", "BTC", "ETH", "USDC", "PYTH"],
+      };
+    } catch (err) {
+      report.features.guideAndWeb3Footer = { status: "failed", reason: err.message };
+    }
+  } else {
+    report.features.guideAndWeb3Footer = {
+      status: "missing",
+      reason: '[data-testid="nav-guide"] not found',
+    };
   }
 
   // Return to `Pick` view for clean global modals & Share Card testing

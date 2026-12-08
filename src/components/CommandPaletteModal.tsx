@@ -5,6 +5,7 @@ import type { PythOnChainPrice } from "../lib/pyth-onchain";
 import type { SupportedAsset } from "../lib/constants";
 import type { StrategyPresetId } from "../lib/payoff-solver";
 import { fmtPrice } from "../lib/number-format";
+import { CryptoLogo } from "./CryptoLogo";
 import type { TopNavRoute } from "./TopTelemetryBar";
 
 const FOCUSABLE_SELECTOR =
@@ -260,6 +261,14 @@ export function CommandPaletteModal({
                   {openPositionCount > 0 && <span className={HINT_CLASS}>{openPositionCount}</span>}
                 </Command.Item>
               )}
+              <Command.Item
+                value="nav-guide"
+                keywords={["open guide", "how it works", "help", "docs", "learn", "faq"]}
+                onSelect={() => run(() => go("guide"))}
+                className={ITEM_CLASS}
+              >
+                <span>Open Guide &amp; how it works</span>
+              </Command.Item>
             </Command.Group>
 
             <Command.Group heading="Quick actions">
@@ -339,6 +348,7 @@ export function CommandPaletteModal({
                     className={ITEM_CLASS}
                   >
                     <span className="flex min-w-0 items-center gap-2">
+                      <CryptoLogo asset={s.asset} size={18} />
                       <span className="truncate">{ASSET_NAME[s.asset]}</span>
                       <span className="truncate text-[14px] text-[#555953]">{s.expiryLabel}</span>
                       {deal != null && deal > 0.2 && (

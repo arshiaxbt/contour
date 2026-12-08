@@ -33,6 +33,7 @@ import {
   VolatilityConePrimitive,
   type PriceBandSpec,
 } from "./chart-primitives";
+import { CryptoLogo } from "./CryptoLogo";
 
 export interface LivePriceStripChartProps {
   strip: ContourStrip | null;
@@ -461,7 +462,8 @@ export function LivePriceStripChart({
     <div className="pane-container-fill flex h-full min-h-[240px] flex-col bg-[#FFFFFF] text-[#0E0F0C]">
       {/* Compact Chart Header Bar with Semantic H2 */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#D5D8D2] bg-[#FFFFFF] px-4 py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          {strip && <CryptoLogo asset={strip.asset} size={20} />}
           <h2 className="truncate font-display text-[14px] font-bold tracking-[-0.015em] text-[#163300]">
             {strip ? strip.title : "Loading market…"}
           </h2>

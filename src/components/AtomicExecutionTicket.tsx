@@ -6,6 +6,7 @@ import { solscanTx } from "../lib/constants";
 import { clampNegZero, fmtSignedUsd } from "../lib/number-format";
 import type { BundleExecutionResult, XRayDiagnostics } from "../lib/atomic-bundler";
 import type { CoherenceArbAnalysis, ContourSolution } from "../lib/payoff-solver";
+import { CryptoLogo } from "./CryptoLogo";
 
 export type TicketMode = "strategy" | "coherence";
 
@@ -306,8 +307,9 @@ export function AtomicExecutionTicket({
                   className="min-w-0 w-full bg-transparent font-display text-[30px] font-extrabold leading-[1.08] tracking-[-0.02em] text-[#0E0F0C] focus:outline-none"
                 />
               </div>
-              <span className="shrink-0 rounded-full bg-[#F3F5F1] px-3 py-1 font-display text-[14px] font-extrabold text-[#163300]">
-                USD
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#F3F5F1] py-1 pr-3 pl-2 font-display text-[14px] font-extrabold text-[#163300]">
+                <CryptoLogo asset="USDC" size={18} />
+                <span>USD</span>
               </span>
             </div>
           </div>
@@ -391,10 +393,21 @@ export function AtomicExecutionTicket({
 
         {/* 4. "You get back" Wise Output Box */}
         <div className="rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] px-4 py-3">
-          <div className="text-[14px] font-semibold leading-[1.2] text-[#454745]">
-            You get back
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[14px] font-semibold leading-[1.2] text-[#454745]">
+              You get back
+            </span>
+            <span
+              className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-num text-[14px] font-bold ${
+                netProfitUsdc >= 0
+                  ? "bg-[#DCF5E4] text-[#054D28]"
+                  : "bg-[#FCE8E9] text-[#A72027]"
+              }`}
+            >
+              {fmtSignedUsd(netProfitUsdc)}
+            </span>
           </div>
-          <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
+          <div className="mt-1.5 flex items-center justify-between gap-2">
             <span className="font-display text-[32px] font-extrabold leading-[1.05] tracking-[-0.025em] text-[#0E0F0C]">
               <NumberFlow
                 value={getBackUsdc}
@@ -409,14 +422,9 @@ export function AtomicExecutionTicket({
               />
             </span>
 
-            <span
-              className={`inline-flex items-center rounded-full px-2.5 py-1 font-num text-[14px] font-bold ${
-                netProfitUsdc >= 0
-                  ? "bg-[#DCF5E4] text-[#054D28]"
-                  : "bg-[#FCE8E9] text-[#A72027]"
-              }`}
-            >
-              {fmtSignedUsd(netProfitUsdc)}
+            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#D5D8D2] bg-[#FFFFFF] py-1 pr-3 pl-2 font-display text-[14px] font-extrabold text-[#163300]">
+              <CryptoLogo asset="USDC" size={18} />
+              <span>USD</span>
             </span>
           </div>
         </div>

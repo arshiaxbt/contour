@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { PublicKey } from "@solana/web3.js";
 import { Check, Copy, ExternalLink, Loader2, Plus } from "lucide-react";
+import { CryptoLogo, inferCryptoAsset, type CryptoTokenSymbol } from "./CryptoLogo";
 import { toast } from "sonner";
 import type { BetPositionAccount, BetVaultAccount } from "@pm-amm/sdk";
 import { useUnifiedWallet } from "../context/WalletContext";
@@ -428,8 +429,16 @@ export function DuelVaultsPanel() {
                   {/* Top Pill Row + Copy Invite Link */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full bg-[#F3F5F1] px-3 py-1 font-num text-[14px] font-semibold text-[#163300]">
-                        {statusText}
+                      <span className="inline-flex items-center gap-2 rounded-full bg-[#F3F5F1] px-3 py-1 font-num text-[14px] font-semibold text-[#163300]">
+                        <CryptoLogo
+                          asset={
+                            (`${v.category} ${duelTitle}`.toUpperCase().includes("HYPE")
+                              ? "HYPE"
+                              : inferCryptoAsset(`${v.category} ${duelTitle}`)) as CryptoTokenSymbol
+                          }
+                          size={20}
+                        />
+                        <span>{statusText}</span>
                       </span>
                       {userStakeUsdc > 0 && (
                         <span className="rounded-full bg-[#DCF5E4] px-3 py-1 font-num text-[14px] font-bold text-[#054D28]">

@@ -52,6 +52,7 @@ import {
   type XRayDiagnostics,
 } from "./lib/atomic-bundler";
 import { TopTelemetryBar, type TopNavRoute } from "./components/TopTelemetryBar";
+import { AppFooter } from "./components/AppFooter";
 import { BeginnerPickStage } from "./components/BeginnerPickStage";
 import {
   AtomicExecutionTicket,
@@ -145,6 +146,9 @@ const QuantLabPanel = React.lazy(() =>
 const CreateStripModal = React.lazy(() =>
   import("./components/CreateStripModal").then((m) => ({ default: m.CreateStripModal })),
 );
+const GuidePanel = React.lazy(() =>
+  import("./components/GuidePanel").then((m) => ({ default: m.GuidePanel })),
+);
 
 const CUSTOM_GROUPS_STORAGE_KEY = "contour.customGroups.v1";
 const DESKTOP_MEDIA_QUERY = "(min-width: 1024px)";
@@ -212,6 +216,8 @@ function parseInitialUrlState() {
     nav = "safety";
   } else if (navParam === "picks" || tabParam === "quant" || tabParam === "portfolio") {
     nav = "picks";
+  } else if (navParam === "guide" || navParam === "about" || tabParam === "guide") {
+    nav = "guide";
   }
 
   const pro = sp.get("pro") === "1" || view === "heatmap";
@@ -377,6 +383,7 @@ export function App() {
         duels: "Opened 1v1 friend challenges view",
         safety: "Opened zero-liquidation safety replay view",
         picks: "Opened My picks and pool rewards view",
+        guide: "Opened Guide and how Contour works",
       };
       runWithViewTransition(
         () => {
@@ -1462,7 +1469,7 @@ export function App() {
         className={`flex-1 w-full max-w-[1380px] mx-auto px-4 sm:px-7 lg:px-10 pt-2 outline-none ${
           !isDesktop && activeNav === "pick"
             ? "pb-[calc(92px+env(safe-area-inset-bottom))]"
-            : "pb-12"
+            : "pb-4"
         }`}
       >
         {activeNav === "pick" &&
@@ -1630,7 +1637,29 @@ export function App() {
             </Suspense>
           </div>
         )}
+
+        {activeNav === "guide" && (
+          <Suspense fallback={null}>
+            <GuidePanel
+              onStartPicking={() => handleSelectNav("pick")}
+              onOpenSafety={() => handleSelectNav("safety")}
+              onOpenDeals={() => handleSelectNav("deals")}
+            />
+          </Suspense>
+        )}
       </main>
+
+      <AppFooter
+        activeNav={activeNav}
+        onSelectNav={handleSelectNav}
+        rpcLatencyMs={rpcLatencyMs}
+        wsConnected={wsConnected}
+        onOpenNetworkTelemetry={() => {
+          document
+            .querySelector<HTMLButtonElement>('[data-testid="network-telemetry-trigger"]')
+            ?.click();
+        }}
+      />
 
       {/* Mobile Sticky Bottom Checkout Bar + Vaul Order Sheet (< 1024px on Pick view) */}
       {!isDesktop && activeNav === "pick" && (

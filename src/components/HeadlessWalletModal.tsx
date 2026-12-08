@@ -6,6 +6,7 @@ import { Check, ChevronDown, Copy, ExternalLink, LogOut, X } from "lucide-react"
 import { useUnifiedWallet } from "../context/WalletContext";
 import { DEVNET_USDC_MINT, shortenAddr, solscanAccount } from "../lib/constants";
 import { clampNegZero } from "../lib/number-format";
+import { CryptoLogo } from "./CryptoLogo";
 
 export interface HeadlessWalletModalProps {
   open: boolean;
@@ -309,7 +310,10 @@ export function HeadlessWalletModal({ open, onClose, triggerRef }: HeadlessWalle
         {/* Balance */}
         <div className="mt-5 rounded-[20px] bg-[#F3F5F1] p-5">
           <div className="flex items-center justify-between">
-            <span className="text-[14px] font-semibold text-[#454745]">Balance</span>
+            <span className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#454745]">
+              <CryptoLogo asset="USDC" size={20} />
+              <span>Balance</span>
+            </span>
             {activePubkeyStr && (
               <a
                 href={solscanAccount(activePubkeyStr)}
@@ -339,22 +343,36 @@ export function HeadlessWalletModal({ open, onClose, triggerRef }: HeadlessWalle
               onClick={() =>
                 unified.cusdcMint && unified.setActiveCollateral(unified.cusdcMint, "cUSDC")
               }
-              className={`h-9 rounded-full text-[14px] font-semibold transition-colors ${
+              className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-full text-[14px] font-semibold transition-colors ${
                 mainActive ? "bg-[#163300] text-white" : "text-[#454745] hover:text-[#163300]"
               }`}
             >
-              Main {fmtDollars(unified.balances?.cusdc)}
+              <CryptoLogo asset="USDC" size={16} />
+              <span>Main {fmtDollars(unified.balances?.cusdc)}</span>
             </button>
             <button
               type="button"
               aria-pressed={!mainActive}
               onClick={() => unified.setActiveCollateral(DEVNET_USDC_MINT, "mUSDC")}
-              className={`h-9 rounded-full text-[14px] font-semibold transition-colors ${
+              className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-full text-[14px] font-semibold transition-colors ${
                 !mainActive ? "bg-[#163300] text-white" : "text-[#454745] hover:text-[#163300]"
               }`}
             >
-              Test {fmtDollars(unified.balances?.musdc)}
+              <CryptoLogo asset="USDC" size={16} />
+              <span>Test {fmtDollars(unified.balances?.musdc)}</span>
             </button>
+          </div>
+
+          <div className="mt-3 flex items-center justify-between text-[14px] font-semibold text-[#454745]">
+            <span className="inline-flex items-center gap-1.5">
+              <CryptoLogo asset="SOL" size={18} />
+              <span>SOL network fees</span>
+            </span>
+            <span className="text-[#163300] tabular-nums">
+              {unified.balances
+                ? `${Math.max(0, clampNegZero(unified.balances.sol)).toFixed(3)} SOL`
+                : "--"}
+            </span>
           </div>
         </div>
 

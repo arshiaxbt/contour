@@ -18,6 +18,7 @@ import {
   type StrategyPresetId,
 } from "../lib/payoff-solver";
 import type { CandleInterval, OhlcCandle, PythOnChainPrice } from "../lib/pyth-onchain";
+import { CryptoLogo } from "./CryptoLogo";
 import { LiveWinMapMotion } from "./LiveWinMapMotion";
 
 const LivePriceStripChart = React.lazy(() =>
@@ -62,12 +63,6 @@ const ASSET_NAMES: Record<SupportedAsset, string> = {
   SOL: "Solana",
   BTC: "Bitcoin",
   ETH: "Ethereum",
-};
-
-const ASSET_BADGE_COLORS: Record<SupportedAsset, { bg: string; fg: string; glyph: string }> = {
-  SOL: { bg: "#9FE870", fg: "#163300", glyph: "S" },
-  BTC: { bg: "#FFF4CC", fg: "#684D07", glyph: "₿" },
-  ETH: { bg: "#E8F0FE", fg: "#1D4ED8", glyph: "Ξ" },
 };
 
 const STARTER_CHIPS: ReadonlyArray<{
@@ -413,10 +408,11 @@ export function BeginnerPickStage({
           <div
             role="group"
             aria-label="Choose coin"
-            className="flex flex-wrap items-center gap-2 xl:shrink-0"
+            className={`flex items-center gap-1.5 xl:shrink-0 ${
+              coinPills.length <= 3 ? "flex-wrap sm:flex-nowrap" : "flex-wrap"
+            }`}
           >
             {coinPills.map((pill) => {
-              const badge = ASSET_BADGE_COLORS[pill.asset];
               const compactPrice =
                 pill.price >= 1000
                   ? `$${Math.round(pill.price).toLocaleString("en-US")}`
@@ -430,7 +426,7 @@ export function BeginnerPickStage({
                     triggerRoll();
                     onSelectStrip(pill.stripId);
                   }}
-                  className={`relative inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[14px] font-bold transition-colors duration-150 ${
+                  className={`relative inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-full py-1.5 pr-3 pl-2 text-[14px] font-bold transition-colors duration-150 ${
                     pill.isActive
                       ? "bg-[#163300] text-[#FFFFFF] shadow-sm"
                       : "border border-[#D5D8D2] bg-[#FFFFFF] text-[#163300] hover:border-[#8D9389] hover:bg-[#F3F5F1]"
@@ -444,13 +440,7 @@ export function BeginnerPickStage({
                       transition={{ type: "spring", stiffness: 500, damping: 38 }}
                     />
                   )}
-                  <span
-                    aria-hidden="true"
-                    style={{ backgroundColor: badge.bg, color: badge.fg }}
-                    className="relative z-10 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-display text-[14px] font-black"
-                  >
-                    {badge.glyph}
-                  </span>
+                  <CryptoLogo asset={pill.asset} size={22} className="relative z-10" />
                   <span className="relative z-10">{pill.label}</span>
                   <span
                     className={`relative z-10 font-num text-[14px] font-semibold ${
@@ -652,13 +642,14 @@ export function BeginnerPickStage({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => onSelectStrip(s.id)}
-                    className={`min-h-[32px] rounded-full px-3 py-1 text-[14px] font-semibold transition-colors duration-150 ${
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full py-1 pr-3 pl-2 text-[14px] font-semibold transition-colors duration-150 ${
                       selected
                         ? "bg-[#163300] text-[#FFFFFF]"
                         : "bg-[#F3F5F1] text-[#163300] hover:bg-[#E4E8E1]"
                     }`}
                   >
-                    {s.shortTitle}
+                    <CryptoLogo asset={s.asset} size={18} />
+                    <span>{s.shortTitle}</span>
                   </button>
                 );
               })}

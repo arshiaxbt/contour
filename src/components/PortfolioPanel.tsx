@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { ExternalLink, Loader2, Share2 } from "lucide-react";
+import { CryptoLogo, inferCryptoAsset } from "./CryptoLogo";
 import type { MarketAccount } from "@pm-amm/sdk";
 import seededManifestRaw from "../config/seeded-markets.json";
 import {
@@ -405,8 +406,9 @@ export function PortfolioPanel({
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center rounded-full border border-[#D5D8D2] bg-[#FFFFFF] px-2.5 py-0.5 text-[14px] font-semibold text-[#163300]">
-                          {coinLabel}
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D5D8D2] bg-[#FFFFFF] px-2.5 py-0.5 text-[14px] font-semibold text-[#163300]">
+                          <CryptoLogo asset={inferCryptoAsset(coinLabel)} size={18} />
+                          <span>{coinLabel}</span>
                         </span>
                         <span
                           className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[14px] font-semibold ${
@@ -570,7 +572,10 @@ export function PortfolioPanel({
                     className="rounded-[12px] bg-[#FFFFFF] px-2.5 py-2 transition-colors hover:bg-[#E2F6D5]"
                   >
                     <div className="flex items-center justify-between gap-1 text-[14px] font-medium text-[#454745]">
-                      <span>{label}</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <CryptoLogo asset={asset} size={18} />
+                        <span>{label}</span>
+                      </span>
                       <ExternalLink className="h-3 w-3 shrink-0 text-[#555953]" aria-hidden="true" />
                     </div>
                     <div className="mt-0.5 font-num text-[15px] font-bold text-[#0E0F0C]">

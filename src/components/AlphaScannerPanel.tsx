@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import type { PublicKey } from "@solana/web3.js";
 import { ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
+import { CryptoLogo } from "./CryptoLogo";
 import { solscanAccount, type SupportedAsset } from "../lib/constants";
 import type { ContourStrip, StripLegDescriptor } from "../lib/contour-strips";
 import {
@@ -68,12 +69,6 @@ function friendlyCoinName(asset: SupportedAsset): string {
   if (asset === "SOL") return "Solana";
   if (asset === "BTC") return "Bitcoin";
   return "Ethereum";
-}
-
-function coinAccentDotClass(asset: SupportedAsset): string {
-  if (asset === "SOL") return "bg-[#163300]";
-  if (asset === "BTC") return "bg-[#B45309]";
-  return "bg-[#1D4ED8]";
 }
 
 function formatFriendlyZoneTitle(
@@ -275,10 +270,7 @@ export function AlphaScannerPanel({
                 key={asset}
                 className="inline-flex min-h-[36px] items-center gap-2 rounded-full border border-[#D5D8D2] bg-[#FFFFFF] px-3.5 py-1.5 text-[14px] font-semibold text-[#163300]"
               >
-                <span
-                  className={`inline-block h-2.5 w-2.5 rounded-full ${coinAccentDotClass(asset)}`}
-                  aria-hidden="true"
-                />
+                <CryptoLogo asset={asset} size={20} />
                 <span>{friendlyCoinName(asset)}</span>
                 <span className="font-num text-[#454745]">{fmtPrice(spot, asset)}</span>
               </span>
@@ -311,12 +303,7 @@ export function AlphaScannerPanel({
                   {/* Coin Pill + Edge Badge */}
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-2 rounded-full bg-[#F3F5F1] px-3 py-1 text-[14px] font-semibold text-[#163300]">
-                      <span
-                        className={`inline-block h-2 w-2 rounded-full ${coinAccentDotClass(
-                          deal.asset,
-                        )}`}
-                        aria-hidden="true"
-                      />
+                      <CryptoLogo asset={deal.asset} size={20} />
                       <span>{deal.coinName}</span>
                     </span>
 
@@ -447,6 +434,7 @@ export function AlphaScannerPanel({
                     >
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-2">
+                          <CryptoLogo asset={strip.asset} size={20} />
                           <span className="font-semibold text-[#0E0F0C]">
                             {friendlyCoinName(strip.asset)} ({strip.expiryLabel})
                           </span>

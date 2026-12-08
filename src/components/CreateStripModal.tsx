@@ -5,6 +5,7 @@ import { useUnifiedWallet } from "../context/WalletContext";
 import { DEVNET_USDC_MINT, type SupportedAsset } from "../lib/constants";
 import { buildContourStripNames } from "../lib/contour-strips";
 import type { PythOnChainPrice } from "../lib/pyth-onchain";
+import { CryptoLogo } from "./CryptoLogo";
 
 export interface CreateStripModalProps {
   open: boolean;
@@ -222,8 +223,9 @@ export function CreateStripModal({
                   onChange={() => setAsset(c.id)}
                   className="peer sr-only"
                 />
-                <span className="flex h-12 cursor-pointer select-none items-center justify-center rounded-full border border-[#D5D8D2] bg-white text-[15px] font-semibold text-[#454745] transition-[background-color,border-color,color,transform] duration-150 hover:border-[#B9BDB5] active:scale-[0.97] peer-checked:border-[#163300] peer-checked:bg-[#E2F6D5] peer-checked:text-[#163300] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#163300]">
-                  {c.name}
+                <span className="flex h-12 cursor-pointer select-none items-center justify-center gap-2 rounded-full border border-[#D5D8D2] bg-white text-[15px] font-semibold text-[#454745] transition-[background-color,border-color,color,transform] duration-150 hover:border-[#B9BDB5] active:scale-[0.97] peer-checked:border-[#163300] peer-checked:bg-[#E2F6D5] peer-checked:text-[#163300] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#163300]">
+                  <CryptoLogo asset={c.id} size={20} />
+                  <span>{c.name}</span>
                 </span>
               </label>
             ))}

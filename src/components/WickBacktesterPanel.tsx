@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, ShieldCheck } from "lucide-react";
+import { CryptoLogo } from "./CryptoLogo";
 import type { SupportedAsset } from "../lib/constants";
 import {
   doesLegResolveYesAtPrice,
@@ -118,12 +119,6 @@ function friendlyCoinName(asset: SupportedAsset): string {
   if (asset === "SOL") return "Solana";
   if (asset === "BTC") return "Bitcoin";
   return "Ethereum";
-}
-
-function coinDotColor(asset: SupportedAsset): string {
-  if (asset === "SOL") return "bg-[#163300]";
-  if (asset === "BTC") return "bg-[#B45309]";
-  return "bg-[#1D4ED8]";
 }
 
 type FetchCandlesV4Fn = (
@@ -1024,18 +1019,13 @@ export function WickBacktesterPanel({
                   type="button"
                   aria-pressed={active}
                   onClick={() => handleSelectCoin(coin)}
-                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3.5 text-[14px] font-semibold transition-colors ${
+                  className={`inline-flex min-h-[36px] items-center gap-2 rounded-full px-3.5 text-[14px] font-semibold transition-colors ${
                     active
                       ? "bg-[#163300] text-[#FFFFFF]"
                       : "text-[#163300] hover:bg-[#F3F5F1]"
                   }`}
                 >
-                  <span
-                    className={`inline-block h-2 w-2 rounded-full ${
-                      active ? "bg-[#9FE870]" : coinDotColor(coin)
-                    }`}
-                    aria-hidden="true"
-                  />
+                  <CryptoLogo asset={coin} size={18} />
                   <span>{friendlyCoinName(coin)}</span>
                 </button>
               );

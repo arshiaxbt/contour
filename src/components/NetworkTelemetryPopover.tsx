@@ -4,6 +4,7 @@ import { PYTH_DEVNET_FEEDS, type SupportedAsset } from "../lib/constants";
 import { fmtPrice } from "../lib/number-format";
 import type { PythOnChainPrice } from "../lib/pyth-onchain";
 import { redactRpcSecrets } from "../lib/rpc-router";
+import { CryptoLogo } from "./CryptoLogo";
 
 export type TelemetryKeySource = "env" | "override" | "none";
 
@@ -444,15 +445,22 @@ export function NetworkTelemetryPopover({
       </ul>
 
       {/* Live prices */}
-      <h3 className="mt-4 text-[15px] font-bold text-[#163300]">
-        Live prices <span className="font-semibold text-[#454745]">(Pyth, {wsConnected ? "streaming" : "every 20s"})</span>
-      </h3>
+      <div className="mt-4 flex items-center justify-between gap-2">
+        <h3 className="text-[15px] font-bold text-[#163300]">Live prices</h3>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F5F1] px-2.5 py-1 text-[14px] font-semibold text-[#163300]">
+          <CryptoLogo asset="PYTH" size={18} />
+          <span>Pyth ({wsConnected ? "streaming" : "every 20s"})</span>
+        </span>
+      </div>
       <ul className="mt-2 divide-y divide-[#D5D8D2] rounded-[16px] bg-[#F3F5F1] px-4">
         {(["SOL", "BTC", "ETH"] as const).map((asset) => {
           const feed = pythPrices[asset];
           return (
             <li key={asset} className="flex items-center justify-between py-2.5">
-              <span className="text-[15px] font-semibold text-[#163300]">{ASSET_NAMES[asset]}</span>
+              <span className="inline-flex items-center gap-2 text-[15px] font-semibold text-[#163300]">
+                <CryptoLogo asset={asset} size={20} />
+                <span>{ASSET_NAMES[asset]}</span>
+              </span>
               <span className="flex items-baseline gap-3">
                 <span className="font-display text-[16px] font-extrabold text-[#0E0F0C]">
                   {fmtPrice(feed?.price ?? null, asset)}
