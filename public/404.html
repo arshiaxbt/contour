@@ -1,10 +1,27 @@
 <!doctype html>
-<html lang="en" class="dark" style="color-scheme: dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0B0D11" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#E8EBE6" />
     <title>Contour — Redirecting…</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        margin: 0;
+        background: #e8ebe6;
+        color: #0e0f0c;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #0f1410;
+          color: #f2f5f0;
+        }
+      }
+    </style>
     <script>
       (function () {
         var l = window.location;
@@ -20,5 +37,5 @@
       })();
     </script>
   </head>
-  <body style="background:#0B0D11;color:#F3F5F8"></body>
+  <body></body>
 </html>

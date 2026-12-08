@@ -51,6 +51,7 @@ const CWV_BUDGETS = {
 
 const REQUIRED_FEATURES = [
   "welcomeOnboardingModal",
+  "darkModeAndThemePicker",
   "beginnerPickCards",
   "liveWinMapMotion",
   "proModeSwitch",
@@ -245,7 +246,12 @@ async function runA11yAudit(page, surfaceName, isMobile = false) {
       }
       if (!document.querySelector("main")) globalIssues.push("Missing <main> landmark");
 
-      if (luminance(rootBg) < 0.65) {
+      const activeTheme = document.documentElement.dataset.theme || "light";
+      if (activeTheme === "dark") {
+        if (luminance(rootBg) > 0.06) {
+          globalIssues.push(`Root canvas is not Forest-Obsidian Dark (#0F1410 expected, got rgb(${rootBg.slice(0, 3).join(",")}))`);
+        }
+      } else if (luminance(rootBg) < 0.65) {
         globalIssues.push(`Root canvas is not Wise Light (#E8EBE6 expected, got rgb(${rootBg.slice(0, 3).join(",")}))`);
       }
 
@@ -376,7 +382,13 @@ async function runA11yAudit(page, surfaceName, isMobile = false) {
       const tinyText = [];
       let minFontSizePx = Infinity;
 
-      const candidates = document.querySelectorAll("button, a, label, th, td, h1, h2, h3, span, p, div");
+      const activeModal = Array.from(
+        document.querySelectorAll('[role="dialog"][aria-modal="true"], dialog[open]'),
+      ).find((dlg) => isVisible(dlg));
+
+      const candidates = (activeModal || document).querySelectorAll(
+        "button, a, label, th, td, h1, h2, h3, span, p, div",
+      );
       for (const el of candidates) {
         if (
           !isVisible(el) ||
@@ -652,7 +664,40 @@ try {
 
     const pickProCard = page.getByTestId("welcome-pick-pro").first();
     const pickSimpleCard = page.getByTestId("welcome-pick-simple").first();
+    const acctWalletCard = page.getByTestId("welcome-account-wallet").first();
+    const acctDemoCard = page.getByTestId("welcome-account-demo").first();
+    const themeDarkBtn = page.getByTestId("welcome-theme-dark").first();
+    const themeLightBtn = page.getByTestId("welcome-theme-light").first();
+    const themeSystemBtn = page.getByTestId("welcome-theme-system").first();
     const startBtn = page.getByTestId("welcome-start-btn").first();
+
+    // Test Theme Picker inside Welcome Modal (Dark -> Light -> System)
+    await themeDarkBtn.click();
+    await page.waitForTimeout(260);
+    if ((await page.evaluate(() => document.documentElement.dataset.theme)) !== "dark") {
+      throw new Error("Clicking welcome-theme-dark did not switch data-theme to dark");
+    }
+    report.a11y.push(await runA11yAudit(page, "desktop-welcome-modal-dark", false));
+
+    await themeLightBtn.click();
+    await page.waitForTimeout(260);
+    if ((await page.evaluate(() => document.documentElement.dataset.theme)) !== "light") {
+      throw new Error("Clicking welcome-theme-light did not switch data-theme to light");
+    }
+    await themeSystemBtn.click();
+    await page.waitForTimeout(100);
+
+    // Test Account Picker inside Welcome Modal (Wallet -> Demo)
+    await acctWalletCard.click();
+    await page.waitForTimeout(100);
+    if ((await acctWalletCard.getAttribute("aria-pressed")) !== "true") {
+      throw new Error("Clicking welcome-account-wallet did not set aria-pressed=true");
+    }
+    await acctDemoCard.click();
+    await page.waitForTimeout(100);
+    if ((await acctDemoCard.getAttribute("aria-pressed")) !== "true") {
+      throw new Error("Clicking welcome-account-demo did not set aria-pressed=true");
+    }
 
     await pickProCard.click();
     await page.waitForTimeout(120);
@@ -1312,11 +1357,20 @@ try {
         Boolean(document.querySelector('[data-testid="pm-amm-global-tape"]')) ||
         /active picks|recent solana activity|my picks/i.test(mainTxt);
       const lpBadge = document.querySelector('[data-testid="live-lp-position-badge"]');
+      const lpBadgeText = (lpBadge?.textContent || "").trim();
       const hasEarnPool = Boolean(lpBadge) || /earn pool fees|add funds|pool snapshot/i.test(mainTxt);
+      const hasAlwaysVisibleCurve = Array.from(
+        document.querySelectorAll('section[aria-label="Earn pool fees"] svg'),
+      ).some((s) => {
+        const r = s.getBoundingClientRect();
+        return r.width > 180 && r.height > 90;
+      });
       return {
         hasTapeOrPicks,
         hasEarnPool,
-        lpBadgeText: (lpBadge?.textContent || "").trim(),
+        hasAlwaysVisibleCurve,
+        hasDuplicateWithdrawInBadge: /\bwithdraw\b/i.test(lpBadgeText),
+        lpBadgeText,
       };
     });
 
@@ -1324,9 +1378,24 @@ try {
       ? { status: "passed" }
       : { status: "failed", reason: "My Picks view missing Active picks / Recent Solana activity cards" };
 
-    report.features.liquidityLvr = picksDiag.hasEarnPool
-      ? { status: "passed", lpBadge: picksDiag.lpBadgeText }
-      : { status: "failed", reason: "Earn pool fees (QuantLabPanel) section not rendered in My Picks" };
+    if (!picksDiag.hasEarnPool) {
+      report.features.liquidityLvr = {
+        status: "failed",
+        reason: "Earn pool fees (QuantLabPanel) section not rendered in My Picks",
+      };
+    } else if (picksDiag.hasDuplicateWithdrawInBadge) {
+      report.features.liquidityLvr = {
+        status: "failed",
+        reason: `Pool share badge still has duplicate "Withdraw" word: "${picksDiag.lpBadgeText}"`,
+      };
+    } else if (!picksDiag.hasAlwaysVisibleCurve) {
+      report.features.liquidityLvr = {
+        status: "failed",
+        reason: "Pool protection curve SVG is hidden instead of always visible",
+      };
+    } else {
+      report.features.liquidityLvr = { status: "passed", lpBadge: picksDiag.lpBadgeText };
+    }
 
     // Test WAI-ARIA roving ArrowRight / Home on QuantLabPanel (or any visible >=2-tab tablist)
     const tablists = page.locator('[role="tablist"]');
@@ -1404,6 +1473,7 @@ try {
       await navGuide.click();
       const guidePanel = page.getByTestId("guide-panel").first();
       await guidePanel.waitFor({ state: "visible", timeout: 6_000 });
+      await page.getByTestId("guide-about-section").first().waitFor({ state: "visible", timeout: 4_000 });
       await page.waitForTimeout(350);
 
       const hasPythLogo = await page.evaluate(() =>
@@ -1720,6 +1790,52 @@ try {
       reason: err.message,
     };
     await page.keyboard.press("Escape").catch(() => {});
+  }
+
+  // 12. Forest-Obsidian Dark Mode + Header Theme Toggle (`darkModeAndThemePicker`)
+  try {
+    const themeToggle = await firstVisible(page, [page.getByTestId("theme-mode-toggle")]);
+    if (!themeToggle) {
+      throw new Error('Missing header [data-testid="theme-mode-toggle"] button');
+    }
+    // Cycle until data-theme === "dark" (at most 3 clicks across system/light/dark)
+    let reachedDark = false;
+    for (let k = 0; k < 3; k++) {
+      await themeToggle.click();
+      await page.waitForTimeout(160);
+      if ((await page.evaluate(() => document.documentElement.dataset.theme)) === "dark") {
+        reachedDark = true;
+        break;
+      }
+    }
+    if (!reachedDark) {
+      throw new Error("Clicking theme-mode-toggle did not reach data-theme=dark");
+    }
+
+    await snap("19-dark-pick-beginner.png", false, "v7-10-dark-pick.png");
+    report.a11y.push(await runA11yAudit(page, "desktop-dark-pick-beginner", false));
+
+    const proSwDark = await firstVisible(page, [page.getByTestId("pro-mode-switch")]);
+    if (proSwDark) {
+      await proSwDark.click();
+      await page.getByTestId("payoff-svg").first().waitFor({ state: "visible", timeout: 4_000 });
+      await page.waitForTimeout(260);
+      await snap("20-dark-pick-pro.png", true, "v7-11-dark-pro.png", true);
+      report.a11y.push(await runA11yAudit(page, "desktop-dark-pick-pro", false));
+      await proSwDark.click();
+      await page.waitForTimeout(160);
+    }
+
+    // Cycle back to light/system
+    for (let k = 0; k < 3; k++) {
+      if ((await page.evaluate(() => document.documentElement.dataset.theme)) === "light") break;
+      await themeToggle.click();
+      await page.waitForTimeout(120);
+    }
+
+    report.features.darkModeAndThemePicker = { status: "passed" };
+  } catch (err) {
+    report.features.darkModeAndThemePicker = { status: "failed", reason: err.message };
   }
 
   report.coreWebVitals.postInteractionCls = await page.evaluate(() =>

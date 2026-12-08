@@ -1,0 +1,23 @@
+{
+  "name": "Contour — Zero-Liquidation Crypto Price Picks",
+  "short_name": "Contour",
+  "description": "Pick where Solana, Bitcoin, or Ethereum lands next — clear payouts, instant cash-out, and zero forced liquidations on Solana.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#E8EBE6",
+  "theme_color": "#9FE870",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}

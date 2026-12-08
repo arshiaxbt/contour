@@ -48,7 +48,7 @@ jobs:
           VITE_ORBITFLARE_API_KEY: ${{ secrets.VITE_ORBITFLARE_API_KEY || '' }}
         run: npm run build
 
-      - name: Ensure SPA 404.html fallback and verify relative asset URLs
+      - name: Ensure SPA 404.html fallback and verify custom-domain static assets
         run: |
           if [ ! -f dist/404.html ]; then
             cp dist/index.html dist/404.html
@@ -56,6 +56,10 @@ jobs:
           grep -q 'src="./assets/' dist/index.html
           ! grep -q 'DM+Sans' dist/assets/*.css
           test -f dist/404.html
+          test -f dist/og-card.png
+          test -f dist/apple-touch-icon.png
+          test -f dist/manifest.webmanifest
+          test -f dist/robots.txt
           ls -lh dist dist/assets
 
       - name: Upload GitHub Pages artifact

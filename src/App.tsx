@@ -5,6 +5,7 @@ import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { mapAnchorError, type GroupMarketAccount, type MarketAccount } from "@pm-amm/sdk";
 import { X } from "lucide-react";
 import { useUnifiedWallet } from "./context/WalletContext";
+import { useTheme } from "./context/ThemeContext";
 import {
   CURATED_DEVNET_STRIPS,
   VERIFIED_RESOLVED_DEVNET_MARKETS,
@@ -238,6 +239,7 @@ function parseInitialUrlState() {
 
 export function App() {
   const wallet = useUnifiedWallet();
+  const { resolvedTheme } = useTheme();
   const initialUrl = useMemo(() => parseInitialUrlState(), []);
   const pendingUrlWeightsRef = useRef<LegAllocationInput[] | null>(initialUrl.weights);
   const mainRef = useRef<HTMLElement | null>(null);
@@ -261,6 +263,7 @@ export function App() {
       void import("./components/CommandPaletteModal");
       void import("./components/PayoffContourCanvas");
       void import("./components/LivePriceStripChart");
+      void import("./components/CreateStripModal");
     }, 2600);
     return () => window.clearTimeout(timer);
   }, []);
@@ -366,6 +369,10 @@ export function App() {
     }
   });
   const [toasterReady, setToasterReady] = useState(false);
+  const [walletModalRequest, setWalletModalRequest] = useState<{
+    nonce: number;
+    section: "demo" | "browser";
+  } | null>(null);
   const [politeAnnouncement, setPoliteAnnouncement] = useState("");
 
   const runWithViewTransition = useCallback((updateFn: () => void, afterFocus?: () => void) => {
@@ -1428,14 +1435,14 @@ export function App() {
         activeNav === "picks") && (
         <Suspense fallback={null}>
           <LazyToaster
-            theme="light"
+            theme={resolvedTheme}
             position="bottom-right"
             toastOptions={{
               style: {
-                background: "#FFFFFF",
-                border: "1px solid #D5D8D2",
+                background: resolvedTheme === "dark" ? "#161D17" : "#FFFFFF",
+                border: resolvedTheme === "dark" ? "1px solid #2A372C" : "1px solid #D5D8D2",
                 borderRadius: "16px",
-                color: "#0E0F0C",
+                color: resolvedTheme === "dark" ? "#F2F5F0" : "#0E0F0C",
                 fontFamily: "Inter, sans-serif",
                 fontSize: "14px",
               },
@@ -1466,6 +1473,7 @@ export function App() {
         activePicksCount={onChainPositions.length}
         onOpenShareCard={openStrategyShareCard}
         onOpenWelcome={() => setWelcomeOpen(true)}
+        walletModalRequest={walletModalRequest}
         workspaceMode={proMode ? "pro" : "express"}
         onToggleWorkspaceMode={handleToggleProMode}
         onChangeWorkspaceMode={(mode) => {
@@ -1737,6 +1745,16 @@ export function App() {
             setProMode(wantPro);
             setPoliteAnnouncement(wantPro ? "Started in Pro view" : "Started in Simple view");
           });
+        }}
+        onSelectAccount={(choice) => {
+          if (choice === "wallet") {
+            setWalletModalRequest((prev) => ({
+              nonce: (prev?.nonce ?? 0) + 1,
+              section: "browser",
+            }));
+          } else if (wallet.mode !== "burner") {
+            wallet.loadFundedDemoWallet();
+          }
         }}
         onClose={() => setWelcomeOpen(false)}
       />

@@ -28,10 +28,10 @@ Follow [`DESIGN.md`](DESIGN.md) and all installed skills under `.agents/skills/`
   - Clean `72px` header with plain-English pill navigation (`Pick`, `Deals`, `1v1`, `Safety`, `My Picks`), subtle `Pro` switch (`role="switch"`), `⌘K` search, and unified Balance/Wallet pill.
   - Default `Pick` view asks one clear human question (*"Where will Solana land this Friday?"*), offers 1-line starter pills (`Big move · 2.18x`, `Stays calm · 1.85x`, `Goes up · 1.96x`, `Drops · 2.12x`), four minimal 3-element tappable Price-Zone Cards, the interactive **`LiveWinMapMotion`** graphic, and the focused Wise *"You put in -> You get back"* conversion calculator ticket (`Lock in $25`).
   - Optional `Pro` mode smoothly expands the interactive Payoff Curve / 2D Heatmap, `Equalize` + `Best Edge` optimizers, live Pyth candle strip, and Solana CU X-Ray without intimidating first-time users.
-- **Wise Neo-Consumer Light Palette (WCAG 2.1 AA `>= 4.5:1` Verified)**:
-  - Sage Mist canvas `#E8EBE6`, whisper sage well `#F3F5F1`, crisp white card `#FFFFFF`, hairlines `#D5D8D2` / `#B9BDB5`.
-  - Deep Forest `#163300` headlines & active rings, primary carbon ink `#0E0F0C`, secondary ink `#454745` (`>= 7.4:1`), tertiary ink `#555953` (`>= 5.6:1`).
-  - Vivid Wise Lime `#9FE870` (`#163300` dark forest text = `10.0:1` AAA) for primary CTA & active stake/win zones; Pale Lime `#E2F6D5` for selected zone cards; Deep Emerald `#054D28` on `#DCF5E4` for net profit.
+- **Wise Neo-Consumer Light & Forest-Obsidian Dark Palettes (`Light · Dark · System`, WCAG 2.1 AA `>= 4.5:1` Verified)**:
+  - Light (`[data-theme="light"]`): Sage Mist canvas `#E8EBE6`, whisper sage well `#F3F5F1`, crisp white card `#FFFFFF`, hairlines `#D5D8D2` / `#B9BDB5`, Deep Forest `#163300` headlines & active rings, primary carbon ink `#0E0F0C`, secondary ink `#454745` (`>= 7.4:1`), tertiary ink `#555953` (`>= 5.6:1`).
+  - Dark (`[data-theme="dark"]`): Forest-Obsidian canvas `#0F1410`, elevated forest card `#161D17` (`#2A372C` hairline), inset well `#1E2720`, selected zone wash `#1C3118` (`#9FE870` ring), primary ink `#F2F5F0` / `#EAF4E4` (`>= 10.8:1`), supporting ink `#B8C5BA` / `#A3B2A5` (`>= 5.5:1`).
+  - Vivid Wise Lime `#9FE870` (`#163300` dark forest text = `10.0:1` AAA in both Light & Dark) for primary CTA & active stake/win zones.
 - **Typography & Micro-Copy Restraint**:
   - `Inter Tight` (`700`–`900`, `tabular-nums`) for wordmark, display headlines, zone ranges, and big payout numerals; `Inter` (`500`–`600`, `tabular-nums`, `>= 14px`) for labels and controls. Zero monospace in consumer views; zero paragraphs where 2–4 words or a visual meter work.
 - **Purposeful 120Hz Motion & Accessibility (`emil-design-eng`, `modern-web-guidance`, `a11y-debugging`)**:

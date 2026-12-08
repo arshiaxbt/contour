@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { WalletReadyState, type WalletName } from "@solana/wallet-adapter-base";
 import { useWallet, type Wallet as AdapterWalletEntry } from "@solana/wallet-adapter-react";
-import { Check, ChevronDown, Copy, ExternalLink, LogOut, X } from "lucide-react";
+import { Check, ChevronDown, Copy, ExternalLink, LogOut, Monitor, Moon, Sun, X } from "lucide-react";
+import { useTheme, type ThemePreference } from "../context/ThemeContext";
 import { useUnifiedWallet } from "../context/WalletContext";
 import { DEVNET_USDC_MINT, shortenAddr, solscanAccount } from "../lib/constants";
 import { clampNegZero } from "../lib/number-format";
@@ -12,9 +13,20 @@ export interface HeadlessWalletModalProps {
   open: boolean;
   onClose: () => void;
   triggerRef?: React.RefObject<HTMLElement | null>;
+  initialSection?: "demo" | "browser";
 }
 
 type ModalSection = "demo" | "browser";
+
+const WALLET_THEME_OPTIONS: ReadonlyArray<{
+  id: ThemePreference;
+  label: string;
+  Icon: typeof Sun;
+}> = [
+  { id: "light", label: "Light", Icon: Sun },
+  { id: "dark", label: "Dark", Icon: Moon },
+  { id: "system", label: "System", Icon: Monitor },
+];
 
 const FUNDED_DEMO_PUBKEY = "HqaBodJpCgBEAUAZngpsZiBHfa3q5ZfXfL5HypdHmMfR";
 
@@ -53,13 +65,18 @@ function fmtDollars(val: number | null | undefined, decimals = 0): string {
   })}`;
 }
 
-export function HeadlessWalletModal({ open, onClose, triggerRef }: HeadlessWalletModalProps) {
+export function HeadlessWalletModal({
+  open,
+  onClose,
+  triggerRef,
+  initialSection,
+}: HeadlessWalletModalProps) {
   const unified = useUnifiedWallet();
-  const { wallets, wallet, select, connect, disconnect, connected, connecting, publicKey } =
-    useWallet();
+  const { themePreference, setThemePreference } = useTheme();
+  const { wallets, wallet, select, connect, disconnect, connected, connecting } = useWallet();
 
   const [section, setSection] = useState<ModalSection>(() =>
-    unified.mode === "adapter" && connected ? "browser" : "demo",
+    initialSection ?? (unified.mode === "adapter" && connected ? "browser" : "demo"),
   );
   const [copiedKey, setCopiedKey] = useState(false);
   const [faucetStatus, setFaucetStatus] = useState<string | null>(null);
@@ -88,6 +105,12 @@ export function HeadlessWalletModal({ open, onClose, triggerRef }: HeadlessWalle
       if (faucetTimerRef.current !== null) window.clearTimeout(faucetTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (open && initialSection) {
+      setSection(initialSection);
+    }
+  }, [open, initialSection]);
 
   // Focus capture, initial focus, cyclic Tab trap, Escape close, and focus restoration.
   // Depends only on [open] so live balance/price re-renders never steal focus.
@@ -571,19 +594,60 @@ export function HeadlessWalletModal({ open, onClose, triggerRef }: HeadlessWalle
             )}
 
             {connected && (
-              <button
-                type="button"
-                onClick={() => {
-                  void disconnect().finally(() => unified.setMode("burner"));
-                }}
-                className="mt-1 inline-flex h-10 items-center gap-2 rounded-full px-3 text-[14px] font-semibold text-[#A72027] hover:bg-[#FCE8E9]"
-              >
-                <LogOut className="h-4 w-4" aria-hidden="true" />
-                Disconnect
-              </button>
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  disabled={faucetPending}
+                  onClick={() => void handleFaucet()}
+                  className="h-11 w-full rounded-full bg-white text-[15px] font-bold text-[#163300] shadow-[inset_0_0_0_2px_#163300] transition-colors hover:bg-[#F3F5F1] disabled:opacity-60"
+                >
+                  <span aria-live="polite">{faucetStatus ?? "Free test funds"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    void disconnect().finally(() => unified.setMode("burner"));
+                  }}
+                  className="inline-flex h-10 items-center gap-2 rounded-full px-3 text-[14px] font-semibold text-[#A72027] hover:bg-[#FCE8E9]"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                  Disconnect
+                </button>
+              </div>
             )}
           </div>
         )}
+
+        {/* Compact 1-row Theme bar (Light | Dark | System) */}
+        <div className="mt-5 flex items-center justify-between gap-2 border-t border-[#D5D8D2] pt-4">
+          <span className="text-[14px] font-semibold text-[#454745]">Theme</span>
+          <div
+            role="group"
+            aria-label="Theme"
+            className="inline-flex items-center gap-0.5 rounded-full bg-[#F3F5F1] p-1"
+          >
+            {WALLET_THEME_OPTIONS.map(({ id, label, Icon }) => {
+              const active = themePreference === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setThemePreference(id)}
+                  className={`inline-flex min-h-[32px] items-center gap-1 rounded-full px-2.5 text-[14px] font-bold transition-colors duration-150 ${
+                    active
+                      ? "bg-[#163300] text-white"
+                      : "text-[#454745] hover:text-[#163300]"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
     </div>,
     document.body,

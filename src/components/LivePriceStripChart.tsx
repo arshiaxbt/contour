@@ -13,6 +13,7 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import { ExternalLink } from "lucide-react";
+import { useTheme } from "../context/ThemeContext";
 import { PYTH_DEVNET_FEEDS, solscanAccount } from "../lib/constants";
 import type { ContourStrip, StripLegDescriptor } from "../lib/contour-strips";
 import { clampNegZero, fmtPrice } from "../lib/number-format";
@@ -49,6 +50,53 @@ export interface LivePriceStripChartProps {
 }
 
 const TIMEFRAMES: readonly CandleInterval[] = ["1m", "5m", "15m", "1h"];
+
+function buildChartThemeOptions(dark: boolean) {
+  return {
+    layout: {
+      background: { type: ColorType.Solid, color: dark ? "#161D17" : "#FFFFFF" },
+      textColor: dark ? "#B8C5BA" : "#454745",
+      fontFamily: "Inter, -apple-system, BlinkMacSystemFont, sans-serif",
+      fontSize: 11,
+      attributionLogo: false,
+    },
+    grid: {
+      vertLines: { color: dark ? "#1F2921" : "#EEF0EC" },
+      horzLines: { color: dark ? "#1F2921" : "#EEF0EC" },
+    },
+    crosshair: {
+      mode: CrosshairMode.Normal,
+      vertLine: {
+        color: dark ? "#58705B" : "#8D9389",
+        width: 1 as const,
+        style: LineStyle.Dashed,
+        labelBackgroundColor: dark ? "#244A12" : "#163300",
+      },
+      horzLine: {
+        color: dark ? "#58705B" : "#8D9389",
+        width: 1 as const,
+        style: LineStyle.Dashed,
+        labelBackgroundColor: dark ? "#244A12" : "#163300",
+      },
+    },
+    rightPriceScale: {
+      borderColor: dark ? "#2A372C" : "#D5D8D2",
+      scaleMargins: { top: 0.08, bottom: 0.2 },
+    },
+    timeScale: {
+      borderColor: dark ? "#2A372C" : "#D5D8D2",
+    },
+  };
+}
+
+function buildCandleSeriesColors(dark: boolean) {
+  return {
+    upColor: dark ? "#7CE8A8" : "#1F7A34",
+    downColor: dark ? "#FF8E96" : "#A72027",
+    wickUpColor: dark ? "#7CE8A8" : "#1F7A34",
+    wickDownColor: dark ? "#FF8E96" : "#A72027",
+  };
+}
 
 function formatCountdownCompact(endTs: number, nowTs: number): string {
   const diff = Math.max(endTs - nowTs, 0);
@@ -113,6 +161,11 @@ export function LivePriceStripChart({
   onClickBand,
   onSelectDepthSize,
 }: LivePriceStripChartProps) {
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
+  const isDarkRef = useRef(isDark);
+  isDarkRef.current = isDark;
+
   const containerRef = useRef<HTMLDivElement>(null);
   const tfGroupRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -174,41 +227,13 @@ export function LivePriceStripChart({
     framedKeyRef.current = "";
     setIsCompactChart(initialCompact);
 
+    const themeOpts = buildChartThemeOptions(isDarkRef.current);
     const chart = createChart(el, {
       width: initialWidth,
       height: initialHeight,
-      layout: {
-        background: { type: ColorType.Solid, color: "#FFFFFF" },
-        textColor: "#454745",
-        fontFamily: "Inter, -apple-system, BlinkMacSystemFont, sans-serif",
-        fontSize: 11,
-        attributionLogo: false,
-      },
-      grid: {
-        vertLines: { color: "#EEF0EC" },
-        horzLines: { color: "#EEF0EC" },
-      },
-      crosshair: {
-        mode: CrosshairMode.Normal,
-        vertLine: {
-          color: "#8D9389",
-          width: 1,
-          style: LineStyle.Dashed,
-          labelBackgroundColor: "#163300",
-        },
-        horzLine: {
-          color: "#8D9389",
-          width: 1,
-          style: LineStyle.Dashed,
-          labelBackgroundColor: "#163300",
-        },
-      },
-      rightPriceScale: {
-        borderColor: "#D5D8D2",
-        scaleMargins: { top: 0.08, bottom: 0.2 },
-      },
+      ...themeOpts,
       timeScale: {
-        borderColor: "#D5D8D2",
+        ...themeOpts.timeScale,
         timeVisible: true,
         secondsVisible: false,
         fixLeftEdge: true,
@@ -219,10 +244,7 @@ export function LivePriceStripChart({
     });
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: "#1F7A34",
-      downColor: "#A72027",
-      wickUpColor: "#1F7A34",
-      wickDownColor: "#A72027",
+      ...buildCandleSeriesColors(isDarkRef.current),
       borderVisible: false,
       priceFormat: {
         type: "price",
@@ -307,6 +329,12 @@ export function LivePriceStripChart({
     };
   }, [dec]);
 
+  // 0ms live Light <-> Dark theme update on TradingView lightweight-charts v5 canvas
+  useEffect(() => {
+    chartRef.current?.applyOptions(buildChartThemeOptions(isDark));
+    candleSeriesRef.current?.applyOptions(buildCandleSeriesColors(isDark));
+  }, [isDark]);
+
   // Feed candles & volume into TradingView v5 canvas
   useEffect(() => {
     const cSeries = candleSeriesRef.current;
@@ -331,7 +359,14 @@ export function LivePriceStripChart({
     const volBars: HistogramData<UTCTimestamp>[] = sorted.map((c) => ({
       time: c.time as UTCTimestamp,
       value: c.volume,
-      color: c.close >= c.open ? "rgba(31, 122, 52, 0.20)" : "rgba(167, 32, 39, 0.18)",
+      color:
+        c.close >= c.open
+          ? isDark
+            ? "rgba(124, 232, 168, 0.22)"
+            : "rgba(31, 122, 52, 0.20)"
+          : isDark
+            ? "rgba(255, 142, 150, 0.20)"
+            : "rgba(167, 32, 39, 0.18)",
     }));
     vSeries.setData(volBars);
 
@@ -349,7 +384,7 @@ export function LivePriceStripChart({
         to: sorted.length + (compact ? 5 : 11),
       });
     }
-  }, [candles, strip?.id, interval]);
+  }, [candles, strip?.id, interval, isDark]);
 
   // Live Pyth Spot line + Strike Threshold lines + Custom Canvas Profit/Loss Bands & Volatility Cone
   useEffect(() => {
@@ -367,7 +402,7 @@ export function LivePriceStripChart({
       priceLinesRef.current.push(
         series.createPriceLine({
           price: spot,
-          color: "#1D4ED8",
+          color: isDark ? "#8AB4FF" : "#1D4ED8",
           lineWidth: 1,
           lineStyle: LineStyle.Solid,
           axisLabelVisible: true,
@@ -381,7 +416,7 @@ export function LivePriceStripChart({
       priceLinesRef.current.push(
         series.createPriceLine({
           price: th,
-          color: "#8D9389",
+          color: isDark ? "#58705B" : "#8D9389",
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
@@ -407,8 +442,12 @@ export function LivePriceStripChart({
               minPrice: minP,
               maxPrice: maxP,
               fillColor: runProfit
-                ? "rgba(159, 232, 112, 0.22)"
-                : "rgba(252, 232, 233, 0.42)",
+                ? isDark
+                  ? "rgba(159, 232, 112, 0.12)"
+                  : "rgba(159, 232, 112, 0.22)"
+                : isDark
+                  ? "rgba(255, 142, 150, 0.085)"
+                  : "rgba(252, 232, 233, 0.42)",
             });
           }
           runStart = i;
@@ -422,7 +461,7 @@ export function LivePriceStripChart({
           maxPrice: be,
           fillColor: "transparent",
           borderPrice: be,
-          borderColor: "#1F7A34",
+          borderColor: isDark ? "#238636" : "#1F7A34",
           borderStyle: LineStyle.Dotted,
           axisLabel: "BE",
         });
@@ -452,6 +491,7 @@ export function LivePriceStripChart({
     showCone,
     isCompactChart,
     candles.length,
+    isDark,
   ]);
 
   const handleTimeframeKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentIdx: number) => {
@@ -595,8 +635,12 @@ export function LivePriceStripChart({
                       const zoneRange = formatLadderZoneRange(leg, strip);
                       const activeBorderClass = active
                         ? alloc?.side === "no"
-                          ? "border-l-[3px] border-l-[#A72027]"
-                          : "border-l-[3px] border-l-[#1F7A34]"
+                          ? isDark
+                            ? "border-l-[3px] border-l-[#FF8E96]"
+                            : "border-l-[3px] border-l-[#A72027]"
+                          : isDark
+                            ? "border-l-[3px] border-l-[#9FE870]"
+                            : "border-l-[3px] border-l-[#1F7A34]"
                         : "border-l-[3px] border-l-transparent";
 
                       return (
@@ -608,11 +652,19 @@ export function LivePriceStripChart({
                           onFocus={() => setFocusedLegIdx(leg.index)}
                           className={`relative flex w-full flex-col justify-center gap-0.5 px-3 py-2 text-left transition-colors ${activeBorderClass} ${
                             active ? "bg-[#E2F6D5]" : "bg-[#F3F5F1] hover:bg-[#E4E8E1]"
-                          } ${isFocused ? "ring-1 ring-inset ring-[#163300]/35" : ""}`}
+                          } ${
+                            isFocused
+                              ? isDark
+                                ? "ring-1 ring-inset ring-[#9FE870]/45"
+                                : "ring-1 ring-inset ring-[#163300]/35"
+                              : ""
+                          }`}
                           title="Click to cycle allocation weight; Shift+Click to flip Yes/No"
                         >
                           <div
-                            className="pointer-events-none absolute inset-y-0 right-0 bg-[#163300]/[0.05]"
+                            className={`pointer-events-none absolute inset-y-0 right-0 ${
+                              isDark ? "bg-[#9FE870]/[0.08]" : "bg-[#163300]/[0.05]"
+                            }`}
                             style={{ width: `${Math.min(pct, 100)}%` }}
                           />
                           {/* Line 1: Unclipped Zone Range + Right-Aligned Odds % */}
@@ -621,7 +673,11 @@ export function LivePriceStripChart({
                               {active && (
                                 <span
                                   className={`h-2 w-2 shrink-0 rounded-full ${
-                                    alloc?.side === "no" ? "bg-[#A72027]" : "bg-[#163300]"
+                                    alloc?.side === "no"
+                                      ? isDark
+                                        ? "bg-[#FF8E96]"
+                                        : "bg-[#A72027]"
+                                      : "bg-[#163300]"
                                   }`}
                                 />
                               )}

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { useUnifiedWallet } from "../context/WalletContext";
@@ -119,7 +120,7 @@ export function CreateStripModal({
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
   const spot = pythPrices[asset]?.price ?? FALLBACK_SPOT[asset];
   const preview = buildContourStripNames(asset, spot, spanPct, `${durationHours}H`);
@@ -174,7 +175,7 @@ export function CreateStripModal({
     }
   };
 
-  return (
+  return createPortal(
     <div
       className="dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F0C]/40 p-4"
       onMouseDown={(e) => {
@@ -354,6 +355,7 @@ export function CreateStripModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -11,7 +11,7 @@ Built for the **Solana Foundation Perps & Prediction Markets Hackathon** (Main T
 
 ---
 
-## CONTOUR v6.2 Visual Tour (Wise Neo-Consumer Edition)
+## CONTOUR v7.0 Visual Tour (Wise Neo-Consumer Light & Forest-Obsidian Dark Edition)
 
 | **1. `Pick` — 2-Tap Price Zones, Live Win Map & Wise Calculator** | **2. `Safety` — 300-Bar Real Crash Replay (`10x` Liq vs `$0` Liq)** |
 | :---: | :---: |
@@ -27,7 +27,7 @@ Built for the **Solana Foundation Perps & Prediction Markets Hackathon** (Main T
 2. **Options & DeFi Cockpits Intimidate 99% of Users:** Traditional options desks overwhelm users with fragmented strike chains, 80-button dark-mode cockpits, and catastrophic LP Loss-Versus-Rebalancing (LVR) on standard `x · y = k` pools.
 3. **Paradigm's Dynamic `pm-AMM` + Wise Neo-Consumer Progressive Disclosure:**
    - **Under the hood:** Paradigm's dynamic Prediction Market AMM (`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`) scales effective pool depth via $L_{\text{eff}}(t) = L_0 \sqrt{T - t}$ along a Gaussian invariant, keeping LP LVR strictly **uniform** from launch to expiry while providing 24/7 early cash-out liquidity.
-   - **On the surface:** CONTOUR v6.2 translates multi-leg volatility strips into an effortless **Wise Neo-Consumer** experience (`#E8EBE6` Sage Mist canvas, `#FFFFFF` cards, `#163300` Deep Forest `Inter Tight` typography, `#9FE870` Wise Lime primary CTAs at `10.0:1` AAA contrast, first-time **Welcome & `Simple / Pro` Mode Picker**, official full-color vector crypto & infra logos, `>= 14px` text floor, and zero cockpit clutter) — while keeping every ounce of quantitative depth one click away on the high-visibility **`Simple | Pro`** header switch.
+   - **On the surface:** CONTOUR v7.0 translates multi-leg volatility strips into an effortless **Wise Neo-Consumer Light & Forest-Obsidian Dark (`Light · Dark · System`)** experience (`#E8EBE6` Sage Mist / `#0F1410` Forest-Obsidian canvas, `#9FE870` Wise Lime primary CTAs at `10.0:1` AAA contrast, first-time **Welcome Popup with `Simple / Pro`, `Demo account / Connect wallet`, and `Light / Dark / System` pickers**, official full-color vector crypto & infra logos, `>= 14px` text floor, and zero cockpit clutter) — while keeping every ounce of quantitative depth one click away on the high-visibility **`Simple | Pro`** header switch.
 
 ---
 
@@ -66,7 +66,7 @@ Audited via Chrome DevTools MCP (`a11y-debugging` `lighthouse_audit` + Accessibi
 | **CSS Transfer & Font Hygiene** | `11.5 KB` (`minFontPx = 14px`) | Zero `< 14px` text, zero `DM Sans` | PASS |
 | **WCAG 2.1 AA Light-Surface Audit** | `0` violations (`>= 4.5:1`, `h1 → h2 → h3`) | `0` contrast, ARIA, or focus-trap defects | PASS |
 | **Console / Browser Issues / Page / Asset 404s** | `0 / 0 / 0 / 0` | `0` (`0` leaked secrets in DOM/repo/bundle) | PASS |
-| **Playwright `QA_STRICT=1` Feature Matrix** | **`21 / 21` passed** (`/` & `/contour/`) | `100%` interactive E2E feature pass | PASS |
+| **Playwright `QA_STRICT=1` Feature Matrix** | **`22 / 22` passed** (Light + Dark + Mobile) | `100%` interactive E2E feature pass | PASS |
 | **Vitest Unit + Quant + RPC + Live Devnet E2E** | **`29 / 29` passed** (`8` suites) | `100%` pass | PASS |
 
 Built applying all **23** installed workspace skills under `.agents/skills/`: `a11y-debugging`, `better-ui`, `design-md`, `emil-design-eng`, `enhance-prompt`, `extract-design-md`, `frontend-design`, `gemini-frontend-design`, `helius`, `helius-dflow`, `helius-phantom`, `impeccable`, `modern-web-guidance`, `orbitflare`, `pm-amm`, `restraint`, `safe-solana-builder`, `solana-dev`, `superpowers-verification`, `svm`, `vercel-composition-patterns`, `vercel-react-best-practices`, and `web-design-guidelines`.

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { CircleHelp, Search } from "lucide-react";
+import { CircleHelp, Monitor, Moon, Search, Sun } from "lucide-react";
+import { useTheme, type ThemePreference } from "../context/ThemeContext";
 import { useUnifiedWallet } from "../context/WalletContext";
 import type { SupportedAsset } from "../lib/constants";
 import type { ContourStrip } from "../lib/contour-strips";
@@ -39,6 +40,7 @@ export interface TopTelemetryBarProps {
   activePicksCount?: number;
   onOpenShareCard?: () => void;
   onOpenWelcome?: () => void;
+  walletModalRequest?: { nonce: number; section: "demo" | "browser" } | null;
   onJumpToArb: () => void;
   onOpenCreateStrip: () => void;
   onOpenCommandPalette: () => void;
@@ -123,23 +125,54 @@ export function TopTelemetryBar({
   onToggleProMode,
   activePicksCount = 0,
   onOpenWelcome,
+  walletModalRequest = null,
   pythPrices,
   onOpenCommandPalette,
   onManualRefresh,
 }: TopTelemetryBarProps) {
   const wallet = useUnifiedWallet();
   const adapter = useWallet();
+  const { themePreference, resolvedTheme, setThemePreference } = useTheme();
   const walletRpc = wallet as unknown as WalletContextWithOptionalRpc;
   const reduceMotion = useReducedMotion();
 
   const [walletModalOpen, setWalletModalOpen] = useState(false);
+  const [walletInitialSection, setWalletInitialSection] = useState<"demo" | "browser" | undefined>(
+    undefined,
+  );
   const [telemetryOpen, setTelemetryOpen] = useState(false);
   const walletTriggerRef = useRef<HTMLButtonElement>(null);
   const telemetryTriggerRef = useRef<HTMLButtonElement>(null);
+  const lastWalletNonceRef = useRef<number>(0);
 
   useEffect(() => {
     if (walletModalOpen) setTelemetryOpen(false);
   }, [walletModalOpen]);
+
+  useEffect(() => {
+    if (
+      walletModalRequest &&
+      walletModalRequest.nonce > 0 &&
+      walletModalRequest.nonce !== lastWalletNonceRef.current
+    ) {
+      lastWalletNonceRef.current = walletModalRequest.nonce;
+      setWalletInitialSection(walletModalRequest.section);
+      setWalletModalOpen(true);
+    }
+  }, [walletModalRequest]);
+
+  const handleCycleThemePref = () => {
+    const next: ThemePreference =
+      themePreference === "light" ? "dark" : themePreference === "dark" ? "system" : "light";
+    setThemePreference(next);
+  };
+
+  const themeLabel =
+    themePreference === "light"
+      ? "Theme: Light (switch theme)"
+      : themePreference === "dark"
+        ? "Theme: Dark (switch theme)"
+        : "Theme: System (switch theme)";
 
   const isPro = proMode ?? workspaceMode === "pro";
 
@@ -263,7 +296,11 @@ export function TopTelemetryBar({
                     <motion.span
                       layoutId="wise-top-nav"
                       transition={reduceMotion ? { duration: 0 } : PILL_SPRING}
-                      className="absolute inset-0 rounded-full bg-[#163300]/[0.09]"
+                      className={`absolute inset-0 rounded-full ${
+                        resolvedTheme === "dark"
+                          ? "bg-[#9FE870]/16 ring-1 ring-inset ring-[#9FE870]/35"
+                          : "bg-[#163300]/[0.09]"
+                      }`}
                       aria-hidden="true"
                     />
                   )}
@@ -298,14 +335,14 @@ export function TopTelemetryBar({
               className="inline-flex h-10 items-center gap-0.5 rounded-full border-2 border-[#163300]/20 bg-white p-0.5 shadow-sm transition-[border-color,transform] duration-150 hover:border-[#163300]/45 active:scale-[0.97] sm:gap-1 sm:p-1"
             >
               <span
-                className={`inline-flex h-7 items-center rounded-full px-2 text-[14px] font-extrabold leading-none transition-colors duration-150 sm:px-3 ${
+                className={`inline-flex h-7 items-center rounded-full px-1.5 text-[14px] font-extrabold leading-none transition-colors duration-150 sm:px-3 ${
                   !isPro ? "bg-[#163300] text-white" : "text-[#454745]"
                 }`}
               >
                 Simple
               </span>
               <span
-                className={`inline-flex h-7 items-center rounded-full px-2 text-[14px] font-extrabold leading-none transition-colors duration-150 sm:px-3 ${
+                className={`inline-flex h-7 items-center rounded-full px-1.5 text-[14px] font-extrabold leading-none transition-colors duration-150 sm:px-3 ${
                   isPro
                     ? "bg-[#9FE870] text-[#163300] shadow-[inset_0_0_0_1.5px_#163300]"
                     : "bg-[#E2F6D5] text-[#163300]"
@@ -316,6 +353,23 @@ export function TopTelemetryBar({
               <span className="sr-only"> mode</span>
             </button>
           </span>
+
+          <button
+            type="button"
+            data-testid="theme-mode-toggle"
+            aria-label={themeLabel}
+            title={themeLabel}
+            onClick={handleCycleThemePref}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#163300] shadow-[0_1px_2px_rgba(22,51,0,0.06)] transition-[background-color,transform] duration-150 hover:bg-[#E2F6D5] active:scale-[0.97] sm:h-10 sm:w-10"
+          >
+            {themePreference === "light" ? (
+              <Sun className="h-[17px] w-[17px]" aria-hidden="true" />
+            ) : themePreference === "dark" ? (
+              <Moon className="h-[17px] w-[17px]" aria-hidden="true" />
+            ) : (
+              <Monitor className="h-[17px] w-[17px]" aria-hidden="true" />
+            )}
+          </button>
 
           {onOpenWelcome && (
             <button
@@ -380,8 +434,11 @@ export function TopTelemetryBar({
             data-testid="wallet-connect-trigger"
             aria-haspopup="dialog"
             aria-expanded={walletModalOpen}
-            onClick={() => setWalletModalOpen(true)}
-            className={`inline-flex h-10 items-center gap-1.5 rounded-full px-2.5 font-display text-[15px] sm:gap-2 sm:px-4 sm:text-[16px] font-extrabold tracking-[-0.01em] shadow-[0_1px_2px_rgba(22,51,0,0.06)] transition-[background-color,transform] duration-150 active:scale-[0.97] ${
+            onClick={() => {
+              setWalletInitialSection(undefined);
+              setWalletModalOpen(true);
+            }}
+            className={`inline-flex h-10 items-center gap-1 rounded-full px-2.5 font-display text-[15px] sm:gap-2 sm:px-4 sm:text-[16px] font-extrabold tracking-[-0.01em] shadow-[0_1px_2px_rgba(22,51,0,0.06)] transition-[background-color,transform] duration-150 active:scale-[0.97] ${
               walletLabel === "Connect"
                 ? "bg-[#9FE870] text-[#163300] hover:bg-[#8EE05A]"
                 : "bg-white text-[#163300] hover:bg-[#F3F5F1]"
@@ -401,6 +458,7 @@ export function TopTelemetryBar({
         open={walletModalOpen}
         onClose={() => setWalletModalOpen(false)}
         triggerRef={walletTriggerRef}
+        initialSection={walletInitialSection}
       />
     </header>
   );

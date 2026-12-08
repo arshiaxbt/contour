@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, Copy, Download, Link2, X } from "lucide-react";
 import { toast } from "sonner";
 import type { SupportedAsset } from "../lib/constants";
@@ -343,13 +344,18 @@ function buildWinBarSegments(
 }
 
 function cleanShareUrlLabel(rawUrl: string): string {
+  if (typeof window !== "undefined" && window.location?.hostname) {
+    const hn = window.location.hostname;
+    if (!/^(?:127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])$/i.test(hn)) {
+      return window.location.host;
+    }
+  }
   try {
     const u = new URL(rawUrl);
-    if (/^(?:127\.0\.0\.1|localhost|0\.0\.0\.0)$/i.test(u.hostname)) {
+    if (/^(?:127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])$/i.test(u.hostname)) {
       return "contour.app";
     }
-    const host = u.host.replace(/^www\./, "");
-    return host || "contour.app";
+    return u.host || "contour.app";
   } catch {
     return rawUrl.replace(/^https?:\/\//, "").split("?")[0] || "contour.app";
   }
@@ -1390,9 +1396,9 @@ export function StrategyShareCardModal({
     ? `${model.title}: Put in ${model.putInShort}, win up to ${model.winUpToFull} (${model.multipleLabel}), $0 liquidation`
     : "Contour share card";
 
-  return (
+  const modalContent = (
     <div
-      className="dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F0C]/40 p-4 overscroll-contain"
+      className="dialog-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#0E0F0C]/45 p-4 overscroll-contain"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -1420,7 +1426,7 @@ export function StrategyShareCardModal({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F3F5F1] text-[#454745] transition-[background-color,transform] duration-150 hover:bg-[#E8EBE6] hover:text-[#163300] active:scale-[0.97]"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F3F5F1] text-[#454745] transition-[background-color,transform] duration-150 hover:bg-[#E4E8E1] hover:text-[#163300] active:scale-[0.97]"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -1492,6 +1498,11 @@ export function StrategyShareCardModal({
       </div>
     </div>
   );
+
+  if (typeof document !== "undefined") {
+    return createPortal(modalContent, document.body);
+  }
+  return modalContent;
 }
 
 export default StrategyShareCardModal;

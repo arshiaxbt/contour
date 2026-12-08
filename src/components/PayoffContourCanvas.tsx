@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 
 import { Share2 } from "lucide-react";
 import NumberFlow, { NumberFlowGroup, type Format } from "@number-flow/react";
 import { capitalPhi, phi } from "@pm-amm/sdk/math";
+import { useTheme } from "../context/ThemeContext";
 import { doesLegResolveYesAtPrice, type ContourStrip, type StripLegDescriptor } from "../lib/contour-strips";
 import { PYTH_DEVNET_FEEDS } from "../lib/constants";
 import { clampNegZero, fmtSignedPct, fmtSignedUsd } from "../lib/number-format";
@@ -170,7 +171,43 @@ function formatCompactSliderZone(leg: StripLegDescriptor, strip: ContourStrip): 
   return leg.shortLabel || leg.label;
 }
 
-function heatCellRgb(pnl: number, maxPos: number, maxNeg: number): [number, number, number] {
+function heatCellRgb(
+  pnl: number,
+  maxPos: number,
+  maxNeg: number,
+  isDark = false,
+): [number, number, number] {
+  if (isDark) {
+    const baseR = 22;
+    const baseG = 29;
+    const baseB = 23;
+    if (Math.abs(pnl) < 0.05) return [baseR, baseG, baseB];
+    if (pnl > 0) {
+      const t = Math.pow(Math.min(1, pnl / Math.max(maxPos, 1)), 0.72);
+      // Interpolate Forest-Obsidian (#161D17) -> Deep Emerald (#226630) -> Wise Lime (#9FE870)
+      if (t <= 0.55) {
+        const k = t / 0.55;
+        return [
+          Math.round(baseR + (34 - baseR) * k),
+          Math.round(baseG + (102 - baseG) * k),
+          Math.round(baseB + (48 - baseB) * k),
+        ];
+      }
+      const k = (t - 0.55) / 0.45;
+      return [
+        Math.round(34 + (159 - 34) * k * 0.9),
+        Math.round(102 + (232 - 102) * k * 0.9),
+        Math.round(48 + (112 - 48) * k * 0.9),
+      ];
+    }
+    const t = Math.pow(Math.min(1, Math.abs(pnl) / Math.max(Math.abs(maxNeg), 1)), 0.8);
+    return [
+      Math.round(baseR + (188 - baseR) * t * 0.85),
+      Math.round(baseG + (54 - baseG) * t * 0.85),
+      Math.round(baseB + (66 - baseB) * t * 0.85),
+    ];
+  }
+
   const baseR = 243;
   const baseG = 245;
   const baseB = 241;
@@ -282,6 +319,8 @@ export function PayoffContourCanvas({
   onShareStrategy,
   onOpenShareCard,
 }: PayoffContourCanvasProps) {
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const pdfCobaltGradId = `pdf-cobalt-${uid}`;
   const pdfJadeGradId = `pdf-jade-${uid}`;
@@ -871,12 +910,24 @@ export function PayoffContourCanvas({
       crosshairLineRef.current?.setAttribute("x2", cx);
       crosshairBellDotRef.current?.setAttribute("cx", cx);
       crosshairBellDotRef.current?.setAttribute("cy", cyBell);
-      crosshairBellDotRef.current?.setAttribute("fill", pt.contourPnl > 0.005 ? "#1F7A34" : "#1D4ED8");
+      crosshairBellDotRef.current?.setAttribute(
+        "fill",
+        pt.contourPnl > 0.005
+          ? isDark
+            ? "#9FE870"
+            : "#1F7A34"
+          : isDark
+            ? "#8AB4FF"
+            : "#1D4ED8",
+      );
       crosshairMtmDotRef.current?.setAttribute("cx", cx);
       crosshairMtmDotRef.current?.setAttribute("cy", cyMtm);
       crosshairDotRef.current?.setAttribute("cx", cx);
       crosshairDotRef.current?.setAttribute("cy", cy);
-      crosshairDotRef.current?.setAttribute("fill", pt.contourPnl >= 0 ? "#1F7A34" : "#A72027");
+      crosshairDotRef.current?.setAttribute(
+        "fill",
+        pt.contourPnl >= 0 ? (isDark ? "#9FE870" : "#1F7A34") : isDark ? "#FF8E96" : "#A72027",
+      );
 
       if (showLiveReadout) {
         if (restingBarRef.current) restingBarRef.current.style.display = "none";
@@ -890,11 +941,13 @@ export function PayoffContourCanvas({
         }
         if (readoutEarlyRef.current) {
           readoutEarlyRef.current.textContent = `Early exit ${fmtSignedUsd(pt.mtmNowPnl)}`;
-          readoutEarlyRef.current.style.color = pt.mtmNowPnl >= 0 ? "#054D28" : "#A72027";
+          readoutEarlyRef.current.style.color =
+            pt.mtmNowPnl >= 0 ? (isDark ? "#7CE8A8" : "#054D28") : isDark ? "#FF8E96" : "#A72027";
         }
         if (readoutExpiryRef.current) {
           readoutExpiryRef.current.textContent = `Expiry ${fmtSignedUsd(pt.contourPnl)}`;
-          readoutExpiryRef.current.style.color = pt.contourPnl >= 0 ? "#054D28" : "#A72027";
+          readoutExpiryRef.current.style.color =
+            pt.contourPnl >= 0 ? (isDark ? "#7CE8A8" : "#054D28") : isDark ? "#FF8E96" : "#A72027";
         }
         if (readoutPerpRef.current) {
           if (showPerpComparison) {
@@ -903,7 +956,13 @@ export function PayoffContourCanvas({
                               ? `10x perp liquidated (-$${pt.spend.toFixed(0)})`
               : `10x perp ${fmtSignedUsd(pt.perp10xPnl)}`;
             readoutPerpRef.current.style.color =
-              pt.perpLiquidated || pt.perp10xPnl < 0 ? "#A72027" : "#454745";
+              pt.perpLiquidated || pt.perp10xPnl < 0
+                ? isDark
+                  ? "#FF8E96"
+                  : "#A72027"
+                : isDark
+                  ? "#B8C5BA"
+                  : "#454745";
           } else {
             readoutPerpRef.current.style.display = "none";
           }
@@ -913,7 +972,7 @@ export function PayoffContourCanvas({
         if (restingBarRef.current) restingBarRef.current.style.display = "flex";
       }
     },
-    [curve.length, minP, maxP, evalAtCursorPrice, yOf, fmtPriceVal, showPerpComparison],
+    [curve.length, minP, maxP, evalAtCursorPrice, yOf, fmtPriceVal, showPerpComparison, isDark],
   );
 
   const hideOrRestoreCrosshair = useCallback(() => {
@@ -1013,14 +1072,14 @@ export function PayoffContourCanvas({
       const y = ch - (r + 1) * cellH;
       for (let c = 0; c < heatmap.cols; c++) {
         const pnl = heatmap.gridPnl[r][c];
-        const [red, grn, blu] = heatCellRgb(pnl, maxPos, maxNeg);
+        const [red, grn, blu] = heatCellRgb(pnl, maxPos, maxNeg, isDark);
         ctx.fillStyle = `rgb(${red},${grn},${blu})`;
         ctx.fillRect(Math.floor(c * cellW), Math.floor(y), Math.ceil(cellW) + 1, Math.ceil(cellH) + 1);
       }
     }
 
     // $0 breakeven contour segments
-    ctx.strokeStyle = "rgba(22, 51, 0, 0.55)";
+    ctx.strokeStyle = isDark ? "rgba(234, 244, 228, 0.62)" : "rgba(22, 51, 0, 0.55)";
     ctx.lineWidth = 1.35;
     for (let r = 0; r < heatmap.rows - 1; r++) {
       const yMid = ch - (r + 1) * cellH;
@@ -1044,7 +1103,7 @@ export function PayoffContourCanvas({
       if (frac >= 0 && frac <= 1) {
         const ySpot = ch * (1 - frac);
         ctx.save();
-        ctx.strokeStyle = "#1D4ED8";
+        ctx.strokeStyle = isDark ? "#8AB4FF" : "#1D4ED8";
         ctx.setLineDash([4, 3]);
         ctx.lineWidth = 1.2;
         ctx.beginPath();
@@ -1054,7 +1113,7 @@ export function PayoffContourCanvas({
         ctx.restore();
       }
     }
-  }, [viewMode, heatmap, solution?.totalSpendUsdc, spotPrice]);
+  }, [viewMode, heatmap, solution?.totalSpendUsdc, spotPrice, isDark]);
 
   // Paint 2D Heatmap on data change AND on ResizeObserver panel splitter drags
   useEffect(() => {
@@ -1492,7 +1551,9 @@ export function PayoffContourCanvas({
               title="Allocate weights to mispriced bands vs live Pyth oracle fair value"
               disabled={!strip}
               onClick={handleKellyClick}
-              className="inline-flex h-[30px] min-h-[30px] min-w-[30px] items-center justify-center whitespace-nowrap rounded-full border border-[#163300] bg-[#E2F6D5] px-2.5 text-[14px] font-bold text-[#163300] transition-colors duration-[120ms] hover:bg-[#9FE870] disabled:cursor-not-allowed disabled:opacity-45"
+              className={`inline-flex h-[30px] min-h-[30px] min-w-[30px] items-center justify-center whitespace-nowrap rounded-full border border-[#163300] bg-[#E2F6D5] px-2.5 text-[14px] font-bold text-[#163300] transition-colors duration-[120ms] disabled:cursor-not-allowed disabled:opacity-45 ${
+                isDark ? "hover:bg-[#274621]" : "hover:bg-[#9FE870]"
+              }`}
             >
               <span data-testid="kelly-btn">Best odds</span>
             </button>
@@ -1563,7 +1624,13 @@ export function PayoffContourCanvas({
               <span
                 aria-hidden="true"
                 className={`inline-block h-1.5 w-1.5 rounded-full ${
-                  showPerpComparison ? "bg-[#A72027]" : "bg-[#555953]"
+                  showPerpComparison
+                    ? isDark
+                      ? "bg-[#FF8E96]"
+                      : "bg-[#A72027]"
+                    : isDark
+                      ? "bg-[#A3B2A5]"
+                      : "bg-[#555953]"
                 }`}
               />
               <span>10x perp</span>
@@ -1695,15 +1762,23 @@ export function PayoffContourCanvas({
           {viewMode === "curve" && (
             <>
               <span className="hidden @[960px]:inline-flex items-center gap-1">
-                <span className="inline-block h-0.5 w-2.5 bg-[#1F7A34]" />
+                <span
+                  className={`inline-block h-0.5 w-2.5 ${isDark ? "bg-[#9FE870]" : "bg-[#1F7A34]"}`}
+                />
                 Expiry
               </span>
               <span className="hidden @[960px]:inline-flex items-center gap-1">
-                <span className="inline-block h-0.5 w-2.5 bg-[#1D4ED8]" />
+                <span
+                  className={`inline-block h-0.5 w-2.5 ${isDark ? "bg-[#8AB4FF]" : "bg-[#1D4ED8]"}`}
+                />
                 Early exit now
               </span>
               <span className="hidden @[1080px]:inline-flex items-center gap-1">
-                <span className="inline-block h-2 w-2.5 rounded-[2px] border-t border-[#1F7A34] bg-[#E2F6D5]" />
+                <span
+                  className={`inline-block h-2 w-2.5 rounded-[2px] border-t ${
+                    isDark ? "border-[#9FE870] bg-[#1C3118]" : "border-[#1F7A34] bg-[#E2F6D5]"
+                  }`}
+                />
                 Pyth PDF
               </span>
             </>
@@ -1738,20 +1813,36 @@ export function PayoffContourCanvas({
           >
             <defs>
               <linearGradient id={pdfCobaltGradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#1D4ED8" stopOpacity={0.14} />
-                <stop offset="100%" stopColor="#1D4ED8" stopOpacity={0.015} />
+                <stop
+                  offset="0%"
+                  stopColor={isDark ? "#8AB4FF" : "#1D4ED8"}
+                  stopOpacity={isDark ? 0.16 : 0.14}
+                />
+                <stop
+                  offset="100%"
+                  stopColor={isDark ? "#8AB4FF" : "#1D4ED8"}
+                  stopOpacity={isDark ? 0.02 : 0.015}
+                />
               </linearGradient>
               <linearGradient id={pdfJadeGradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#9FE870" stopOpacity={0.55} />
-                <stop offset="100%" stopColor="#9FE870" stopOpacity={0.08} />
+                <stop offset="0%" stopColor="#9FE870" stopOpacity={isDark ? 0.34 : 0.55} />
+                <stop offset="100%" stopColor="#9FE870" stopOpacity={isDark ? 0.04 : 0.08} />
               </linearGradient>
               <linearGradient id={pillarJadeGradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#9FE870" stopOpacity={0.62} />
-                <stop offset="100%" stopColor="#9FE870" stopOpacity={0.14} />
+                <stop offset="0%" stopColor="#9FE870" stopOpacity={isDark ? 0.4 : 0.62} />
+                <stop offset="100%" stopColor="#9FE870" stopOpacity={isDark ? 0.09 : 0.14} />
               </linearGradient>
               <linearGradient id={pillarCrimsonGradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#A72027" stopOpacity={0.24} />
-                <stop offset="100%" stopColor="#A72027" stopOpacity={0.05} />
+                <stop
+                  offset="0%"
+                  stopColor={isDark ? "#FF8E96" : "#A72027"}
+                  stopOpacity={isDark ? 0.3 : 0.24}
+                />
+                <stop
+                  offset="100%"
+                  stopColor={isDark ? "#FF8E96" : "#A72027"}
+                  stopOpacity={isDark ? 0.07 : 0.05}
+                />
               </linearGradient>
               <clipPath id={profitClipId}>
                 {profitClipRects.map((r, idx) => (
@@ -1769,7 +1860,7 @@ export function PayoffContourCanvas({
                     y={col.yTop}
                     width={col.width}
                     height={col.height}
-                    fill="rgba(22, 51, 0, 0.045)"
+                    fill={isDark ? "rgba(234, 244, 228, 0.05)" : "rgba(22, 51, 0, 0.045)"}
                   />
                 )}
                 <line
@@ -1777,8 +1868,8 @@ export function PayoffContourCanvas({
                   x2={col.x + col.width}
                   y1={col.yTop}
                   y2={col.yTop}
-                  stroke="#555953"
-                  strokeOpacity={0.45}
+                  stroke={isDark ? "#7F9382" : "#555953"}
+                  strokeOpacity={isDark ? 0.55 : 0.45}
                   strokeWidth={1}
                   strokeDasharray="2 2"
                 />
@@ -1792,8 +1883,8 @@ export function PayoffContourCanvas({
                 <path
                   d={pdfBackdrop.bellLinePath}
                   fill="none"
-                  stroke="#1D4ED8"
-                  strokeOpacity={0.32}
+                  stroke={isDark ? "#8AB4FF" : "#1D4ED8"}
+                  strokeOpacity={isDark ? 0.42 : 0.32}
                   strokeWidth={1}
                 />
                 {profitClipRects.length > 0 && (
@@ -1802,8 +1893,8 @@ export function PayoffContourCanvas({
                     <path
                       d={pdfBackdrop.bellLinePath}
                       fill="none"
-                      stroke="#1F7A34"
-                      strokeOpacity={0.72}
+                      stroke={isDark ? "#9FE870" : "#1F7A34"}
+                      strokeOpacity={isDark ? 0.78 : 0.72}
                       strokeWidth={1.35}
                     />
                   </g>
@@ -1815,8 +1906,8 @@ export function PayoffContourCanvas({
                     x2={tk.x}
                     y1={tk.yTop}
                     y2={baseY}
-                    stroke="#1D4ED8"
-                    strokeOpacity={0.26}
+                    stroke={isDark ? "#8AB4FF" : "#1D4ED8"}
+                    strokeOpacity={isDark ? 0.34 : 0.26}
                     strokeWidth={1}
                     strokeDasharray="1 2"
                   />
@@ -1825,13 +1916,20 @@ export function PayoffContourCanvas({
             )}
 
             {/* Zero Breakeven Rule & Y-Axis Scale */}
-            <line x1={padL} x2={W - padR} y1={zeroY} y2={zeroY} stroke="#B9BDB5" strokeWidth={1} />
+            <line
+              x1={padL}
+              x2={W - padR}
+              y1={zeroY}
+              y2={zeroY}
+              stroke={isDark ? "#3C4D3F" : "#B9BDB5"}
+              strokeWidth={1}
+            />
             {zeroY > padT + 16 && zeroY < baseY - 14 && (
               <text
                 x={padL - 6}
                 y={zeroY + 3}
                 textAnchor="end"
-                fill="#454745"
+                fill={isDark ? "#B8C5BA" : "#454745"}
                 fontSize={10}
                 fontWeight={600}
                 fontFamily="Inter, -apple-system, sans-serif"
@@ -1843,7 +1941,7 @@ export function PayoffContourCanvas({
               x={padL - 6}
               y={padT + 8}
               textAnchor="end"
-              fill="#054D28"
+              fill={isDark ? "#7CE8A8" : "#054D28"}
               fontSize={10}
               fontWeight={700}
               fontFamily="Inter, -apple-system, sans-serif"
@@ -1854,7 +1952,7 @@ export function PayoffContourCanvas({
               x={padL - 6}
               y={baseY - 2}
               textAnchor="end"
-              fill="#A72027"
+              fill={isDark ? "#FF8E96" : "#A72027"}
               fontSize={10}
               fontWeight={700}
               fontFamily="Inter, -apple-system, sans-serif"
@@ -1870,14 +1968,14 @@ export function PayoffContourCanvas({
                   x2={g.x}
                   y1={padT}
                   y2={baseY}
-                  stroke="#D5D8D2"
+                  stroke={isDark ? "#2A372C" : "#D5D8D2"}
                   strokeDasharray="2 3"
                 />
                 <text
                   x={g.labelX}
                   y={H - 6}
                   textAnchor="middle"
-                  fill="#454745"
+                  fill={isDark ? "#B8C5BA" : "#454745"}
                   fontSize={10}
                   fontWeight={600}
                   fontFamily="Inter, -apple-system, sans-serif"
@@ -1894,8 +1992,8 @@ export function PayoffContourCanvas({
                 x2={xOf(spotPrice)}
                 y1={padT}
                 y2={baseY}
-                stroke="#1D4ED8"
-                strokeOpacity={0.6}
+                stroke={isDark ? "#8AB4FF" : "#1D4ED8"}
+                strokeOpacity={isDark ? 0.72 : 0.6}
                 strokeWidth={1.1}
                 strokeDasharray="3 3"
               />
@@ -1903,10 +2001,20 @@ export function PayoffContourCanvas({
 
             {/* Shaded Exact-Step Expiry Profit & Loss Corridors */}
             {profitAreaPath && (
-              <path d={profitAreaPath} fill="#9FE870" fillOpacity={0.28} pointerEvents="none" />
+              <path
+                d={profitAreaPath}
+                fill="#9FE870"
+                fillOpacity={isDark ? 0.16 : 0.28}
+                pointerEvents="none"
+              />
             )}
             {lossAreaPath && (
-              <path d={lossAreaPath} fill="#FCE8E9" fillOpacity={0.72} pointerEvents="none" />
+              <path
+                d={lossAreaPath}
+                fill={isDark ? "#FF8E96" : "#FCE8E9"}
+                fillOpacity={isDark ? 0.13 : 0.72}
+                pointerEvents="none"
+              />
             )}
 
             {/* 10x Linear Perp Comparison Curve */}
@@ -1914,10 +2022,10 @@ export function PayoffContourCanvas({
               <path
                 d={perpPath}
                 fill="none"
-                stroke="#A72027"
+                stroke={isDark ? "#FF8E96" : "#A72027"}
                 strokeWidth={1.35}
                 strokeDasharray="4 3"
-                strokeOpacity={0.82}
+                strokeOpacity={0.86}
                 pointerEvents="none"
               />
             )}
@@ -1927,10 +2035,10 @@ export function PayoffContourCanvas({
               <path
                 d={mtmHalfPath}
                 fill="none"
-                stroke="#555953"
+                stroke={isDark ? "#A3B2A5" : "#555953"}
                 strokeWidth={1.15}
                 strokeDasharray="2 3"
-                strokeOpacity={0.72}
+                strokeOpacity={0.75}
                 pointerEvents="none"
               />
             )}
@@ -1940,7 +2048,7 @@ export function PayoffContourCanvas({
               <path
                 d={mtmNowPath}
                 fill="none"
-                stroke="#1D4ED8"
+                stroke={isDark ? "#8AB4FF" : "#1D4ED8"}
                 strokeWidth={1.85}
                 strokeOpacity={0.94}
                 pointerEvents="none"
@@ -1952,7 +2060,7 @@ export function PayoffContourCanvas({
               <path
                 d={contourPath}
                 fill="none"
-                stroke="#1F7A34"
+                stroke={isDark ? "#9FE870" : "#1F7A34"}
                 strokeWidth={2.2}
                 strokeLinejoin="miter"
                 pointerEvents="none"
@@ -1966,8 +2074,8 @@ export function PayoffContourCanvas({
                 cx={bx}
                 cy={zeroY}
                 r={3}
-                fill="#FFFFFF"
-                stroke="#163300"
+                fill={isDark ? "#161D17" : "#FFFFFF"}
+                stroke={isDark ? "#EAF4E4" : "#163300"}
                 strokeWidth={1.6}
                 pointerEvents="none"
               />
@@ -2003,11 +2111,11 @@ export function PayoffContourCanvas({
 
                 return (
                   <g pointerEvents="none">
-                    <circle cx={liqX} cy={liqY} r={2.4} fill="#A72027" />
+                    <circle cx={liqX} cy={liqY} r={2.4} fill={isDark ? "#FF8E96" : "#A72027"} />
                     <text
                       x={labelX}
                       y={labelY}
-                      fill="#A72027"
+                      fill={isDark ? "#FF8E96" : "#A72027"}
                       fontSize={10}
                       fontWeight={700}
                       fontFamily="Inter, -apple-system, sans-serif"
@@ -2047,7 +2155,7 @@ export function PayoffContourCanvas({
                       y1={baseY - 1}
                       x2={bp.anchorX}
                       y2={baseY - 1}
-                      stroke="#B9BDB5"
+                      stroke={isDark ? "#3C4D3F" : "#B9BDB5"}
                       strokeWidth={1}
                     />
                   )}
@@ -2059,8 +2167,8 @@ export function PayoffContourCanvas({
                       height={Math.max(2, hPillar)}
                       rx={2}
                       fill={`url(#${isYes ? pillarJadeGradId : pillarCrimsonGradId})`}
-                      stroke={isYes ? "#1F7A34" : "#A72027"}
-                      strokeOpacity={0.5}
+                      stroke={isYes ? (isDark ? "#9FE870" : "#1F7A34") : isDark ? "#FF8E96" : "#A72027"}
+                      strokeOpacity={isDark ? 0.6 : 0.5}
                       strokeWidth={0.85}
                     />
                   ) : (
@@ -2070,7 +2178,7 @@ export function PayoffContourCanvas({
                       width={bp.width}
                       height={2}
                       rx={1}
-                      fill="#D5D8D2"
+                      fill={isDark ? "#2A372C" : "#D5D8D2"}
                     />
                   )}
 
@@ -2081,15 +2189,51 @@ export function PayoffContourCanvas({
                     width={34}
                     height={11}
                     rx={4}
-                    fill={alloc.weight === 0 ? "#F3F5F1" : isYes ? "#E2F6D5" : "#FCE8E9"}
-                    stroke={alloc.weight === 0 ? "#8D9389" : isYes ? "#1F7A34" : "#A72027"}
+                    fill={
+                      alloc.weight === 0
+                        ? isDark
+                          ? "#1E2720"
+                          : "#F3F5F1"
+                        : isYes
+                          ? isDark
+                            ? "#1C3118"
+                            : "#E2F6D5"
+                          : isDark
+                            ? "#361619"
+                            : "#FCE8E9"
+                    }
+                    stroke={
+                      alloc.weight === 0
+                        ? isDark
+                          ? "#58705B"
+                          : "#8D9389"
+                        : isYes
+                          ? isDark
+                            ? "#9FE870"
+                            : "#1F7A34"
+                          : isDark
+                            ? "#FF8E96"
+                            : "#A72027"
+                    }
                     strokeWidth={1}
                   />
                   <text
                     x={bp.center}
                     y={pillCy + 3}
                     textAnchor="middle"
-                    fill={alloc.weight === 0 ? "#454745" : isYes ? "#163300" : "#A72027"}
+                    fill={
+                      alloc.weight === 0
+                        ? isDark
+                          ? "#B8C5BA"
+                          : "#454745"
+                        : isYes
+                          ? isDark
+                            ? "#9FE870"
+                            : "#163300"
+                          : isDark
+                            ? "#FF8E96"
+                            : "#A72027"
+                    }
                     fontSize={8.5}
                     fontWeight={700}
                     fontFamily="Inter, -apple-system, sans-serif"
@@ -2118,8 +2262,8 @@ export function PayoffContourCanvas({
                 x2={padL}
                 y1={padT}
                 y2={baseY}
-                stroke="#555953"
-                strokeOpacity={0.6}
+                stroke={isDark ? "#A3B2A5" : "#555953"}
+                strokeOpacity={0.65}
                 strokeWidth={1}
               />
               <circle
@@ -2127,8 +2271,8 @@ export function PayoffContourCanvas({
                 cx={padL}
                 cy={baseY}
                 r={2.75}
-                fill="#1D4ED8"
-                stroke="#FFFFFF"
+                fill={isDark ? "#8AB4FF" : "#1D4ED8"}
+                stroke={isDark ? "#161D17" : "#FFFFFF"}
                 strokeWidth={1.2}
               />
               <circle
@@ -2136,8 +2280,8 @@ export function PayoffContourCanvas({
                 cx={padL}
                 cy={zeroY}
                 r={3.2}
-                fill="#1D4ED8"
-                stroke="#FFFFFF"
+                fill={isDark ? "#8AB4FF" : "#1D4ED8"}
+                stroke={isDark ? "#161D17" : "#FFFFFF"}
                 strokeWidth={1.4}
               />
               <circle
@@ -2145,8 +2289,8 @@ export function PayoffContourCanvas({
                 cx={padL}
                 cy={zeroY}
                 r={3.75}
-                fill="#1F7A34"
-                stroke="#FFFFFF"
+                fill={isDark ? "#9FE870" : "#1F7A34"}
+                stroke={isDark ? "#161D17" : "#FFFFFF"}
                 strokeWidth={1.6}
               />
             </g>
@@ -2176,11 +2320,15 @@ export function PayoffContourCanvas({
               {heatmapHover && (
                 <>
                   <div
-                    className="pointer-events-none absolute top-0 bottom-0 w-px bg-[#163300]/55"
+                    className={`pointer-events-none absolute top-0 bottom-0 w-px ${
+                      isDark ? "bg-[#EAF4E4]/60" : "bg-[#163300]/55"
+                    }`}
                     style={{ left: `${heatmapHover.xPct}%` }}
                   />
                   <div
-                    className="pointer-events-none absolute left-0 right-0 h-px bg-[#163300]/55"
+                    className={`pointer-events-none absolute left-0 right-0 h-px ${
+                      isDark ? "bg-[#EAF4E4]/60" : "bg-[#163300]/55"
+                    }`}
                     style={{ top: `${heatmapHover.yPct}%` }}
                   />
                 </>
@@ -2279,8 +2427,8 @@ export function PayoffContourCanvas({
                         }}
                         className={`inline-flex h-[26px] min-h-[26px] min-w-[38px] items-center justify-center whitespace-nowrap rounded-full px-2 text-[14px] font-bold transition-colors duration-[120ms] ${
                           isYes
-                            ? "bg-[#DCF5E4] text-[#054D28] hover:bg-[#C6EED3]"
-                            : "bg-[#FCE8E9] text-[#A72027] hover:bg-[#F9D2D5]"
+                            ? `bg-[#DCF5E4] text-[#054D28] ${isDark ? "hover:bg-[#1B4730]" : "hover:bg-[#C6EED3]"}`
+                            : `bg-[#FCE8E9] text-[#A72027] ${isDark ? "hover:bg-[#4A1F24]" : "hover:bg-[#F9D2D5]"}`
                         }`}
                       >
                         {isYes ? "Yes" : "No"}
@@ -2323,7 +2471,7 @@ export function PayoffContourCanvas({
                           aria-hidden="true"
                           className={`h-full w-full origin-left ${
                             sliderDraggingIdx === leg.index ? "" : "transition-transform duration-75 ease-out"
-                          } ${isYes ? "bg-[#1F7A34]" : "bg-[#A72027]"}`}
+                          } ${isYes ? (isDark ? "bg-[#9FE870]" : "bg-[#1F7A34]") : isDark ? "bg-[#FF8E96]" : "bg-[#A72027]"}`}
                           style={{ transform: `scaleX(${clampedWeight / 100})` }}
                         />
                       </div>
@@ -2339,7 +2487,11 @@ export function PayoffContourCanvas({
                           }`}
                           style={{ transform: `translateX(${clampedWeight}%)` }}
                         >
-                          <div className="h-[13px] w-[10px] rounded-[3px] border border-[#163300] bg-[#9FE870]" />
+                          <div
+                            className={`h-[13px] w-[10px] rounded-[3px] border bg-[#9FE870] ${
+                              isDark ? "border-[#161D17]" : "border-[#163300]"
+                            }`}
+                          />
                         </div>
                       </div>
                     </div>

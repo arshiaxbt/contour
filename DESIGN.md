@@ -1,7 +1,7 @@
 ---
 version: alpha
 name: CONTOUR Wise Neo-Consumer Edition
-description: Beginner-friendly zero-liquidation crypto price prediction and outcome sculpting app on Solana powered by Paradigm pm-AMM and on-chain Pyth oracles, built on a Wise-inspired Neo-Consumer Lime and Deep Forest design system with purposeful motion graphics and minimal copy.
+description: Beginner-friendly zero-liquidation crypto price prediction and outcome sculpting app on Solana powered by Paradigm pm-AMM and on-chain Pyth oracles, built on a Wise-inspired Neo-Consumer Lime and Deep Forest design system supporting Light, Dark (Forest Obsidian), and System color schemes with purposeful motion graphics and minimal copy.
 colors:
   primary: "#9FE870"
   on-primary: "#163300"
@@ -221,6 +221,7 @@ Every text and interactive boundary pairing is verified for WCAG 2.1 AA (`>= 4.5
 - **Vivid Wise Lime (`#9FE870` — `{colors.primary}`, hover `#8EE05A` — `{colors.primary-hover}`, `#163300` text `{colors.on-primary}` = `10.0:1` AAA) & Pale Lime Wash (`#E2F6D5` — `{colors.primary-wash}`):** Reserved for the primary CTA button, active stake chip, winning Win Map zones, and selected price-zone cards.
 - **Carbon & Sage Ink Hierarchy:** Primary ink `#0E0F0C` (`{colors.ink}`, `15.9:1` on `#FFFFFF`), secondary ink `#454745` (`{colors.secondary}`, `7.4:1–9.2:1`), and tertiary ink `#555953` (`{colors.tertiary}`, `5.6:1–7.0:1`). Reserve `#868A84` (`{colors.ink-disabled}`) strictly for disabled controls and decorative hairlines (`#D5D8D2` `{colors.rule}`, `#B9BDB5` `{colors.rule-strong}`).
 - **Semantic Status Pills:** Deep Emerald `#054D28` on `#DCF5E4` (`{colors.positive}` / `{colors.positive-wash}`, `9.6:1`) for net profit; Royal Cobalt `#1D4ED8` on `#E8F0FE` (`{colors.cobalt}` / `{colors.cobalt-wash}`, `6.7:1`) for Pyth live oracle tags; Ochre `#684D07` on `#FFF4CC` (`{colors.warning}` / `{colors.warning-wash}`, `7.8:1`) for mispriced deals; Crimson `#A72027` on `#FCE8E9` (`{colors.danger}` / `{colors.danger-wash}`, `7.3:1`) exclusively for errors and leverage wipeout demos.
+- **Forest-Obsidian Dark Mode (`Light · Dark · System`):** Follows `<meta name="color-scheme" content="light dark">` with zero-FOUC theme synchronization (`#0F1410` Deep Forest-Obsidian canvas, `#161D17` elevated cards with `#2A372C` hairlines, `#1E2720` inset wells, `#1C3118` selected zone tint with `#9FE870` active rings, `#F2F5F0` / `#EAF4E4` primary ink `>= 10.8:1`, `#B8C5BA` / `#A3B2A5` supporting ink `>= 5.5:1`, while Vivid Wise Lime `#9FE870` primary CTAs preserve `#163300` dark forest ink at `10.0:1` AAA).
 
 ## Typography
 
@@ -270,7 +271,7 @@ Write like a clear, trustworthy friend — **less text is always better**:
 - **`BeginnerPickStage` & `ZoneCard` (`surface-card`, `zone-card-selected`, `badge-positive`):** Question headline, coin pills (`Solana`, `Bitcoin`, `Ethereum`), 1-line starter pills, 2×2 tappable zone cards (Range + Odds bar + `Win $XX` / `+ Pick`), and `LiveWinMapMotion`.
 - **`AtomicExecutionTicket` (`surface-ticket`, `surface-well`, `button-primary-lime`):** Two-box Wise conversion calculator (*"You put in"* -> `53% win chance · 2.18x` -> *"You get back"*), `$10 / $25 / $50 / $100` pills, 2-chip trust strip, and morphing `#9FE870` `Lock in $25` CTA with expandable Pro details.
 - **`AlphaScannerPanel`, `DuelVaultsPanel`, `WickBacktesterPanel`, `PortfolioPanel` (`badge-deal`, `badge-oracle`, `badge-danger`, `hairline-divider`):** Full-width Wise cards for mispriced deals, 1v1 friend challenges, animated leverage-vs-Contour safety replay, and 1-tap position cash-out / LP fee earning.
-- **Top-Layer Modals (`floating-dialog`, `hairline-divider-strong`, `disabled-rule-token`, `caption-on-canvas`):** Light Wise-themed Wallet, Network RPC, `⌘K` Command Palette, Custom Market Creator, Retina Share Card exporter, and mobile `vaul` checkout sheet.
+- **Top-Layer Modals (`floating-dialog`, `hairline-divider-strong`, `disabled-rule-token`, `caption-on-canvas`):** First-time Welcome popup (choosing `Simple` vs `Pro`, `Demo account` vs `Connect wallet`, and `Light / Dark / System` theme), Wallet, Network RPC, `⌘K` Command Palette, Custom Market Creator, Retina Share Card exporter, and mobile `vaul` checkout sheet.
 
 ## Do's and Don'ts
 
@@ -281,6 +282,6 @@ Write like a clear, trustworthy friend — **less text is always better**:
 - Preserve 100% of real Solana Devnet `pm-AMM` atomic execution, Pyth `PriceUpdateV2` live feeds, and optional `Pro` curve/X-Ray tools.
 
 ### Don't
-- Never show dark `#0B0D11` panels, multi-pane resizable cockpit cages, or 3-curve options calculus charts on the default beginner screen.
+- Never show generic `#0B0D11` cold-grey panels, multi-pane resizable cockpit cages, or 3-curve options calculus charts on the default beginner screen; in Dark mode use warm Wise Forest-Obsidian (`#0F1410` / `#161D17`) surfaces exclusively.
 - Never write paragraphs, Q&A walls, or quant jargon (*"Straddle"*, *"Condor"*, *"Volatility Strip"*, *"Arbitrage"*, *"cUSDC"*) in default consumer copy.
 - Never use `JetBrains Mono` for regular prices/buttons, `< 13px` micro-text, `transition: all`, or unpaused auto-flashing effects.

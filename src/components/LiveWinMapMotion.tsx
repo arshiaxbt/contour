@@ -9,6 +9,7 @@ import {
 import { clampNegZero, fmtPrice, fmtUsd } from "../lib/number-format";
 import type { ContourSolution, LegAllocationInput } from "../lib/payoff-solver";
 import type { OhlcCandle } from "../lib/pyth-onchain";
+import { useTheme } from "../context/ThemeContext";
 
 export interface LiveWinMapMotionProps {
   strip: ContourStrip | null;
@@ -129,6 +130,8 @@ export function LiveWinMapMotion({
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const histFillId = `winmap-hist-${uid}`;
   const winGlowId = `winmap-glow-${uid}`;
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
 
   const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
@@ -606,7 +609,11 @@ export function LiveWinMapMotion({
       </div>
 
       {/* 60fps Interactive SVG Trajectory Stage (height ~ 132px) */}
-      <div className="mt-3 overflow-hidden rounded-[18px] border border-[#D5D8D2] bg-[#F3F5F1]">
+      <div
+        className={`mt-3 overflow-hidden rounded-[18px] border ${
+          isDark ? "border-[#2A372C] bg-[#131A14]" : "border-[#D5D8D2] bg-[#F3F5F1]"
+        }`}
+      >
         <svg
           ref={svgStageRef}
           viewBox={`0 0 ${SVG_W} ${SVG_H}`}
@@ -619,12 +626,16 @@ export function LiveWinMapMotion({
         >
           <defs>
             <linearGradient id={histFillId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#163300" stopOpacity={0.14} />
-              <stop offset="100%" stopColor="#163300" stopOpacity={0.0} />
+              <stop
+                offset="0%"
+                stopColor={isDark ? "#9FE870" : "#163300"}
+                stopOpacity={isDark ? 0.22 : 0.14}
+              />
+              <stop offset="100%" stopColor={isDark ? "#9FE870" : "#163300"} stopOpacity={0.0} />
             </linearGradient>
             <linearGradient id={winGlowId} x1="0" y1="0" x2="1" y2="0">
               <stop offset="0%" stopColor="#9FE870" stopOpacity={0.0} />
-              <stop offset="100%" stopColor="#9FE870" stopOpacity={0.34} />
+              <stop offset="100%" stopColor="#9FE870" stopOpacity={isDark ? 0.24 : 0.34} />
             </linearGradient>
           </defs>
 
@@ -657,7 +668,7 @@ export function LiveWinMapMotion({
                 x2={X_END + 6}
                 y1={yTh}
                 y2={yTh}
-                stroke="#C5C9C1"
+                stroke={isDark ? "#2A372C" : "#C5C9C1"}
                 strokeWidth={1}
                 strokeDasharray="3 4"
               />
@@ -670,7 +681,7 @@ export function LiveWinMapMotion({
             x2={X_NOW}
             y1={10}
             y2={SVG_H - 10}
-            stroke="#B9BDB5"
+            stroke={isDark ? "#3C4D3F" : "#B9BDB5"}
             strokeWidth={1}
             strokeDasharray="2 3"
           />
@@ -681,7 +692,7 @@ export function LiveWinMapMotion({
             <path
               d={historyLinePath}
               fill="none"
-              stroke="#163300"
+              stroke={isDark ? "#9FE870" : "#163300"}
               strokeWidth={2.25}
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -694,9 +705,17 @@ export function LiveWinMapMotion({
               <path
                 d={tr.d}
                 fill="none"
-                stroke={tr.isWinning ? "#1F7A34" : "#B9BDB5"}
+                stroke={
+                  tr.isWinning
+                    ? isDark
+                      ? "#9FE870"
+                      : "#1F7A34"
+                    : isDark
+                      ? "#4A5C4D"
+                      : "#B9BDB5"
+                }
                 strokeWidth={tr.isWinning ? 2.1 : 1.35}
-                strokeOpacity={tr.isWinning ? 0.45 : 0.75}
+                strokeOpacity={tr.isWinning ? (isDark ? 0.54 : 0.45) : 0.78}
                 strokeDasharray={tr.isWinning ? undefined : "3 4"}
                 strokeLinecap="round"
               />
@@ -707,9 +726,9 @@ export function LiveWinMapMotion({
                   }}
                   d={tr.d}
                   fill="none"
-                  stroke="#163300"
+                  stroke={isDark ? "#EAF4E4" : "#163300"}
                   strokeWidth={2.3}
-                  strokeOpacity={0.78}
+                  strokeOpacity={isDark ? 0.9 : 0.78}
                   strokeDasharray="24 166"
                   strokeLinecap="round"
                   style={{ display: isPaused ? "none" : undefined }}
@@ -719,8 +738,16 @@ export function LiveWinMapMotion({
                 cx={X_END}
                 cy={tr.yTarget}
                 r={tr.isWinning ? 4.2 : 2.8}
-                fill={tr.isWinning ? "#9FE870" : "#FFFFFF"}
-                stroke={tr.isWinning ? "#163300" : "#8D9389"}
+                fill={tr.isWinning ? "#9FE870" : isDark ? "#1E2720" : "#FFFFFF"}
+                stroke={
+                  tr.isWinning
+                    ? isDark
+                      ? "#0F1410"
+                      : "#163300"
+                    : isDark
+                      ? "#58705B"
+                      : "#8D9389"
+                }
                 strokeWidth={tr.isWinning ? 1.75 : 1.25}
               />
               {tr.isWinning && (
@@ -732,7 +759,7 @@ export function LiveWinMapMotion({
                   cy={ySpot}
                   r={3.6}
                   fill="#9FE870"
-                  stroke="#163300"
+                  stroke={isDark ? "#0F1410" : "#163300"}
                   strokeWidth={1.6}
                   style={{ display: isPaused ? "none" : undefined }}
                 />
@@ -746,7 +773,7 @@ export function LiveWinMapMotion({
               <path
                 d={scrubPreviewPath.d}
                 fill="none"
-                stroke="#163300"
+                stroke={isDark ? "#EAF4E4" : "#163300"}
                 strokeWidth={2.6}
                 strokeLinecap="round"
               />
@@ -754,8 +781,8 @@ export function LiveWinMapMotion({
                 cx={X_END}
                 cy={scrubPreviewPath.yEnd}
                 r={5.2}
-                fill={scrubPayout > 0.5 ? "#9FE870" : "#FFFFFF"}
-                stroke="#163300"
+                fill={scrubPayout > 0.5 ? "#9FE870" : isDark ? "#1E2720" : "#FFFFFF"}
+                stroke={isDark ? "#EAF4E4" : "#163300"}
                 strokeWidth={2}
               />
             </g>
@@ -778,8 +805,8 @@ export function LiveWinMapMotion({
               cx={X_NOW}
               cy={ySpot}
               r={4.75}
-              fill="#163300"
-              stroke="#FFFFFF"
+              fill={isDark ? "#9FE870" : "#163300"}
+              stroke={isDark ? "#131A14" : "#FFFFFF"}
               strokeWidth={1.75}
             />
             <rect
@@ -788,13 +815,13 @@ export function LiveWinMapMotion({
               width={spotPillWidth}
               height={18}
               rx={9}
-              fill="#163300"
+              fill={isDark ? "#9FE870" : "#163300"}
             />
             <text
               x={X_NOW}
               y={spotPillY + 12.5}
               textAnchor="middle"
-              fill="#FFFFFF"
+              fill={isDark ? "#163300" : "#FFFFFF"}
               fontSize={11}
               fontWeight={700}
               fontFamily="Inter, -apple-system, sans-serif"
@@ -838,9 +865,17 @@ export function LiveWinMapMotion({
                   seg.isWinning ? "font-extrabold text-[#163300]" : "font-semibold text-[#454745]"
                 }`}
               >
-                {seg.isWinning
-                  ? `Win ${fmtUsd(seg.payoutUsdc, 2)}`
-                  : `Max risk ${fmtUsd(safeStake, 0)}`}
+                {seg.isWinning ? (
+                  <>
+                    <span className="sm:hidden">{`Win ${fmtUsd(seg.payoutUsdc, 0)}`}</span>
+                    <span className="hidden sm:inline">{`Win ${fmtUsd(seg.payoutUsdc, 2)}`}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="sm:hidden">{`Risk ${fmtUsd(safeStake, 0)}`}</span>
+                    <span className="hidden sm:inline">{`Max risk ${fmtUsd(safeStake, 0)}`}</span>
+                  </>
+                )}
               </span>
               <span
                 className={`relative z-10 mt-0.5 truncate font-num text-[14px] leading-[1.2] ${
@@ -852,24 +887,40 @@ export function LiveWinMapMotion({
             </div>
           ))}
 
-          {/* Live Vertical #163300 Pin at Current Spot Price (subtle behind text so digits never strike through) */}
+          {/* Live Vertical Spot Pin (subtle behind text so digits never strike through) */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 z-0 w-[2px] -translate-x-1/2 bg-[#163300]/20"
+            className={`pointer-events-none absolute inset-y-0 z-0 w-[2px] -translate-x-1/2 ${
+              isDark ? "bg-[#EAF4E4]/28" : "bg-[#163300]/20"
+            }`}
             style={{ left: `${(spotStripNorm * 100).toFixed(2)}%` }}
           >
-            <span className="absolute -top-0.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rounded-full border-2 border-[#FFFFFF] bg-[#163300]" />
-            <span className="absolute -bottom-0.5 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-[#163300]" />
+            <span
+              className={`absolute -top-0.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rounded-full border-2 ${
+                isDark ? "border-[#131A14] bg-[#EAF4E4]" : "border-[#FFFFFF] bg-[#163300]"
+              }`}
+            />
+            <span
+              className={`absolute -bottom-0.5 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full ${
+                isDark ? "bg-[#EAF4E4]" : "bg-[#163300]"
+              }`}
+            />
           </div>
 
           {/* Magnetic Hover / Touch Scrubber Line */}
           {scrubNorm !== null && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 z-20 w-[2px] -translate-x-1/2 bg-[#163300]/80"
+              className={`pointer-events-none absolute inset-y-0 z-20 w-[2px] -translate-x-1/2 ${
+                isDark ? "bg-[#EAF4E4]/85" : "bg-[#163300]/80"
+              }`}
               style={{ left: `${(scrubNorm * 100).toFixed(2)}%` }}
             >
-              <span className="absolute bottom-1 left-1/2 h-3 w-3 -translate-x-1/2 rounded-full border-2 border-[#163300] bg-[#FFFFFF]" />
+              <span
+                className={`absolute bottom-1 left-1/2 h-3 w-3 -translate-x-1/2 rounded-full border-2 ${
+                  isDark ? "border-[#131A14] bg-[#9FE870]" : "border-[#163300] bg-[#FFFFFF]"
+                }`}
+              />
             </div>
           )}
         </div>

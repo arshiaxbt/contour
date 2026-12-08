@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, ShieldCheck } from "lucide-react";
+import { useTheme } from "../context/ThemeContext";
 import { CryptoLogo } from "./CryptoLogo";
 import type { SupportedAsset } from "../lib/constants";
 import {
@@ -989,6 +990,23 @@ export function WickBacktesterPanel({
 
   const clipId = `${uid}-replay-clip`;
   const gradId = `${uid}-contour-wash`;
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
+
+  const svgStageFill = isDark ? "#131A14" : "#F3F5F1";
+  const svgStartLine = isDark ? "#3C4D3F" : "#B9BDB5";
+  const svgZeroLine = isDark ? "#2A372C" : "#D5D8D2";
+  const svgAxisPrimary = isDark ? "#B8C5BA" : "#454745";
+  const svgAxisMuted = isDark ? "#A3B2A5" : "#555953";
+  const svgCrimson = isDark ? "#FF8E96" : "#A72027";
+  const svgCrimsonBadgeFill = isDark ? "#361619" : "#FCE8E9";
+  const svgCrimsonBadgeInk = isDark ? "#FFD4D7" : "#A72027";
+  const svgWickStroke = isDark ? "#4C604F" : "#B9BDB5";
+  const svgSpotStroke = isDark ? "#738A76" : "#8D9389";
+  const svgContourHalo = isDark ? "#244A12" : "#9FE870";
+  const svgContourCore = isDark ? "#9FE870" : "#163300";
+  const svgDotRing = isDark ? "#131A14" : "#FFFFFF";
+  const svgPlayheadLine = isDark ? "#EAF4E4" : "#163300";
 
   return (
     <div data-testid="wick-backtester" className="@container w-full min-w-0 space-y-5">
@@ -1188,10 +1206,13 @@ export function WickBacktesterPanel({
                 />
               </clipPath>
               <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#9FE870" stopOpacity="0.48" />
-                <stop offset="100%" stopColor="#9FE870" stopOpacity="0.05" />
+                <stop offset="0%" stopColor="#9FE870" stopOpacity={isDark ? "0.34" : "0.48"} />
+                <stop offset="100%" stopColor="#9FE870" stopOpacity="0.04" />
               </linearGradient>
             </defs>
+
+            {/* Theme-Adaptive Stage Canvas (transparent so parent container fills 100% width seamlessly) */}
+            <rect x={0} y={0} width={W} height={H} fill="transparent" />
 
             {/* Reference Horizontal Guides */}
             <line
@@ -1199,7 +1220,7 @@ export function WickBacktesterPanel({
               x2={W - padR}
               y1={geometry.startY}
               y2={geometry.startY}
-              stroke="#B9BDB5"
+              stroke={svgStartLine}
               strokeWidth={1.5}
               strokeDasharray="5 4"
             />
@@ -1208,7 +1229,7 @@ export function WickBacktesterPanel({
               x2={W - padR}
               y1={geometry.zeroFloorY}
               y2={geometry.zeroFloorY}
-              stroke="#D5D8D2"
+              stroke={svgZeroLine}
               strokeWidth={1.5}
             />
 
@@ -1217,7 +1238,7 @@ export function WickBacktesterPanel({
               x={padL - 12}
               y={geometry.startY + 5}
               textAnchor="end"
-              fill="#454745"
+              fill={svgAxisPrimary}
               fontSize={14}
               fontWeight={600}
               fontFamily="'Inter', sans-serif"
@@ -1228,7 +1249,7 @@ export function WickBacktesterPanel({
               x={padL - 12}
               y={geometry.zeroFloorY + 4}
               textAnchor="end"
-              fill="#A72027"
+              fill={svgCrimson}
               fontSize={14}
               fontWeight={700}
               fontFamily="'Inter', sans-serif"
@@ -1241,7 +1262,7 @@ export function WickBacktesterPanel({
               x={padL}
               y={H - 10}
               textAnchor="start"
-              fill="#555953"
+              fill={svgAxisMuted}
               fontSize={14}
               fontWeight={500}
               fontFamily="'Inter', sans-serif"
@@ -1252,7 +1273,7 @@ export function WickBacktesterPanel({
               x={W - padR}
               y={H - 10}
               textAnchor="end"
-              fill="#555953"
+              fill={svgAxisMuted}
               fontSize={14}
               fontWeight={500}
               fontFamily="'Inter', sans-serif"
@@ -1265,7 +1286,7 @@ export function WickBacktesterPanel({
               <path
                 d={geometry.wicksPath}
                 fill="none"
-                stroke="#B9BDB5"
+                stroke={svgWickStroke}
                 strokeOpacity={0.65}
                 strokeWidth={1.25}
               />
@@ -1273,8 +1294,8 @@ export function WickBacktesterPanel({
             <path
               d={geometry.spotPath}
               fill="none"
-              stroke="#8D9389"
-              strokeOpacity={0.45}
+              stroke={svgSpotStroke}
+              strokeOpacity={isDark ? 0.55 : 0.45}
               strokeWidth={1.5}
               strokeLinejoin="round"
             />
@@ -1283,16 +1304,16 @@ export function WickBacktesterPanel({
             <path
               d={geometry.perpPath}
               fill="none"
-              stroke="#A72027"
-              strokeOpacity={0.14}
+              stroke={svgCrimson}
+              strokeOpacity={isDark ? 0.22 : 0.14}
               strokeWidth={2.5}
               strokeDasharray="5 4"
             />
             <path
               d={geometry.contourPath}
               fill="none"
-              stroke="#163300"
-              strokeOpacity={0.14}
+              stroke={svgContourCore}
+              strokeOpacity={isDark ? 0.22 : 0.14}
               strokeWidth={3}
             />
 
@@ -1304,26 +1325,26 @@ export function WickBacktesterPanel({
               <path
                 d={geometry.perpPath}
                 fill="none"
-                stroke="#A72027"
+                stroke={svgCrimson}
                 strokeWidth={2.75}
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
 
-              {/* Track 2: Your Contour Pick (Wise Lime Halo + Deep Forest Core) */}
+              {/* Track 2: Your Contour Pick (Theme-Adaptive Halo + High-Contrast Core) */}
               <path
                 d={geometry.contourPath}
                 fill="none"
-                stroke="#9FE870"
-                strokeWidth={6}
+                stroke={svgContourHalo}
+                strokeWidth={isDark ? 7 : 6}
                 strokeLinejoin="round"
                 strokeLinecap="round"
-                strokeOpacity={0.75}
+                strokeOpacity={0.72}
               />
               <path
                 d={geometry.contourPath}
                 fill="none"
-                stroke="#163300"
+                stroke={svgContourCore}
                 strokeWidth={3}
                 strokeLinejoin="round"
                 strokeLinecap="round"
@@ -1337,15 +1358,15 @@ export function WickBacktesterPanel({
                   cx={liqX}
                   cy={geometry.zeroFloorY}
                   r={11}
-                  fill="#A72027"
-                  fillOpacity={0.18}
+                  fill={svgCrimson}
+                  fillOpacity={0.22}
                 />
                 <circle
                   cx={liqX}
                   cy={geometry.zeroFloorY}
                   r={6}
-                  fill="#A72027"
-                  stroke="#FFFFFF"
+                  fill={svgCrimson}
+                  stroke={svgDotRing}
                   strokeWidth={2}
                 />
                 <rect
@@ -1354,15 +1375,15 @@ export function WickBacktesterPanel({
                   width={liqBadgeW}
                   height={34}
                   rx={17}
-                  fill="#FCE8E9"
-                  stroke="#A72027"
+                  fill={svgCrimsonBadgeFill}
+                  stroke={svgCrimson}
                   strokeWidth={1.5}
                 />
                 <text
                   x={liqBadgeX + liqBadgeW / 2}
                   y={liqBadgeY + 22}
                   textAnchor="middle"
-                  fill="#A72027"
+                  fill={svgCrimsonBadgeInk}
                   fontSize={14}
                   fontWeight={700}
                   fontFamily="'Inter', sans-serif"
@@ -1420,7 +1441,7 @@ export function WickBacktesterPanel({
               x2={playheadX}
               y1={padT}
               y2={H - padB}
-              stroke="#163300"
+              stroke={svgPlayheadLine}
               strokeOpacity={0.35}
               strokeWidth={1.5}
             />
@@ -1428,8 +1449,8 @@ export function WickBacktesterPanel({
               cx={playheadX}
               cy={perpY}
               r={5.5}
-              fill="#A72027"
-              stroke="#FFFFFF"
+              fill={svgCrimson}
+              stroke={svgDotRing}
               strokeWidth={2}
             />
             <circle
@@ -1491,7 +1512,7 @@ export function WickBacktesterPanel({
           >
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#E8EBE6]">
               <div
-                className="h-full rounded-full bg-[#163300]"
+                className={`h-full rounded-full ${isDark ? "bg-[#9FE870]" : "bg-[#163300]"}`}
                 style={{ width: `${Math.round(playProgress * 100)}%` }}
               />
             </div>

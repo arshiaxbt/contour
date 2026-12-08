@@ -5,7 +5,6 @@ import type { MarketAccount } from "@pm-amm/sdk";
 import seededManifestRaw from "../config/seeded-markets.json";
 import {
   DEVNET_PROGRAM_ID,
-  PYTH_DEVNET_FEEDS,
   USDC_MICRO,
   shortenAddr,
   solscanAccount,
@@ -104,8 +103,8 @@ function fmtStrikeClean(n: number): string {
 
 function sanitizeConsumerText(raw: string): string {
   return raw
-    .replace(/pm-AMM\s+pool:\s*/gi, "")
-    .replace(/pm-AMM\s+/gi, "")
+    .replace(/pm.?AMM\s+pool:\s*/gi, "")
+    .replace(/pm.?AMM\s+/gi, "")
     .replace(/(\d+(?:\.\d+)?)\s*(?:cUSDC|mUSDC|USDC)\b/gi, "$$$1")
     .replace(/\b(?:cUSDC|mUSDC)\b/gi, "USD")
     .replace(/[\u00B7\u2014]/g, " ")
@@ -133,12 +132,6 @@ function friendlyLegZoneTitle(leg: StripLegDescriptor): string {
     return `$${fmtStrikeClean(rule.low)} to $${fmtStrikeClean(rule.high)}`;
   }
   return sanitizeConsumerText(leg.label);
-}
-
-function friendlyCoinName(asset: SupportedAsset): string {
-  if (asset === "SOL") return "Solana";
-  if (asset === "BTC") return "Bitcoin";
-  return "Ethereum";
 }
 
 function friendlyActionPill(action: string): { label: string; classes: string } {
@@ -184,7 +177,6 @@ export function PortfolioPanel({
   redeemablePairs,
   sessionTrades,
   globalTape,
-  pythPrices,
   resolvedProofMarkets,
   onSellPosition,
   onClaimPosition,
@@ -365,9 +357,9 @@ export function PortfolioPanel({
         </div>
       </div>
 
-      {/* Main 2-Column Wise Cards Grid */}
+      {/* Main 2-Column Balanced Wise Cards Grid */}
       <div className="grid grid-cols-1 items-start gap-5 @[880px]:grid-cols-12">
-        {/* Left Card: Active Picks */}
+        {/* Left Card: Active Picks + 3-Stat Row + Verified Payout */}
         <div className="wise-card p-6 @[880px]:col-span-7">
           <div className="flex items-center justify-between gap-3">
             <h3 className="font-display text-[20px] font-bold tracking-[-0.02em] text-[#163300]">
@@ -380,12 +372,34 @@ export function PortfolioPanel({
             )}
           </div>
 
+          {/* Compact 3-Stat Portfolio Summary Row */}
+          <div className="mt-3.5 grid grid-cols-3 gap-2.5">
+            <div className="rounded-[14px] border border-[#D5D8D2] bg-[#F3F5F1] p-3">
+              <div className="text-[14px] font-medium text-[#454745]">Open picks</div>
+              <div className="mt-0.5 font-display text-[19px] font-extrabold text-[#0E0F0C]">
+                {positions.length}
+              </div>
+            </div>
+            <div className="rounded-[14px] border border-[#D5D8D2] bg-[#F3F5F1] p-3">
+              <div className="text-[14px] font-medium text-[#454745]">Cash-out value</div>
+              <div className="mt-0.5 font-display text-[19px] font-extrabold text-[#163300]">
+                {fmtUsd(totalExitValue)}
+              </div>
+            </div>
+            <div className="rounded-[14px] border border-[#D5D8D2] bg-[#F3F5F1] p-3">
+              <div className="text-[14px] font-medium text-[#454745]">Liquidation risk</div>
+              <div className="mt-0.5 font-display text-[19px] font-extrabold text-[#054D28]">
+                $0
+              </div>
+            </div>
+          </div>
+
           {positions.length === 0 ? (
-            <div className="mt-4 rounded-[18px] border border-[#D5D8D2] bg-[#F3F5F1] p-5 text-[15px] font-medium text-[#454745]">
+            <div className="mt-3.5 rounded-[18px] border border-[#D5D8D2] bg-[#F3F5F1] p-4 text-[15px] font-medium text-[#454745]">
               No active picks yet.
             </div>
           ) : (
-            <div className="mt-4 space-y-3">
+            <div className="mt-3.5 space-y-3">
               {valuedPositions.map(({ pos, exitVal }) => {
                 const isBusy = busyId === pos.id;
                 const { resolved, expired, winner } = pos.leg.state;
@@ -504,7 +518,7 @@ export function PortfolioPanel({
 
           {/* Demo Preview Summary (only when simulated picks were tested) */}
           {demoPreviews.length > 0 && (
-            <div className="mt-5 rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] p-4">
+            <div className="mt-3.5 rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] p-4">
               <div className="text-[14px] font-semibold text-[#163300]">Recent demo previews</div>
               <div className="mt-2 space-y-1.5">
                 {demoPreviews.map((tr) => (
@@ -523,125 +537,10 @@ export function PortfolioPanel({
               </div>
             </div>
           )}
-        </div>
 
-        {/* Right Card: Recent Solana Activity & Live Prices */}
-        <div
-          data-testid="pm-amm-global-tape"
-          className="wise-card flex flex-col justify-between p-6 @[880px]:col-span-5"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span
-                  className="inline-block h-2.5 w-2.5 rounded-full bg-[#054D28]"
-                  aria-hidden="true"
-                />
-                <h3 className="font-display text-[20px] font-bold tracking-[-0.02em] text-[#163300]">
-                  Recent Solana activity
-                </h3>
-              </div>
-              <a
-                href={solscanAccount(DEVNET_PROGRAM_ID)}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3 font-num text-[14px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5]"
-              >
-                <span>{shortenAddr(DEVNET_PROGRAM_ID.toBase58(), 4)}</span>
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              </a>
-            </div>
-
-            {/* Compact Live Prices Strip */}
-            <div className="mt-4 grid grid-cols-3 gap-2 rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] p-3">
-              {(["SOL", "BTC", "ETH"] as SupportedAsset[]).map((asset) => {
-                const p = pythPrices[asset];
-                const cfg = PYTH_DEVNET_FEEDS[asset];
-                const label = friendlyCoinName(asset);
-                return (
-                  <a
-                    key={asset}
-                    href={solscanAccount(cfg.account)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="rounded-[12px] bg-[#FFFFFF] px-2.5 py-2 transition-colors hover:bg-[#E2F6D5]"
-                  >
-                    <div className="flex items-center justify-between gap-1 text-[14px] font-medium text-[#454745]">
-                      <span className="inline-flex items-center gap-1.5">
-                        <CryptoLogo asset={asset} size={18} />
-                        <span>{label}</span>
-                      </span>
-                      <ExternalLink className="h-3 w-3 shrink-0 text-[#555953]" aria-hidden="true" />
-                    </div>
-                    <div className="mt-0.5 font-num text-[15px] font-bold text-[#0E0F0C]">
-                      {p
-                        ? `$${p.price.toLocaleString("en-US", {
-                            minimumFractionDigits: asset === "SOL" ? 2 : 0,
-                            maximumFractionDigits: asset === "SOL" ? 2 : 0,
-                          })}`
-                        : "$0"}
-                    </div>
-                  </a>
-                );
-              })}
-            </div>
-
-            {/* 1-Line Live Activity Feed */}
-            <div className="scroll-pane mt-3 max-h-[212px] divide-y divide-[#D5D8D2] overflow-y-auto pr-1">
-              {tapeRows.map((entry, idx) => {
-                const rowKey = entry.id ?? `${entry.signature}-${idx}`;
-                const hasAmount = Number.isFinite(entry.amountUsdc) && entry.amountUsdc > 0;
-                const pill = friendlyActionPill(entry.action);
-                const shortSig = shortenAddr(entry.signature, 4);
-
-                return (
-                  <div
-                    key={rowKey}
-                    className="flex items-center justify-between gap-3 py-2.5 text-[14px]"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[14px] font-semibold ${pill.classes}`}
-                        >
-                          {pill.label}
-                        </span>
-                        <span
-                          className="truncate font-semibold text-[#0E0F0C]"
-                          title={entry.summary}
-                        >
-                          {entry.summary}
-                        </span>
-                      </div>
-                      <div className="mt-1 flex items-center gap-2.5 font-num text-[14px] text-[#555953]">
-                        {hasAmount && (
-                          <span className="font-semibold text-[#163300]">
-                            {fmtUsd(entry.amountUsdc)}
-                          </span>
-                        )}
-                        <span>{fmtRelativeAge(entry.timestamp)}</span>
-                      </div>
-                    </div>
-
-                    <a
-                      href={solscanTx(entry.signature)}
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label={`${shortSig} on Solscan`}
-                      className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3 font-num text-[14px] font-semibold text-[#1D4ED8] transition-colors hover:bg-[#E8F0FE]"
-                    >
-                      <span>{shortSig}</span>
-                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                    </a>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Verified Payout Footer */}
+          {/* Verified Payout Footer (moved inside Active Picks for balanced column height) */}
           {(fastProof?.resolutionProof || resolvedProofMarkets.length > 0) && (
-            <div className="mt-4 rounded-[16px] border border-[#8AD6A6] bg-[#DCF5E4]/65 p-3.5">
+            <div className="mt-3.5 rounded-[16px] border border-[#8AD6A6] bg-[#DCF5E4]/65 p-3.5">
               {fastProof?.resolutionProof ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[14px]">
                   <div>
@@ -694,6 +593,85 @@ export function PortfolioPanel({
               )}
             </div>
           )}
+        </div>
+
+        {/* Right Card: Recent Solana Activity (compact & balanced) */}
+        <div
+          data-testid="pm-amm-global-tape"
+          className="wise-card p-6 @[880px]:col-span-5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span
+                className="inline-block h-2.5 w-2.5 rounded-full bg-[#054D28]"
+                aria-hidden="true"
+              />
+              <h3 className="font-display text-[20px] font-bold tracking-[-0.02em] text-[#163300]">
+                Recent Solana activity
+              </h3>
+            </div>
+            <a
+              href={solscanAccount(DEVNET_PROGRAM_ID)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3 font-num text-[14px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5]"
+            >
+              <span>{shortenAddr(DEVNET_PROGRAM_ID.toBase58(), 4)}</span>
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          </div>
+
+          {/* 1-Line Live Activity Feed */}
+          <div className="scroll-pane mt-3 max-h-[220px] divide-y divide-[#D5D8D2] overflow-y-auto pr-1">
+            {tapeRows.map((entry, idx) => {
+              const rowKey = entry.id ?? `${entry.signature}-${idx}`;
+              const hasAmount = Number.isFinite(entry.amountUsdc) && entry.amountUsdc > 0;
+              const pill = friendlyActionPill(entry.action);
+              const shortSig = shortenAddr(entry.signature, 4);
+
+              return (
+                <div
+                  key={rowKey}
+                  className="flex items-center justify-between gap-3 py-2.5 text-[14px]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[14px] font-semibold ${pill.classes}`}
+                      >
+                        {pill.label}
+                      </span>
+                      <span
+                        className="truncate font-semibold text-[#0E0F0C]"
+                        title={entry.summary}
+                      >
+                        {entry.summary}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex items-center gap-2.5 font-num text-[14px] text-[#555953]">
+                      {hasAmount && (
+                        <span className="font-semibold text-[#163300]">
+                          {fmtUsd(entry.amountUsdc)}
+                        </span>
+                      )}
+                      <span>{fmtRelativeAge(entry.timestamp)}</span>
+                    </div>
+                  </div>
+
+                  <a
+                    href={solscanTx(entry.signature)}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`${shortSig} on Solscan`}
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3 font-num text-[14px] font-semibold text-[#1D4ED8] transition-colors hover:bg-[#E8F0FE]"
+                  >
+                    <span>{shortSig}</span>
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
     </section>

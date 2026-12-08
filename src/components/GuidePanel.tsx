@@ -1,5 +1,6 @@
 import React from "react";
 import { ArrowRight, Check, ChevronDown, ExternalLink, ShieldCheck } from "lucide-react";
+import { useTheme } from "../context/ThemeContext";
 import { CryptoLogo, SocialBrandIcon } from "./CryptoLogo";
 
 export interface GuidePanelProps {
@@ -7,6 +8,13 @@ export interface GuidePanelProps {
   onOpenSafety: () => void;
   onOpenDeals: () => void;
 }
+
+const ABOUT_FACTS = [
+  { title: "$0 liquidations", sub: "Max loss = your stake" },
+  { title: "1:1 USD pools", sub: "Non-custodial Solana" },
+  { title: "24/7 cash-out", sub: "Exit anytime early" },
+  { title: "Simple + Pro", sub: "2-tap zones or quant charts" },
+] as const;
 
 const COMPARISON_ROWS = [
   {
@@ -55,6 +63,18 @@ const QUICK_ANSWERS = [
 ] as const;
 
 export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuidePanelProps) {
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
+
+  const activeZoneFill = isDark ? "#1C3118" : "#E2F6D5";
+  const activeZoneStroke = isDark ? "#9FE870" : "#163300";
+  const activeZoneInk = isDark ? "#EAF4E4" : "#163300";
+  const idleTileFill = isDark ? "#161D17" : "#FFFFFF";
+  const idleTileStroke = isDark ? "#2A372C" : "#D5D8D2";
+  const idleTileInk = isDark ? "#B8C5BA" : "#454745";
+  const primaryTileInk = isDark ? "#EAF4E4" : "#0E0F0C";
+  const accentCurveStroke = isDark ? "#9FE870" : "#163300";
+
   return (
     <section
       data-testid="guide-panel"
@@ -111,6 +131,31 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
         </div>
       </div>
 
+      {/* Section 1B: Concise About Contour Card */}
+      <div data-testid="guide-about-section" className="wise-card p-6">
+        <h3 className="font-display text-[22px] font-extrabold tracking-[-0.02em] text-[#163300]">
+          About Contour
+        </h3>
+        <p className="mt-1.5 max-w-[780px] text-[15px] font-medium leading-relaxed text-[#454745]">
+          Contour turns crypto price predictions into zero-liquidation zone picks on Solana. Every
+          pool is backed 1:1 in USD on pm-AMM and settled by Pyth oracles.
+        </p>
+
+        <div className="mt-4 grid grid-cols-2 gap-3 @[760px]:grid-cols-4">
+          {ABOUT_FACTS.map((fact) => (
+            <div
+              key={fact.title}
+              className="rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] p-3.5"
+            >
+              <div className="font-display text-[17px] font-extrabold tracking-[-0.015em] text-[#163300]">
+                {fact.title}
+              </div>
+              <div className="mt-0.5 text-[14px] font-medium text-[#454745]">{fact.sub}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
       {/* Section 2: 3 Visual Step Cards */}
       <div className="grid grid-cols-1 gap-4 @[860px]:grid-cols-3">
         {/* Step 1: 1. Pick zones */}
@@ -129,8 +174,8 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
                   width="72"
                   height="68"
                   rx="12"
-                  fill="#E2F6D5"
-                  stroke="#163300"
+                  fill={activeZoneFill}
+                  stroke={activeZoneStroke}
                   strokeWidth="2"
                 />
                 <rect x="14" y="20" width="56" height="20" rx="10" fill="#9FE870" />
@@ -149,7 +194,7 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
                   x="42"
                   y="62"
                   textAnchor="middle"
-                  fill="#163300"
+                  fill={activeZoneInk}
                   fontSize={14}
                   fontWeight={700}
                   fontFamily="'Inter', sans-serif"
@@ -165,15 +210,15 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
                   width="72"
                   height="68"
                   rx="12"
-                  fill="#FFFFFF"
-                  stroke="#D5D8D2"
+                  fill={idleTileFill}
+                  stroke={idleTileStroke}
                   strokeWidth="1.5"
                 />
                 <text
                   x="120"
                   y="52"
                   textAnchor="middle"
-                  fill="#454745"
+                  fill={idleTileInk}
                   fontSize={14}
                   fontWeight={600}
                   fontFamily="'Inter', sans-serif"
@@ -189,15 +234,15 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
                   width="72"
                   height="68"
                   rx="12"
-                  fill="#FFFFFF"
-                  stroke="#D5D8D2"
+                  fill={idleTileFill}
+                  stroke={idleTileStroke}
                   strokeWidth="1.5"
                 />
                 <text
                   x="198"
                   y="52"
                   textAnchor="middle"
-                  fill="#454745"
+                  fill={idleTileInk}
                   fontSize={14}
                   fontWeight={600}
                   fontFamily="'Inter', sans-serif"
@@ -213,8 +258,8 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
                   width="74"
                   height="68"
                   rx="12"
-                  fill="#E2F6D5"
-                  stroke="#163300"
+                  fill={activeZoneFill}
+                  stroke={activeZoneStroke}
                   strokeWidth="2"
                 />
                 <rect x="249" y="20" width="56" height="20" rx="10" fill="#9FE870" />
@@ -233,7 +278,7 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
                   x="277"
                   y="62"
                   textAnchor="middle"
-                  fill="#163300"
+                  fill={activeZoneInk}
                   fontSize={14}
                   fontWeight={700}
                   fontFamily="'Inter', sans-serif"
@@ -268,15 +313,15 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
                 x2="306"
                 y1="72"
                 y2="72"
-                stroke="#163300"
-                strokeOpacity="0.28"
+                stroke={isDark ? "#58705B" : "#163300"}
+                strokeOpacity={isDark ? "0.65" : "0.28"}
                 strokeWidth="1.5"
                 strokeDasharray="4 4"
               />
               <path
                 d="M 16 42 C 58 40, 88 68, 122 68 C 156 68, 188 24, 302 18"
                 fill="none"
-                stroke="#163300"
+                stroke={accentCurveStroke}
                 strokeWidth="3"
                 strokeLinecap="round"
               />
@@ -330,15 +375,15 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
                 width="104"
                 height="48"
                 rx="16"
-                fill="#FFFFFF"
-                stroke="#D5D8D2"
+                fill={idleTileFill}
+                stroke={idleTileStroke}
                 strokeWidth="1.5"
               />
               <text
                 x="64"
                 y="52"
                 textAnchor="middle"
-                fill="#0E0F0C"
+                fill={primaryTileInk}
                 fontSize={18}
                 fontWeight={800}
                 fontFamily="'Inter Tight', 'Inter', sans-serif"
@@ -348,7 +393,7 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
               <path
                 d="M 128 46 L 164 46 M 156 39 L 165 46 L 156 53"
                 fill="none"
-                stroke="#163300"
+                stroke={accentCurveStroke}
                 strokeWidth="2.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -429,7 +474,7 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
       </div>
 
       {/* Section 4: Quick Answers + On-Chain Stack */}
-      <div className="grid grid-cols-1 gap-5 @[900px]:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-5 @[900px]:grid-cols-12">
         {/* Quick Answers (7 Cols) */}
         <div className="wise-card p-6 @[900px]:col-span-7">
           <h3 className="font-display text-[22px] font-extrabold tracking-[-0.02em] text-[#163300]">
@@ -457,93 +502,78 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
         </div>
 
         {/* On-Chain Stack & Official Links (5 Cols) */}
-        <div className="wise-card flex flex-col justify-between p-6 @[900px]:col-span-5">
-          <div>
-            <h3 className="font-display text-[22px] font-extrabold tracking-[-0.02em] text-[#163300]">
-              On-chain stack
-            </h3>
+        <div className="wise-card p-6 @[900px]:col-span-5">
+          <h3 className="font-display text-[22px] font-extrabold tracking-[-0.02em] text-[#163300]">
+            On-chain stack
+          </h3>
 
-            <div className="mt-3.5 flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3 py-1 text-[14px] font-semibold text-[#163300]">
-                <CryptoLogo asset="SOL" size={18} />
-                <span>Solana</span>
+          <div className="mt-3.5 flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3 py-1 text-[14px] font-semibold text-[#163300]">
+              <CryptoLogo asset="SOL" size={18} />
+              <span>Solana</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3 py-1 text-[14px] font-semibold text-[#163300]">
+              <CryptoLogo asset="USDC" size={18} />
+              <span>USDC</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3 py-1 text-[14px] font-semibold text-[#163300]">
+              <CryptoLogo asset="PYTH" size={18} />
+              <span>Pyth</span>
+            </span>
+          </div>
+
+          <div className="mt-4 space-y-2">
+            <a
+              href="https://solscan.io/account/GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y?cluster=devnet"
+              target="_blank"
+              rel="noreferrer"
+              className="flex min-h-[44px] items-center justify-between gap-3 rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] px-4 py-2.5 text-[15px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5]"
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <SocialBrandIcon brand="solscan" size={20} />
+                <span>pm-AMM on Solscan</span>
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3 py-1 text-[14px] font-semibold text-[#163300]">
-                <CryptoLogo asset="USDC" size={18} />
-                <span>USDC</span>
+              <ExternalLink className="h-4 w-4 shrink-0 text-[#454745]" aria-hidden="true" />
+            </a>
+
+            <a
+              href="https://solscan.io/account/7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE?cluster=devnet"
+              target="_blank"
+              rel="noreferrer"
+              className="flex min-h-[44px] items-center justify-between gap-3 rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] px-4 py-2.5 text-[15px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5]"
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <CryptoLogo asset="PYTH" size={20} />
+                <span>Pyth Oracles</span>
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3 py-1 text-[14px] font-semibold text-[#163300]">
-                <CryptoLogo asset="PYTH" size={18} />
-                <span>Pyth</span>
+              <ExternalLink className="h-4 w-4 shrink-0 text-[#454745]" aria-hidden="true" />
+            </a>
+
+            <a
+              href="https://github.com/arshiaxbt/contour"
+              target="_blank"
+              rel="noreferrer"
+              className="flex min-h-[44px] items-center justify-between gap-3 rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] px-4 py-2.5 text-[15px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5]"
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <SocialBrandIcon brand="github" size={20} />
+                <span>GitHub</span>
               </span>
-            </div>
+              <ExternalLink className="h-4 w-4 shrink-0 text-[#454745]" aria-hidden="true" />
+            </a>
 
-            <div className="mt-4 space-y-2">
-              <a
-                href="https://solscan.io/account/GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y?cluster=devnet"
-                target="_blank"
-                rel="noreferrer"
-                className="flex min-h-[44px] items-center justify-between gap-3 rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] px-4 py-2.5 text-[15px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5]"
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <SocialBrandIcon brand="solscan" size={20} />
-                  <span>Solscan</span>
-                </span>
-                <ExternalLink className="h-4 w-4 shrink-0 text-[#454745]" aria-hidden="true" />
-              </a>
-
-              <a
-                href="https://solscan.io/account/GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y?cluster=devnet"
-                target="_blank"
-                rel="noreferrer"
-                className="flex min-h-[44px] items-center justify-between gap-3 rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] px-4 py-2.5 text-[15px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5]"
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <CryptoLogo asset="SOL" size={20} />
-                  <span>pm-AMM Contract</span>
-                </span>
-                <ExternalLink className="h-4 w-4 shrink-0 text-[#454745]" aria-hidden="true" />
-              </a>
-
-              <a
-                href="https://solscan.io/account/7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE?cluster=devnet"
-                target="_blank"
-                rel="noreferrer"
-                className="flex min-h-[44px] items-center justify-between gap-3 rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] px-4 py-2.5 text-[15px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5]"
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <CryptoLogo asset="PYTH" size={20} />
-                  <span>Pyth Oracles</span>
-                </span>
-                <ExternalLink className="h-4 w-4 shrink-0 text-[#454745]" aria-hidden="true" />
-              </a>
-
-              <a
-                href="https://github.com/arshiaxbt/contour"
-                target="_blank"
-                rel="noreferrer"
-                className="flex min-h-[44px] items-center justify-between gap-3 rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] px-4 py-2.5 text-[15px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5]"
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <SocialBrandIcon brand="github" size={20} />
-                  <span>GitHub</span>
-                </span>
-                <ExternalLink className="h-4 w-4 shrink-0 text-[#454745]" aria-hidden="true" />
-              </a>
-
-              <a
-                href="https://x.com/0xarshia"
-                target="_blank"
-                rel="noreferrer"
-                className="flex min-h-[44px] items-center justify-between gap-3 rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] px-4 py-2.5 text-[15px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5]"
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <SocialBrandIcon brand="x" size={18} />
-                  <span>X (@0xarshia)</span>
-                </span>
-                <ExternalLink className="h-4 w-4 shrink-0 text-[#454745]" aria-hidden="true" />
-              </a>
-            </div>
+            <a
+              href="https://x.com/0xarshia"
+              target="_blank"
+              rel="noreferrer"
+              className="flex min-h-[44px] items-center justify-between gap-3 rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] px-4 py-2.5 text-[15px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5]"
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <SocialBrandIcon brand="x" size={18} />
+                <span>X (@0xarshia)</span>
+              </span>
+              <ExternalLink className="h-4 w-4 shrink-0 text-[#454745]" aria-hidden="true" />
+            </a>
           </div>
         </div>
       </div>
