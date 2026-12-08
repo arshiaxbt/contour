@@ -88,7 +88,7 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
             <CryptoLogo asset="SOL" size={18} />
             <CryptoLogo asset="BTC" size={18} />
             <CryptoLogo asset="ETH" size={18} />
-            <span className="ml-0.5">Live on Solana</span>
+            <span className="ml-0.5">Live on Solana Devnet</span>
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#8AD6A6] bg-[#DCF5E4] px-3 py-1 text-[14px] font-bold text-[#054D28]">
             <ShieldCheck className="h-4 w-4" aria-hidden="true" />
@@ -137,8 +137,8 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
           About Contour
         </h3>
         <p className="mt-1.5 max-w-[780px] text-[15px] font-medium leading-relaxed text-[#454745]">
-          Contour turns crypto price predictions into zero-liquidation zone picks on Solana. Every
-          pool is backed 1:1 in USD on pm-AMM and settled by Pyth oracles.
+          Contour turns crypto price predictions into zero-liquidation zone picks on Solana Devnet.
+          Every pool is backed 1:1 in test USD on pm-AMM and settled by Pyth oracles.
         </p>
 
         <div className="mt-4 grid grid-cols-2 gap-3 @[760px]:grid-cols-4">

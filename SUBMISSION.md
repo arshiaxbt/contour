@@ -5,7 +5,7 @@ Copy-paste ready fields for [`https://hackathons.solana.com/hackathons/perps-and
 ---
 
 ## 1. Project Name & Tagline
-- **Live Production URL (Vercel Fluid Compute):** https://contour-pm-amm.vercel.app
+- **Live Production URL (Solana Devnet · Vercel Fluid Compute):** https://contour-pm-amm.vercel.app
 - **Repository:** https://github.com/arshiaxbt/contour
 - **Mirror GitHub Pages:** https://arshiaxbt.github.io/contour/
 - **Official X:** https://x.com/contourmarkets

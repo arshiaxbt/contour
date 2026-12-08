@@ -78,7 +78,7 @@ export function AppFooter({
               }`}
             />
             <CryptoLogo asset="SOL" size={16} />
-            <span>Live on Solana</span>
+            <span>Solana Devnet</span>
             {cleanMs != null && (
               <span className="text-[#454745] tabular-nums">{cleanMs}ms</span>
             )}

@@ -444,6 +444,9 @@ export function WelcomeOnboardingModal({
                   <CryptoLogo asset="SOL" size={18} />
                   <span>Connect wallet</span>
                 </span>
+                <span className="rounded-full border border-[#D5D8D2] bg-white px-2.5 py-0.5 text-[14px] font-semibold text-[#163300]">
+                  Devnet
+                </span>
               </div>
               <span className="mt-1.5 text-[14px] font-semibold text-[#454745]">
                 Phantom, Solflare &amp; more.
