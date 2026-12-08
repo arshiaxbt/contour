@@ -198,8 +198,13 @@ const readPrivateEnv = (key: string): string => {
   return typeof val === "string" ? val.trim() : "";
 };
 
+declare const __CONTOUR_VERCEL_RPC_PROXY__: boolean | undefined;
+
 const PRIVATE_ENV_ORBITFLARE_KEY = readPrivateEnv("VITE_ORBITFLARE_API_KEY");
 const PRIVATE_ENV_HELIUS_KEY = readPrivateEnv("VITE_HELIUS_API_KEY");
+const PRIVATE_VERCEL_RPC_PROXY =
+  (typeof __CONTOUR_VERCEL_RPC_PROXY__ !== "undefined" && __CONTOUR_VERCEL_RPC_PROXY__ === true) ||
+  readPrivateEnv("VITE_VERCEL_RPC_PROXY") === "1";
 
 // Track any runtime override secrets registered across router instances for global redaction
 const dynamicRegisteredSecrets = new Set<string>();
@@ -1652,6 +1657,14 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
     },
   };
 
+  const getSameOriginProxyBase = (): string | null => {
+    if (!PRIVATE_VERCEL_RPC_PROXY || !isRealBrowserCors || typeof window === "undefined") {
+      return null;
+    }
+    const origin = window.location?.origin;
+    return origin && origin.startsWith("http") ? origin : null;
+  };
+
   const resolveEndpoints = (id: RpcProviderId): ResolvedProviderEndpoints => {
     if (id === "orbitflare") {
       const overrideKey = overrides.orbitflareApiKey?.trim() || "";
@@ -1686,6 +1699,19 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
           wsUrl: norm.wsUrl,
           host: norm.host,
           maskedEndpoint: norm.maskedEndpoint,
+          heliusRestKey: null,
+        };
+      }
+      const proxyOrigin = getSameOriginProxyBase();
+      if (proxyOrigin) {
+        const proxyUrl = `${proxyOrigin}/api/rpc?provider=orbitflare`;
+        return {
+          configured: true,
+          keySource: "env",
+          httpUrl: proxyUrl,
+          wsUrl: PUBLIC_DEVNET_WS,
+          host: "devnet.rpc.orbitflare.com",
+          maskedEndpoint: proxyUrl,
           heliusRestKey: null,
         };
       }
@@ -1734,6 +1760,19 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
           host: norm.host,
           maskedEndpoint: norm.maskedEndpoint,
           heliusRestKey: norm.extractedKey || null,
+        };
+      }
+      const proxyOrigin = getSameOriginProxyBase();
+      if (proxyOrigin) {
+        const proxyUrl = `${proxyOrigin}/api/rpc?provider=helius`;
+        return {
+          configured: true,
+          keySource: "env",
+          httpUrl: proxyUrl,
+          wsUrl: PUBLIC_DEVNET_WS,
+          host: "devnet.helius-rpc.com",
+          maskedEndpoint: proxyUrl,
+          heliusRestKey: null,
         };
       }
       return {
@@ -2223,7 +2262,8 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
       !rawUrl.startsWith(VIRTUAL_HEDGED_ENDPOINT) &&
       !rawUrl.includes("api.devnet.solana.com") &&
       !rawUrl.includes("orbitflare.com") &&
-      !rawUrl.includes("helius-rpc.com")
+      !rawUrl.includes("helius-rpc.com") &&
+      !rawUrl.includes("/api/rpc")
     ) {
       return getFetch()(input, init);
     }
@@ -2901,18 +2941,33 @@ export function createHedgedRpcRouter(config?: HedgedRpcRouterConfig): HedgedRpc
     const includeCranks = Boolean(options?.includeCranks);
     const heliusEp = resolveEndpoints("helius");
 
-    // 1. Primary: Helius Enhanced Transactions REST Indexer (when Helius key is configured)
-    if (heliusEp.configured && heliusEp.heliusRestKey) {
+    // 1. Primary: Helius Enhanced Transactions REST Indexer (direct key or same-origin /api/rpc proxy)
+    const isProxiedHelius = heliusEp.configured && heliusEp.httpUrl.includes("/api/rpc");
+    if (heliusEp.configured && (heliusEp.heliusRestKey || isProxiedHelius)) {
       try {
         const fetchLimit = Math.min(50, Math.max(limit * 2, 16));
-        const params = new URLSearchParams({
-          "api-key": heliusEp.heliusRestKey,
-          limit: String(fetchLimit),
-        });
-        if (options?.beforeSignature) {
-          params.set("before-signature", options.beforeSignature);
+        let url: string;
+        if (heliusEp.heliusRestKey) {
+          const params = new URLSearchParams({
+            "api-key": heliusEp.heliusRestKey,
+            limit: String(fetchLimit),
+          });
+          if (options?.beforeSignature) {
+            params.set("before-signature", options.beforeSignature);
+          }
+          url = `${HELIUS_ENHANCED_REST_BASE}/v0/addresses/${programId.toBase58()}/transactions?${params.toString()}`;
+        } else {
+          const proxyOrigin = new URL(heliusEp.httpUrl).origin;
+          const params = new URLSearchParams({
+            enhanced: "transactions",
+            address: programId.toBase58(),
+            limit: String(fetchLimit),
+          });
+          if (options?.beforeSignature) {
+            params.set("before-signature", options.beforeSignature);
+          }
+          url = `${proxyOrigin}/api/rpc?${params.toString()}`;
         }
-        const url = `${HELIUS_ENHANCED_REST_BASE}/v0/addresses/${programId.toBase58()}/transactions?${params.toString()}`;
 
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 6_500);

@@ -1,13 +1,56 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
+const isVercel = process.env.VERCEL === "1";
+
+function resolvePublicSiteOrigin(): string {
+  const explicit = (process.env.VITE_PUBLIC_SITE_URL || "").trim().replace(/\/+$/, "");
+  if (explicit.startsWith("https://") || explicit.startsWith("http://")) {
+    return explicit;
+  }
+  const prodHost = (process.env.VERCEL_PROJECT_PRODUCTION_URL || "").trim().replace(/\/+$/, "");
+  if (prodHost) {
+    return prodHost.startsWith("http") ? prodHost : `https://${prodHost}`;
+  }
+  const deployHost = (process.env.VERCEL_URL || "").trim().replace(/\/+$/, "");
+  if (deployHost) {
+    return deployHost.startsWith("http") ? deployHost : `https://${deployHost}`;
+  }
+  return "";
+}
+
+function vercelAbsoluteSocialMetaPlugin(): Plugin {
+  return {
+    name: "contour-vercel-social-meta",
+    transformIndexHtml(html) {
+      const origin = resolvePublicSiteOrigin();
+      if (!origin) return html;
+      const absOgImage = `${origin}/og-card.png`;
+      let next = html
+        .replace(/content="\.\/og-card\.png"/g, `content="${absOgImage}"`)
+        .replace(/href="\.\/favicon\.svg"/g, `href="/favicon.svg"`)
+        .replace(/href="\.\/apple-touch-icon\.png"/g, `href="/apple-touch-icon.png"`)
+        .replace(/href="\.\/manifest\.webmanifest"/g, `href="/manifest.webmanifest"`);
+      if (!next.includes('property="og:url"')) {
+        next = next.replace(
+          '<meta property="og:type" content="website" />',
+          `<link rel="canonical" href="${origin}/" />\n    <meta property="og:url" content="${origin}/" />\n    <meta property="og:type" content="website" />`,
+        );
+      }
+      return next;
+    },
+  };
+}
+
 export default defineConfig({
-  base: "./",
-  plugins: [react(), tailwindcss()],
+  base: isVercel ? "/" : "./",
+  envPrefix: isVercel ? "VITE_PUBLIC_" : "VITE_",
+  plugins: [react(), tailwindcss(), vercelAbsoluteSocialMetaPlugin()],
   define: {
     "process.env": {},
     global: "globalThis",
+    __CONTOUR_VERCEL_RPC_PROXY__: JSON.stringify(isVercel),
   },
   resolve: {
     dedupe: [
@@ -67,7 +110,9 @@ export default defineConfig({
             id.includes("/react-resizable-panels/") ||
             id.includes("/@number-flow/") ||
             id.includes("/number-flow/") ||
-            id.includes("/esm-env/")
+            id.includes("/esm-env/") ||
+            id.includes("/@vercel/analytics/") ||
+            id.includes("/@vercel/speed-insights/")
           ) {
             return "vendor-ui";
           }
