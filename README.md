@@ -8,7 +8,8 @@ Built for the **Solana Foundation Perps & Prediction Markets Hackathon** (Main T
 - **GitHub Repository:** https://github.com/arshiaxbt/contour
 - **Mirror Static App (GitHub Pages):** https://arshiaxbt.github.io/contour/ *(CI verified on every push via [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml))*
 - **Canonical Wise Neo-Consumer Design System:** [`DESIGN.md`](DESIGN.md) (`@google/design.md lint`: `0` errors, `0` warnings)
-- **Author X / Updates:** https://x.com/0xarshia
+- **Official X:** https://x.com/contourmarkets
+- **Creator X:** https://x.com/0xarshia
 
 ---
 

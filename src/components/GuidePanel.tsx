@@ -154,6 +154,27 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
             </div>
           ))}
         </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <a
+            href="https://x.com/contourmarkets"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[38px] items-center gap-2 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3.5 text-[14px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5]"
+          >
+            <SocialBrandIcon brand="x" size={14} />
+            <span>Official X · @contourmarkets</span>
+          </a>
+          <a
+            href="https://x.com/0xarshia"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[38px] items-center gap-2 rounded-full border border-[#D5D8D2] bg-[#FFFFFF] px-3.5 text-[14px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5]"
+          >
+            <SocialBrandIcon brand="x" size={14} />
+            <span>Created by @0xarshia</span>
+          </a>
+        </div>
       </div>
 
       {/* Section 2: 3 Visual Step Cards */}
@@ -563,6 +584,19 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
             </a>
 
             <a
+              href="https://x.com/contourmarkets"
+              target="_blank"
+              rel="noreferrer"
+              className="flex min-h-[44px] items-center justify-between gap-3 rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] px-4 py-2.5 text-[15px] font-semibold text-[#163300] transition-colors hover:bg-[#E2F6D5]"
+            >
+              <span className="inline-flex items-center gap-2.5">
+                <SocialBrandIcon brand="x" size={18} />
+                <span>X (@contourmarkets)</span>
+              </span>
+              <ExternalLink className="h-4 w-4 shrink-0 text-[#454745]" aria-hidden="true" />
+            </a>
+
+            <a
               href="https://x.com/0xarshia"
               target="_blank"
               rel="noreferrer"
@@ -570,7 +604,7 @@ export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuideP
             >
               <span className="inline-flex items-center gap-2.5">
                 <SocialBrandIcon brand="x" size={18} />
-                <span>X (@0xarshia)</span>
+                <span>Creator (@0xarshia)</span>
               </span>
               <ExternalLink className="h-4 w-4 shrink-0 text-[#454745]" aria-hidden="true" />
             </a>

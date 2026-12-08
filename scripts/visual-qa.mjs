@@ -744,6 +744,7 @@ try {
       });
     const footer = document.querySelector('[data-testid="app-footer"]');
     const xEl = document.querySelector('[data-testid="footer-link-x"]');
+    const creatorEl = document.querySelector('[data-testid="footer-link-creator"]');
     const ghEl = document.querySelector('[data-testid="footer-link-github"]');
     const docsEl = document.querySelector('[data-testid="footer-link-docs"]');
       const solEl = document.querySelector('[data-testid="footer-link-solscan"]');
@@ -763,6 +764,7 @@ try {
         hasDuplicateBottomTabs,
         hasDesignSystemLink,
         xHref: xEl?.getAttribute("href") || "",
+        creatorHref: creatorEl?.getAttribute("href") || "",
         ghHref: ghEl?.getAttribute("href") || "",
         hasDocs: Boolean(docsEl),
         hasSolscan: Boolean(solEl),
@@ -1451,13 +1453,14 @@ try {
         throw new Error('Missing visible [data-testid="app-footer"]');
       }
       if (
-        !/^https:\/\/x\.com\/0xarshia/i.test(pickLogoAndFooterDiag.xHref) ||
+        !/^https:\/\/x\.com\/contourmarkets/i.test(pickLogoAndFooterDiag.xHref) ||
+        !/^https:\/\/x\.com\/0xarshia/i.test(pickLogoAndFooterDiag.creatorHref) ||
         !/^https:\/\/github\.com\/arshiaxbt\/contour/i.test(pickLogoAndFooterDiag.ghHref) ||
         !pickLogoAndFooterDiag.hasDocs ||
         !pickLogoAndFooterDiag.hasSolscan
       ) {
         throw new Error(
-          `AppFooter missing social/dev links (x="${pickLogoAndFooterDiag.xHref}", github="${pickLogoAndFooterDiag.ghHref}", docs=${pickLogoAndFooterDiag.hasDocs}, solscan=${pickLogoAndFooterDiag.hasSolscan})`,
+          `AppFooter missing social/dev links (x="${pickLogoAndFooterDiag.xHref}", creator="${pickLogoAndFooterDiag.creatorHref}", github="${pickLogoAndFooterDiag.ghHref}", docs=${pickLogoAndFooterDiag.hasDocs}, solscan=${pickLogoAndFooterDiag.hasSolscan})`,
         );
       }
       if (!pickLogoAndFooterDiag.hasSolscanLogo) {

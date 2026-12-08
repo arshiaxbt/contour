@@ -83,20 +83,33 @@ export function AppFooter({
               <span className="text-[#454745] tabular-nums">{cleanMs}ms</span>
             )}
           </button>
+
+          <a
+            href="https://x.com/0xarshia"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="footer-link-creator"
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[#D5D8D2] bg-white px-3 text-[14px] font-semibold text-[#163300] transition-[background-color,border-color,transform] duration-150 hover:border-[#163300]/35 hover:bg-[#E2F6D5] active:scale-[0.97]"
+          >
+            <span className="text-[#454745]">Creator</span>
+            <SocialBrandIcon brand="x" size={13} />
+            <span>@0xarshia</span>
+          </a>
         </div>
 
         {/* Right: 4 Crisp Icon + Label Pills */}
         <div className="flex flex-wrap items-center gap-2">
           <a
-            href="https://x.com/0xarshia"
+            href="https://x.com/contourmarkets"
             target="_blank"
             rel="noopener noreferrer"
             data-testid="footer-link-x"
+            title="Contour on X (@contourmarkets)"
             className={SOCIAL_PILL_CLASS}
           >
             <SocialBrandIcon brand="x" size={15} />
             <span>X</span>
-            <span className="sr-only"> (@0xarshia, opens in new tab)</span>
+            <span className="sr-only"> (@contourmarkets, opens in new tab)</span>
           </a>
 
           <a
