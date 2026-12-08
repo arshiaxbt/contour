@@ -260,7 +260,6 @@ export function HeadlessWalletModal({ open, onClose, triggerRef }: HeadlessWalle
 
   if (!open || typeof document === "undefined") return null;
 
-  const isAdapterActive = unified.mode === "adapter" && connected && Boolean(publicKey);
   const activePubkeyStr = unified.publicKey?.toBase58() ?? null;
   const burnerPubkeyStr = unified.burnerPubkey?.toBase58() ?? null;
   const isDemoActive = unified.mode === "burner" && burnerPubkeyStr === FUNDED_DEMO_PUBKEY;
@@ -366,7 +365,7 @@ export function HeadlessWalletModal({ open, onClose, triggerRef }: HeadlessWalle
           <div className="mt-3 flex items-center justify-between text-[14px] font-semibold text-[#454745]">
             <span className="inline-flex items-center gap-1.5">
               <CryptoLogo asset="SOL" size={18} />
-              <span>SOL network fees</span>
+              <span>SOL fees</span>
             </span>
             <span className="text-[#163300] tabular-nums">
               {unified.balances
@@ -422,7 +421,7 @@ export function HeadlessWalletModal({ open, onClose, triggerRef }: HeadlessWalle
             {isDemoActive && unified.mode === "burner" ? (
               <div className="flex h-[52px] items-center justify-center gap-2 rounded-full bg-[#E2F6D5] text-[16px] font-bold text-[#163300]">
                 <Check className="h-5 w-5" aria-hidden="true" />
-                Demo wallet active
+                Demo active
               </div>
             ) : (
               <button
@@ -433,7 +432,7 @@ export function HeadlessWalletModal({ open, onClose, triggerRef }: HeadlessWalle
                 }}
                 className="wise-cta h-[52px] w-full text-[17px]"
               >
-                Try demo wallet ($24,979)
+                Use $24,979 demo
               </button>
             )}
 
@@ -443,7 +442,7 @@ export function HeadlessWalletModal({ open, onClose, triggerRef }: HeadlessWalle
               onClick={() => void handleFaucet()}
               className="h-12 w-full rounded-full bg-white text-[15px] font-bold text-[#163300] shadow-[inset_0_0_0_2px_#163300] transition-colors hover:bg-[#F3F5F1] disabled:opacity-60"
             >
-              <span aria-live="polite">{faucetStatus ?? "Get free test funds"}</span>
+              <span aria-live="polite">{faucetStatus ?? "Free test funds"}</span>
             </button>
 
             <details className="group rounded-[16px] bg-[#F3F5F1] px-4 py-1">
@@ -465,7 +464,7 @@ export function HeadlessWalletModal({ open, onClose, triggerRef }: HeadlessWalle
                   ) : (
                     <Copy className="h-4 w-4" aria-hidden="true" />
                   )}
-                  {copiedKey ? "Key copied" : "Copy secret key"}
+                  {copiedKey ? "Copied" : "Copy key"}
                 </button>
                 {unified.mode !== "burner" && (
                   <button
@@ -476,7 +475,7 @@ export function HeadlessWalletModal({ open, onClose, triggerRef }: HeadlessWalle
                     }}
                     className="inline-flex h-9 items-center rounded-full bg-white px-3.5 text-[14px] font-semibold text-[#163300]"
                   >
-                    Use demo instead
+                    Use demo
                   </button>
                 )}
                 <button
@@ -484,7 +483,7 @@ export function HeadlessWalletModal({ open, onClose, triggerRef }: HeadlessWalle
                   onClick={() => unified.resetBurnerKey()}
                   className="inline-flex h-9 items-center rounded-full bg-white px-3.5 text-[14px] font-semibold text-[#A72027]"
                 >
-                  New demo account
+                  Reset demo
                 </button>
               </div>
             </details>
@@ -584,12 +583,6 @@ export function HeadlessWalletModal({ open, onClose, triggerRef }: HeadlessWalle
               </button>
             )}
           </div>
-        )}
-
-        {isAdapterActive && (
-          <p className="mt-4 text-[14px] text-[#555953]">
-            Signing with {wallet?.adapter.name ?? "your wallet"}
-          </p>
         )}
       </div>
     </div>,

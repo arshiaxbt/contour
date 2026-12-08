@@ -91,7 +91,7 @@ export function AtomicExecutionTicket({
   coherence,
   walletReady,
   usdcBalance,
-  collateralSymbol,
+  collateralSymbol: _collateralSymbol,
   faucetError,
   executing,
   xrayOpen,
@@ -446,7 +446,7 @@ export function AtomicExecutionTicket({
           <p className="mt-3 rounded-[14px] border border-[#D5D8D2] bg-[#F3F5F1] px-3.5 py-2 text-[14px] leading-snug text-[#454745]">
             {faucetError
               ? `Test faucet limit reached, simulating $${stakeText} on Solana Devnet.`
-              : `Balance ${usdcBalance.toFixed(2)} ${collateralSymbol}, simulating $${stakeText} on Solana Devnet.`}
+              : `Balance $${usdcBalance.toFixed(2)}, simulating $${stakeText} on Solana Devnet.`}
           </p>
         )}
 
@@ -609,11 +609,11 @@ export function AtomicExecutionTicket({
                 <div className="flex items-center justify-between gap-2 text-[14px]">
                   <span className="text-[#454745]">Balance</span>
                   <span className="font-num font-semibold text-[#0E0F0C]">
+                    $
                     {usdcBalance.toLocaleString("en-US", {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
-                    })}{" "}
-                    {collateralSymbol}
+                    })}
                   </span>
                 </div>
 
@@ -778,11 +778,11 @@ export function AtomicExecutionTicket({
                                 className="space-y-2 border-b border-[#D5D8D2] pb-2.5 last:border-b-0 last:pb-0"
                               >
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="font-semibold text-[#0E0F0C]">
+                                  <span className="min-w-0 truncate font-semibold text-[#0E0F0C]">
                                     Tx #{pkt.packetIndex + 1} ({pkt.label})
                                   </span>
                                   <span
-                                    className={`rounded-full px-2 py-0.5 font-num text-[14px] font-bold ${
+                                    className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 font-num text-[14px] font-bold ${
                                       pkt.err
                                         ? "bg-[#FCE8E9] text-[#A72027]"
                                         : "bg-[#DCF5E4] text-[#054D28]"
@@ -860,11 +860,9 @@ export function AtomicExecutionTicket({
                                 ${(xrayData.daoFeeUsdc + xrayData.creatorFeeUsdc).toFixed(2)}
                               </span>
                             </div>
-                            <div className="flex justify-between text-[#454745]">
-                              <span className="font-sans">
-                                New token accounts ({xrayData.ataCountToCreate})
-                              </span>
-                              <span className="font-semibold text-[#0E0F0C]">
+                            <div className="flex justify-between gap-2 text-[#454745]">
+                              <span className="font-sans">Account setup</span>
+                              <span className="shrink-0 font-semibold text-[#0E0F0C]">
                                 {xrayData.estRentSol.toFixed(4)} SOL
                               </span>
                             </div>

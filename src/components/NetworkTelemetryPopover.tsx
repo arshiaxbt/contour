@@ -4,7 +4,7 @@ import { PYTH_DEVNET_FEEDS, type SupportedAsset } from "../lib/constants";
 import { fmtPrice } from "../lib/number-format";
 import type { PythOnChainPrice } from "../lib/pyth-onchain";
 import { redactRpcSecrets } from "../lib/rpc-router";
-import { CryptoLogo } from "./CryptoLogo";
+import { CryptoLogo, SocialBrandIcon } from "./CryptoLogo";
 
 export type TelemetryKeySource = "env" | "override" | "none";
 
@@ -339,7 +339,7 @@ export function NetworkTelemetryPopover({
   const inputClass =
     "mt-1 h-11 w-full rounded-[14px] border border-[#D5D8D2] bg-white px-3.5 text-[16px] text-[#0E0F0C] placeholder:text-[#555953] focus:border-[#163300] lg:text-[14px]";
   const keyPlaceholder = (src: TelemetryKeySource | undefined, name: string) =>
-    src === "env" ? "Set by the app" : src === "override" ? "Saved (type to replace)" : `${name} key`;
+    src === "env" ? "Default key" : src === "override" ? "Saved" : `${name} key`;
 
   return (
     <div
@@ -400,20 +400,20 @@ export function NetworkTelemetryPopover({
           className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[14px] font-semibold text-[#163300] transition-colors hover:bg-[#F3F5F1] disabled:opacity-60"
         >
           <RefreshCw className={`h-4 w-4 ${isProbing ? "motion-safe:animate-spin" : ""}`} aria-hidden="true" />
-          {isProbing ? "Checking…" : "Check again"}
+          {isProbing ? "Checking…" : "Refresh"}
         </button>
       </div>
       <ul className="mt-2 space-y-2">
         {rows.map((r) => {
           const pct = r.latencyMs != null ? Math.max(8, Math.min(100, (r.latencyMs / slowest) * 100)) : 0;
           const role = !r.configured
-            ? "Not set up"
+            ? "Off"
             : r.degraded
-              ? "Slow right now"
+              ? "Slow"
               : r.isPrimary
-                ? "In use"
+                ? "Active"
                 : r.isStream
-                  ? "Live prices"
+                  ? "Stream"
                   : "Backup";
           return (
             <li
@@ -424,7 +424,26 @@ export function NetworkTelemetryPopover({
             >
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-[15px] font-bold text-[#163300]">{r.name}</div>
+                  <div className="flex items-center gap-2 text-[15px] font-bold text-[#163300]">
+                    {r.id === "helius" ? (
+                      <SocialBrandIcon brand="helius" size={18} />
+                    ) : r.id === "public" ? (
+                      <CryptoLogo asset="SOL" size={18} />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-[#163300] text-[#9FE870]"
+                      >
+                        <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
+                          <path
+                            d="M9.2 1.8 3.6 9h4.1l-.9 5.2L12.4 7H8.3l.9-5.2Z"
+                            fill="currentColor"
+                          />
+                        </svg>
+                      </span>
+                    )}
+                    <span className="truncate">{r.name}</span>
+                  </div>
                   <div className="truncate text-[14px] text-[#454745]">{role}</div>
                 </div>
                 <div className="shrink-0 font-display text-[18px] font-extrabold text-[#0E0F0C]">
@@ -449,7 +468,7 @@ export function NetworkTelemetryPopover({
         <h3 className="text-[15px] font-bold text-[#163300]">Live prices</h3>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F5F1] px-2.5 py-1 text-[14px] font-semibold text-[#163300]">
           <CryptoLogo asset="PYTH" size={18} />
-          <span>Pyth ({wsConnected ? "streaming" : "every 20s"})</span>
+          <span>Pyth {wsConnected ? "live" : "20s"}</span>
         </span>
       </div>
       <ul className="mt-2 divide-y divide-[#D5D8D2] rounded-[16px] bg-[#F3F5F1] px-4">
@@ -516,7 +535,7 @@ export function NetworkTelemetryPopover({
           </div>
           <div>
             <label htmlFor="telemetry-custom-rpc" className="text-[14px] font-semibold text-[#454745]">
-              Your own RPC URL
+              Custom URL
             </label>
             <input
               id="telemetry-custom-rpc"

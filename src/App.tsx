@@ -53,6 +53,7 @@ import {
 } from "./lib/atomic-bundler";
 import { TopTelemetryBar, type TopNavRoute } from "./components/TopTelemetryBar";
 import { AppFooter } from "./components/AppFooter";
+import { WelcomeOnboardingModal, WELCOME_STORAGE_KEY } from "./components/WelcomeOnboardingModal";
 import { BeginnerPickStage } from "./components/BeginnerPickStage";
 import {
   AtomicExecutionTicket,
@@ -344,6 +345,26 @@ export function App() {
   const [mobileOrderOpen, setMobileOrderOpen] = useState(false);
   const [shareCardOpen, setShareCardOpen] = useState(false);
   const [shareCardSource, setShareCardSource] = useState<ShareCardSource | null>(null);
+  const [welcomeOpen, setWelcomeOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get("welcome") === "1") return true;
+    if (
+      sp.get("welcome") === "0" ||
+      sp.has("pro") ||
+      sp.has("nav") ||
+      sp.has("tab") ||
+      sp.has("vault") ||
+      sp.has("view")
+    ) {
+      return false;
+    }
+    try {
+      return !window.localStorage.getItem(WELCOME_STORAGE_KEY);
+    } catch {
+      return false;
+    }
+  });
   const [toasterReady, setToasterReady] = useState(false);
   const [politeAnnouncement, setPoliteAnnouncement] = useState("");
 
@@ -1444,6 +1465,7 @@ export function App() {
         onToggleProMode={handleToggleProMode}
         activePicksCount={onChainPositions.length}
         onOpenShareCard={openStrategyShareCard}
+        onOpenWelcome={() => setWelcomeOpen(true)}
         workspaceMode={proMode ? "pro" : "express"}
         onToggleWorkspaceMode={handleToggleProMode}
         onChangeWorkspaceMode={(mode) => {
@@ -1705,6 +1727,19 @@ export function App() {
           </Suspense>
         </>
       )}
+
+      <WelcomeOnboardingModal
+        open={welcomeOpen}
+        proMode={proMode}
+        demoBalanceUsd={usdcBalance > 0 ? usdcBalance : undefined}
+        onChooseMode={(wantPro) => {
+          runWithViewTransition(() => {
+            setProMode(wantPro);
+            setPoliteAnnouncement(wantPro ? "Started in Pro view" : "Started in Simple view");
+          });
+        }}
+        onClose={() => setWelcomeOpen(false)}
+      />
 
       {/* Lazy Top-Layer Modals */}
       {createModalOpen && (

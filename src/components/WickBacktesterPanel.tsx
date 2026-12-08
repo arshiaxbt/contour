@@ -994,15 +994,9 @@ export function WickBacktesterPanel({
     <div data-testid="wick-backtester" className="@container w-full min-w-0 space-y-5">
       {/* Header + Pill Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-[26px] font-extrabold tracking-[-0.025em] text-[#163300]">
-            Why you never get liquidated
-          </h2>
-          <p className="mt-0.5 text-[15px] font-medium text-[#454745]">
-            Real {coinName} {sim.durationHours}h crash replay ({fmtPrice(sim.entryPrice, sim.asset)} to{" "}
-            {fmtPrice(sim.endPrice, sim.asset)})
-          </p>
-        </div>
+        <h2 className="font-display text-[26px] font-extrabold tracking-[-0.025em] text-[#163300]">
+          Zero-liquidation replay
+        </h2>
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Coin Pills: Solana / Bitcoin / Ethereum */}
@@ -1517,7 +1511,7 @@ export function WickBacktesterPanel({
             {liq ? "$0.00" : fmtUsd(sim.terminalPerpEquityUsdc)}
           </div>
           <div className="mt-2 text-[14px] font-semibold text-[#7F181E]">
-            {liq ? "Liquidated mid-week" : `Barrier -${fmtPct(sim.liqThresholdPct, 1)}`}
+            {liq ? "Wiped out" : `-${fmtPct(sim.liqThresholdPct, 0)} barrier`}
           </div>
         </div>
 
@@ -1534,18 +1528,18 @@ export function WickBacktesterPanel({
             Survived
           </div>
           <div className="mt-2 text-[14px] font-semibold text-[#054D28]">
-            Zero forced liquidation
+            $0 liquidation
           </div>
         </div>
 
         {/* Tile 3: Worst Price Dip */}
         <div className="wise-card border border-[#D5D8D2] p-5">
-          <div className="text-[14px] font-semibold text-[#454745]">Worst price dip</div>
+          <div className="text-[14px] font-semibold text-[#454745]">Worst dip</div>
           <div className="mt-1.5 font-display text-[34px] font-extrabold leading-none tracking-[-0.025em] text-[#163300]">
             {fmtSignedPct(sim.maxAdverseWickPct, 1)}
           </div>
           <div className="mt-2 text-[14px] font-medium text-[#454745]">
-            Real historical move
+            Flash dip
           </div>
         </div>
       </div>

@@ -22,7 +22,16 @@ describe("Live Solana Devnet E2E integration (Pyth + pm-AMM + Atomic Bundler)", 
   it(
     "fetches live Devnet Pyth prices, all 4 curated strips, BetVaults, and compiles valid atomic Anchor tx bundles <= 1200B",
     async () => {
-      const conn = new Connection("https://api.devnet.solana.com", "confirmed");
+      const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+      const heliusKey = (
+        metaEnv?.VITE_HELIUS_API_KEY ||
+        process.env.VITE_HELIUS_API_KEY ||
+        ""
+      ).trim();
+      const rpcUrl = heliusKey
+        ? `https://devnet.helius-rpc.com/?api-key=${heliusKey}`
+        : "https://api.devnet.solana.com";
+      const conn = new Connection(rpcUrl, "confirmed");
       const client = PmAmmClient.readOnly(conn, DEVNET_PROGRAM_ID, DEVNET_USDC_MINT);
       const pdas = collectAllCuratedMarketPdas();
 

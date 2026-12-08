@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { Search } from "lucide-react";
+import { CircleHelp, Search } from "lucide-react";
 import { useUnifiedWallet } from "../context/WalletContext";
 import type { SupportedAsset } from "../lib/constants";
 import type { ContourStrip } from "../lib/contour-strips";
@@ -38,6 +38,7 @@ export interface TopTelemetryBarProps {
   onToggleProMode?: () => void;
   activePicksCount?: number;
   onOpenShareCard?: () => void;
+  onOpenWelcome?: () => void;
   onJumpToArb: () => void;
   onOpenCreateStrip: () => void;
   onOpenCommandPalette: () => void;
@@ -121,6 +122,7 @@ export function TopTelemetryBar({
   proMode,
   onToggleProMode,
   activePicksCount = 0,
+  onOpenWelcome,
   pythPrices,
   onOpenCommandPalette,
   onManualRefresh,
@@ -221,18 +223,18 @@ export function TopTelemetryBar({
   };
 
   return (
-    <header className="sticky top-0 z-30 shrink-0 bg-[#E8EBE6]/92 backdrop-blur-md">
-      <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-2 gap-y-2 px-3.5 py-2.5 sm:gap-x-4 sm:px-4 sm:py-3 md:h-[72px] md:flex-nowrap md:px-8 md:py-0">
+    <header className="sticky top-0 z-30 shrink-0 border-b border-[#D5D8D2]/80 bg-[#E8EBE6]">
+      <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-1.5 gap-y-2 px-3 py-2.5 sm:gap-x-3 sm:px-4 sm:py-3 lg:h-[72px] lg:flex-nowrap lg:px-8 lg:py-0">
         {/* Brand */}
         <motion.div
-          className="order-1 flex shrink-0 items-center gap-2.5"
+          className="order-1 flex shrink-0 items-center gap-2 sm:gap-2.5"
           initial="rest"
           animate="rest"
           whileHover="hover"
           translate="no"
         >
           <WaveOrb animate={!reduceMotion} />
-          <h1 className="font-display text-[24px] font-black leading-none tracking-[-0.04em] text-[#163300]">
+          <h1 className="font-display text-[22px] font-black leading-none tracking-[-0.04em] text-[#163300] sm:text-[24px]">
             Contour
           </h1>
         </motion.div>
@@ -241,7 +243,7 @@ export function TopTelemetryBar({
         <nav
           aria-label="Primary"
           onKeyDown={handleNavKeyDown}
-          className="order-3 -mx-1.5 flex w-full items-center justify-between gap-0 overflow-x-auto px-1 no-scrollbar sm:mx-0 sm:justify-start sm:gap-1 md:order-2 md:mx-auto md:w-auto md:overflow-visible"
+          className="order-3 -mx-1 flex w-full items-center justify-between gap-0 overflow-x-auto px-1 no-scrollbar sm:mx-0 sm:justify-start sm:gap-1 lg:order-2 lg:mx-auto lg:w-auto lg:overflow-visible"
         >
           <LayoutGroup id="wise-top-nav-group">
             {NAV_ITEMS.map((item) => {
@@ -253,7 +255,7 @@ export function TopTelemetryBar({
                   data-testid={item.testId}
                   aria-current={active ? "page" : undefined}
                   onClick={() => onSelectNav?.(item.id)}
-                  className={`relative inline-flex h-10 shrink-0 items-center gap-1 rounded-full px-1.5 text-[14px] sm:gap-1.5 sm:px-3.5 sm:text-[15px] lg:px-4 transition-[color,transform] duration-150 active:scale-[0.97] ${
+                  className={`relative inline-flex h-10 shrink-0 items-center gap-1 rounded-full px-1.5 text-[14px] sm:gap-1.5 sm:px-3.5 sm:text-[15px] xl:px-4 transition-[color,transform] duration-150 active:scale-[0.97] ${
                     active ? "font-bold text-[#163300]" : "font-semibold text-[#454745] hover:text-[#163300]"
                   }`}
                 >
@@ -284,32 +286,48 @@ export function TopTelemetryBar({
         </nav>
 
         {/* Right cluster */}
-        <div className="order-2 ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2 md:order-3 md:ml-0">
-          {/* Pro switch (wrapper keeps the legacy QA hook) */}
+        <div className="order-2 ml-auto flex shrink-0 items-center gap-1 sm:gap-2 lg:order-3 lg:ml-0">
+          {/* High-visibility Wise Segmented Mode Pill: Simple | Pro */}
           <span data-testid="toggle-express-mode" className="inline-flex">
             <button
               type="button"
               role="switch"
               aria-checked={isPro}
-              aria-label="Pro view"
               data-testid="pro-mode-switch"
               onClick={handleTogglePro}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full pl-1.5 pr-1 sm:gap-2 sm:pl-2 sm:pr-1.5 text-[14px] font-semibold text-[#163300]"
+              className="inline-flex h-10 items-center gap-0.5 rounded-full border-2 border-[#163300]/20 bg-white p-0.5 shadow-sm transition-[border-color,transform] duration-150 hover:border-[#163300]/45 active:scale-[0.97] sm:gap-1 sm:p-1"
             >
-              <span className="hidden sm:inline">Pro</span>
               <span
-                className={`relative inline-flex h-6 w-10 items-center rounded-full px-[3px] transition-colors duration-200 ${
-                  isPro ? "justify-end bg-[#163300]" : "justify-start bg-[#B9BDB5]"
+                className={`inline-flex h-7 items-center rounded-full px-2 text-[14px] font-extrabold leading-none transition-colors duration-150 sm:px-3 ${
+                  !isPro ? "bg-[#163300] text-white" : "text-[#454745]"
                 }`}
               >
-                <motion.span
-                  layout
-                  transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 700, damping: 34 }}
-                  className={`h-[18px] w-[18px] rounded-full shadow-sm ${isPro ? "bg-[#9FE870]" : "bg-white"}`}
-                />
+                Simple
               </span>
+              <span
+                className={`inline-flex h-7 items-center rounded-full px-2 text-[14px] font-extrabold leading-none transition-colors duration-150 sm:px-3 ${
+                  isPro
+                    ? "bg-[#9FE870] text-[#163300] shadow-[inset_0_0_0_1.5px_#163300]"
+                    : "bg-[#E2F6D5] text-[#163300]"
+                }`}
+              >
+                Pro
+              </span>
+              <span className="sr-only"> mode</span>
             </button>
           </span>
+
+          {onOpenWelcome && (
+            <button
+              type="button"
+              data-testid="reopen-welcome-btn"
+              aria-label="Welcome guide"
+              onClick={onOpenWelcome}
+              className="hidden h-10 w-10 items-center justify-center rounded-full bg-white text-[#163300] shadow-[0_1px_2px_rgba(22,51,0,0.06)] transition-[background-color,transform] duration-150 hover:bg-[#E2F6D5] active:scale-[0.97] sm:inline-flex"
+            >
+              <CircleHelp className="h-[18px] w-[18px]" aria-hidden="true" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -330,7 +348,7 @@ export function TopTelemetryBar({
               aria-haspopup="dialog"
               aria-expanded={telemetryOpen}
               onClick={() => setTelemetryOpen((v) => !v)}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white px-2.5 sm:gap-2 sm:px-3.5 text-[14px] font-semibold text-[#163300] shadow-[0_1px_2px_rgba(22,51,0,0.06)] transition-[background-color,transform] duration-150 hover:bg-[#F3F5F1] active:scale-[0.97]"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white px-2 sm:gap-2 sm:px-3.5 text-[14px] font-semibold text-[#163300] shadow-[0_1px_2px_rgba(22,51,0,0.06)] transition-[background-color,transform] duration-150 hover:bg-[#F3F5F1] active:scale-[0.97]"
             >
               <span className="sr-only">Network speed and settings: </span>
               <span
@@ -363,7 +381,7 @@ export function TopTelemetryBar({
             aria-haspopup="dialog"
             aria-expanded={walletModalOpen}
             onClick={() => setWalletModalOpen(true)}
-            className={`inline-flex h-10 items-center gap-1.5 rounded-full px-3 font-display text-[15px] sm:gap-2 sm:px-4 sm:text-[16px] font-extrabold tracking-[-0.01em] shadow-[0_1px_2px_rgba(22,51,0,0.06)] transition-[background-color,transform] duration-150 active:scale-[0.97] ${
+            className={`inline-flex h-10 items-center gap-1.5 rounded-full px-2.5 font-display text-[15px] sm:gap-2 sm:px-4 sm:text-[16px] font-extrabold tracking-[-0.01em] shadow-[0_1px_2px_rgba(22,51,0,0.06)] transition-[background-color,transform] duration-150 active:scale-[0.97] ${
               walletLabel === "Connect"
                 ? "bg-[#9FE870] text-[#163300] hover:bg-[#8EE05A]"
                 : "bg-white text-[#163300] hover:bg-[#F3F5F1]"

@@ -251,15 +251,10 @@ export function AlphaScannerPanel({
   return (
     <div data-testid="alpha-scanner-panel" className="@container w-full min-w-0 space-y-5">
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="font-display text-[26px] font-extrabold tracking-[-0.025em] text-[#163300]">
-            Best deals right now
-          </h2>
-          <p className="mt-1 text-[15px] font-medium text-[#454745]">
-            Zones priced cheaper than live odds.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-display text-[26px] font-extrabold tracking-[-0.025em] text-[#163300]">
+          Best deals
+        </h2>
 
         <div className="flex flex-wrap items-center gap-2">
           {(["SOL", "BTC", "ETH"] as SupportedAsset[]).map((asset) => {
@@ -328,7 +323,7 @@ export function AlphaScannerPanel({
                     <div>
                       <div className="flex items-center justify-between text-[14px]">
                         <span className="font-medium text-[#454745]">
-                          {isBundle ? "Guaranteed return" : "Live odds"}
+                          {isBundle ? "Payout" : "Live odds"}
                         </span>
                         <span className="font-num font-bold text-[#163300]">
                           {Math.round(deal.liveOddsPct)}%
@@ -345,7 +340,7 @@ export function AlphaScannerPanel({
                     <div>
                       <div className="flex items-center justify-between text-[14px]">
                         <span className="font-medium text-[#454745]">
-                          {isBundle ? "Bundle cost" : "Market price"}
+                          {isBundle ? "Cost" : "Market price"}
                         </span>
                         <span className="font-num font-semibold text-[#454745]">
                           {Math.round(deal.marketPricePct)}%

@@ -50,6 +50,7 @@ const CWV_BUDGETS = {
 };
 
 const REQUIRED_FEATURES = [
+  "welcomeOnboardingModal",
   "beginnerPickCards",
   "liveWinMapMotion",
   "proModeSwitch",
@@ -642,6 +643,50 @@ try {
     }
   };
 
+  // 0. First-Time Welcome & Simple/Pro Mode Picker Modal (`welcomeOnboardingModal`)
+  try {
+    const welcomeModal = page.getByTestId("welcome-onboarding-modal").first();
+    await welcomeModal.waitFor({ state: "visible", timeout: 5_000 });
+    await snap("00-welcome-modal.png", false, "v6-00-welcome-modal.png");
+    report.a11y.push(await runA11yAudit(page, "desktop-welcome-modal", false));
+
+    const pickProCard = page.getByTestId("welcome-pick-pro").first();
+    const pickSimpleCard = page.getByTestId("welcome-pick-simple").first();
+    const startBtn = page.getByTestId("welcome-start-btn").first();
+
+    await pickProCard.click();
+    await page.waitForTimeout(120);
+    if ((await pickProCard.getAttribute("aria-pressed")) !== "true") {
+      throw new Error("Clicking welcome-pick-pro did not set aria-pressed=true");
+    }
+
+    await pickSimpleCard.click();
+    await page.waitForTimeout(120);
+    if ((await pickSimpleCard.getAttribute("aria-pressed")) !== "true") {
+      throw new Error("Clicking welcome-pick-simple did not set aria-pressed=true");
+    }
+
+    await startBtn.click();
+    await welcomeModal.waitFor({ state: "hidden", timeout: 4_000 });
+    await page.waitForTimeout(200);
+
+    const welcomePersisted = await page.evaluate(() => ({
+      seen: window.localStorage.getItem("contour.welcomeSeen.v1"),
+      hasReopenBtn: Boolean(document.querySelector('[data-testid="reopen-welcome-btn"]')),
+    }));
+    if (welcomePersisted.seen !== "1") {
+      throw new Error(`Expected contour.welcomeSeen.v1="1", got "${welcomePersisted.seen}"`);
+    }
+    if (!welcomePersisted.hasReopenBtn) {
+      throw new Error('Missing header [data-testid="reopen-welcome-btn"] button');
+    }
+
+    report.features.welcomeOnboardingModal = { status: "passed" };
+  } catch (err) {
+    report.features.welcomeOnboardingModal = { status: "failed", reason: err.message };
+    await page.keyboard.press("Escape").catch(() => {});
+  }
+
   // 1. Default Beginner `Pick` Stage (Wise Neo-Consumer Light, 2x2 Zone Cards, Wise Conversion Ticket, Zero Jargon/Monospace)
   await snap("01-pick-beginner-desktop.png", false, "v6-01-pick-beginner.png");
   report.a11y.push(await runA11yAudit(page, "desktop-pick-beginner", false));
@@ -656,20 +701,27 @@ try {
     const xEl = document.querySelector('[data-testid="footer-link-x"]');
     const ghEl = document.querySelector('[data-testid="footer-link-github"]');
     const docsEl = document.querySelector('[data-testid="footer-link-docs"]');
-    const solEl = document.querySelector('[data-testid="footer-link-solscan"]');
-    return {
-      logos: {
-        SOL: hasVisibleLogo("SOL"),
-        BTC: hasVisibleLogo("BTC"),
-        ETH: hasVisibleLogo("ETH"),
-        USDC: hasVisibleLogo("USDC"),
-      },
-      hasFooter: Boolean(footer && footer.getBoundingClientRect().height > 0),
-      xHref: xEl?.getAttribute("href") || "",
-      ghHref: ghEl?.getAttribute("href") || "",
-      hasDocs: Boolean(docsEl),
-      hasSolscan: Boolean(solEl),
-    };
+      const solEl = document.querySelector('[data-testid="footer-link-solscan"]');
+      const footerText = (footer?.innerText || "").trim();
+      const hasSolscanLogo = Boolean(footer?.querySelector('[data-brand-logo="solscan"]'));
+      const hasDuplicateBottomTabs = /\bDeals\b[\s\S]*\b1v1\b[\s\S]*\bSafety\b/i.test(footerText);
+      const hasDesignSystemLink = /Design\s+System/i.test(footerText);
+      return {
+        logos: {
+          SOL: hasVisibleLogo("SOL"),
+          BTC: hasVisibleLogo("BTC"),
+          ETH: hasVisibleLogo("ETH"),
+          USDC: hasVisibleLogo("USDC"),
+        },
+        hasFooter: Boolean(footer && footer.getBoundingClientRect().height > 0),
+        hasSolscanLogo,
+        hasDuplicateBottomTabs,
+        hasDesignSystemLink,
+        xHref: xEl?.getAttribute("href") || "",
+        ghHref: ghEl?.getAttribute("href") || "",
+        hasDocs: Boolean(docsEl),
+        hasSolscan: Boolean(solEl),
+      };
   });
 
   try {
@@ -836,7 +888,62 @@ try {
           await page.mouse.move(svgBox.x + svgBox.width * 0.78, svgBox.y + svgBox.height * 0.48);
           await page.waitForTimeout(250);
           await snap("03-pro-payoff-curve.png");
+          await snap("03b-pro-full-workbench.png", true);
           report.a11y.push(await runA11yAudit(page, "desktop-pro-payoff-curve", false));
+
+          // Verify Pro layout integrity: no duplicate Simple+Pro stack, no clipped ladder rows, no overflowing button text
+          const proLayoutDiag = await page.evaluate(() => {
+            const isVis = (el) => {
+              if (!el) return false;
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && r.height > 0 && window.getComputedStyle(el).display !== "none";
+            };
+            const simpleZoneStillVisible = isVis(document.querySelector('[data-testid="zone-card-0"]'));
+            const ladder = document.querySelector(".chart-ladder-cell");
+            const ladderRect = ladder?.getBoundingClientRect();
+            const clippedLadderBtns = [];
+            if (ladder && ladderRect) {
+              for (const btn of ladder.querySelectorAll("button")) {
+                if (!isVis(btn)) continue;
+                const br = btn.getBoundingClientRect();
+                if (br.bottom > ladderRect.bottom + 2 || br.top < ladderRect.top - 2) {
+                  clippedLadderBtns.push((btn.innerText || "").replace(/\s+/g, " ").trim().slice(0, 32));
+                }
+              }
+            }
+            const overflowingBtns = [];
+            for (const btn of document.querySelectorAll("main button")) {
+              if (!isVis(btn)) continue;
+              if (btn.scrollWidth > btn.clientWidth + 2) {
+                overflowingBtns.push(
+                  `${(btn.innerText || "").replace(/\s+/g, " ").trim().slice(0, 28)} (${btn.scrollWidth}>${btn.clientWidth})`,
+                );
+              }
+            }
+            for (const tl of document.querySelectorAll('main [role="tablist"]')) {
+              if (!isVis(tl)) continue;
+              if (tl.scrollWidth > tl.clientWidth + 2) {
+                overflowingBtns.push(
+                  `tablist:${tl.getAttribute("aria-label") || "unnamed"} (${tl.scrollWidth}>${tl.clientWidth})`,
+                );
+              }
+            }
+            return {
+              simpleZoneStillVisible,
+              clippedLadderBtns,
+              overflowingBtns,
+            };
+          });
+          if (proLayoutDiag.simpleZoneStillVisible) {
+            throw new Error("Simple 2x2 zone cards remained stacked above Pro mode");
+          }
+          if (proLayoutDiag.clippedLadderBtns.length > 0) {
+            throw new Error(`Pro chart ladder clipped buttons: ${proLayoutDiag.clippedLadderBtns.join(", ")}`);
+          }
+          if (proLayoutDiag.overflowingBtns.length > 0) {
+            throw new Error(`Pro buttons have out-of-box overflowing text: ${proLayoutDiag.overflowingBtns.join(", ")}`);
+          }
+
           report.features.payoffScrub = { status: "passed" };
         } else {
           report.features.payoffScrub = { status: "failed", reason: "Payoff SVG bounding box is empty" };
@@ -1284,6 +1391,15 @@ try {
           `AppFooter missing social/dev links (x="${pickLogoAndFooterDiag.xHref}", github="${pickLogoAndFooterDiag.ghHref}", docs=${pickLogoAndFooterDiag.hasDocs}, solscan=${pickLogoAndFooterDiag.hasSolscan})`,
         );
       }
+      if (!pickLogoAndFooterDiag.hasSolscanLogo) {
+        throw new Error('AppFooter missing official [data-brand-logo="solscan"] brand icon');
+      }
+      if (pickLogoAndFooterDiag.hasDuplicateBottomTabs) {
+        throw new Error("AppFooter still contains duplicate bottom navigation tabs");
+      }
+      if (pickLogoAndFooterDiag.hasDesignSystemLink) {
+        throw new Error('AppFooter still contains unwanted "Design System" link');
+      }
 
       await navGuide.click();
       const guidePanel = page.getByTestId("guide-panel").first();
@@ -1633,6 +1749,18 @@ try {
     timeout: 15_000,
   });
   await mPage.waitForTimeout(1800);
+
+  const mobileWelcomeBtn = await firstVisible(mPage, [mPage.getByTestId("welcome-start-btn")]);
+  if (mobileWelcomeBtn) {
+    report.a11y.push(await runA11yAudit(mPage, "mobile-welcome-modal", true));
+    await mobileWelcomeBtn.click();
+    await mPage
+      .getByTestId("welcome-onboarding-modal")
+      .first()
+      .waitFor({ state: "hidden", timeout: 4_000 })
+      .catch(() => {});
+    await mPage.waitForTimeout(200);
+  }
 
   const mobileSnap1 = path.join(OUT_DIR, "16-mobile-pick.png");
   await mPage.screenshot({ path: mobileSnap1, fullPage: false });

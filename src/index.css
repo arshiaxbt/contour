@@ -74,6 +74,10 @@
   box-sizing: border-box;
 }
 
+html {
+  scroll-padding-top: 88px;
+}
+
 html,
 body,
 #root {
@@ -325,7 +329,7 @@ select {
   }
 }
 
-/* LivePriceStripChart @container responsive split (for optional Pro drawer) */
+/* LivePriceStripChart @container responsive split (for Pro mode — zero clipped zone rows) */
 .chart-stage-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -333,7 +337,7 @@ select {
 
 .chart-canvas-cell {
   position: relative;
-  height: 240px;
+  height: 280px;
 }
 
 .chart-ladder-cell {
@@ -350,33 +354,31 @@ select {
 }
 
 .chart-depth-footer {
-  display: none;
+  display: block;
 }
 
 @container (min-width: 780px) {
   .chart-stage-grid {
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
   }
 
   .chart-canvas-cell {
-    grid-column: span 9 / span 9;
-    height: 240px;
+    grid-column: span 8 / span 8;
+    min-height: 312px;
+    height: auto;
   }
 
   .chart-ladder-cell {
-    grid-column: span 3 / span 3;
-    height: 240px;
+    grid-column: span 4 / span 4;
+    min-height: 312px;
+    height: auto;
     border-top: 0;
     border-left: 1px solid var(--rule);
   }
 
   .chart-bands-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .chart-depth-footer {
-    display: block;
   }
 }
 

@@ -398,236 +398,238 @@ export function BeginnerPickStage({
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">
-      {/* 1. Top Question Row: Plain-English Question + Sliding Coin Switcher Pills */}
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-        <h2 className="font-display text-[32px] sm:text-[38px] lg:text-[42px] font-extrabold leading-[1.04] tracking-[-0.03em] text-[#163300]">
-          {questionHeadline}
-        </h2>
+      {!proMode ? (
+        <>
+          {/* 1. Top Question Row: Plain-English Question + Sliding Coin Switcher Pills */}
+          <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+            <h2 className="font-display text-[32px] sm:text-[38px] lg:text-[42px] font-extrabold leading-[1.04] tracking-[-0.03em] text-[#163300]">
+              {questionHeadline}
+            </h2>
 
-        {coinPills.length > 0 && (
+            {coinPills.length > 0 && (
+              <div
+                role="group"
+                aria-label="Choose coin"
+                className={`flex items-center gap-1.5 xl:shrink-0 ${
+                  coinPills.length <= 3 ? "flex-wrap sm:flex-nowrap" : "flex-wrap"
+                }`}
+              >
+                {coinPills.map((pill) => {
+                  const compactPrice =
+                    pill.price >= 1000
+                      ? `$${Math.round(pill.price).toLocaleString("en-US")}`
+                      : fmtPrice(pill.price, pill.asset);
+                  return (
+                    <button
+                      key={pill.key}
+                      type="button"
+                      aria-pressed={pill.isActive}
+                      onClick={() => {
+                        triggerRoll();
+                        onSelectStrip(pill.stripId);
+                      }}
+                      className={`relative inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-full py-1.5 pr-3 pl-2 text-[14px] font-bold transition-colors duration-150 ${
+                        pill.isActive
+                          ? "bg-[#163300] text-[#FFFFFF] shadow-sm"
+                          : "border border-[#D5D8D2] bg-[#FFFFFF] text-[#163300] hover:border-[#8D9389] hover:bg-[#F3F5F1]"
+                      }`}
+                    >
+                      {pill.isActive && (
+                        <motion.span
+                          layoutId="wise-coin-pill"
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 rounded-full bg-[#163300]"
+                          transition={{ type: "spring", stiffness: 500, damping: 38 }}
+                        />
+                      )}
+                      <CryptoLogo asset={pill.asset} size={22} className="relative z-10" />
+                      <span className="relative z-10">{pill.label}</span>
+                      <span
+                        className={`relative z-10 font-num text-[14px] font-semibold ${
+                          pill.isActive ? "text-[#9FE870]" : "text-[#454745]"
+                        }`}
+                      >
+                        {compactPrice}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* 2. 1-Line Quick Starter Chips (Strictly 2 Chunks: Name + Live Multiple Pill) */}
           <div
             role="group"
-            aria-label="Choose coin"
-            className={`flex items-center gap-1.5 xl:shrink-0 ${
-              coinPills.length <= 3 ? "flex-wrap sm:flex-nowrap" : "flex-wrap"
-            }`}
+            aria-label="Quick starter picks"
+            className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
           >
-            {coinPills.map((pill) => {
-              const compactPrice =
-                pill.price >= 1000
-                  ? `$${Math.round(pill.price).toLocaleString("en-US")}`
-                  : fmtPrice(pill.price, pill.asset);
+            {STARTER_CHIPS.map((chip) => {
+              const isActive = preset === chip.id;
+              const mult = starterMultiples[chip.id];
               return (
                 <button
-                  key={pill.key}
+                  key={chip.id}
                   type="button"
-                  aria-pressed={pill.isActive}
+                  data-testid={`starter-chip-${chip.id}`}
+                  aria-pressed={isActive}
                   onClick={() => {
                     triggerRoll();
-                    onSelectStrip(pill.stripId);
+                    onSelectPreset(chip.id);
                   }}
-                  className={`relative inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-full py-1.5 pr-3 pl-2 text-[14px] font-bold transition-colors duration-150 ${
-                    pill.isActive
-                      ? "bg-[#163300] text-[#FFFFFF] shadow-sm"
+                  className={`flex min-h-[48px] items-center justify-between gap-2 rounded-[18px] px-3.5 sm:px-4 py-2.5 text-left transition-colors duration-150 ${
+                    isActive
+                      ? "bg-[#E2F6D5] text-[#163300] shadow-[inset_0_0_0_2px_#163300]"
                       : "border border-[#D5D8D2] bg-[#FFFFFF] text-[#163300] hover:border-[#8D9389] hover:bg-[#F3F5F1]"
                   }`}
                 >
-                  {pill.isActive && (
-                    <motion.span
-                      layoutId="wise-coin-pill"
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-full bg-[#163300]"
-                      transition={{ type: "spring", stiffness: 500, damping: 38 }}
-                    />
-                  )}
-                  <CryptoLogo asset={pill.asset} size={22} className="relative z-10" />
-                  <span className="relative z-10">{pill.label}</span>
+                  <span className="whitespace-nowrap font-display text-[15px] font-extrabold tracking-[-0.01em] text-[#163300]">
+                    {chip.label}
+                  </span>
                   <span
-                    className={`relative z-10 font-num text-[14px] font-semibold ${
-                      pill.isActive ? "text-[#9FE870]" : "text-[#454745]"
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 font-num text-[14px] font-bold ${
+                      isActive ? "bg-[#9FE870] text-[#163300]" : "bg-[#F3F5F1] text-[#163300]"
                     }`}
                   >
-                    {compactPrice}
+                    {mult.toFixed(2)}x
                   </span>
                 </button>
               );
             })}
           </div>
-        )}
-      </div>
 
-      {/* 2. 1-Line Quick Starter Chips (Strictly 2 Chunks: Name + Live Multiple Pill) */}
-      <div
-        role="group"
-        aria-label="Quick starter picks"
-        className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
-      >
-        {STARTER_CHIPS.map((chip) => {
-          const isActive = preset === chip.id;
-          const mult = starterMultiples[chip.id];
-          return (
-            <button
-              key={chip.id}
-              type="button"
-              data-testid={`starter-chip-${chip.id}`}
-              aria-pressed={isActive}
-              onClick={() => {
-                triggerRoll();
-                onSelectPreset(chip.id);
-              }}
-              className={`flex min-h-[48px] items-center justify-between gap-2 rounded-[18px] px-3.5 sm:px-4 py-2.5 text-left transition-colors duration-150 ${
-                isActive
-                  ? "bg-[#E2F6D5] text-[#163300] shadow-[inset_0_0_0_2px_#163300]"
-                  : "border border-[#D5D8D2] bg-[#FFFFFF] text-[#163300] hover:border-[#8D9389] hover:bg-[#F3F5F1]"
-              }`}
-            >
-              <span className="whitespace-nowrap font-display text-[15px] font-extrabold tracking-[-0.01em] text-[#163300]">
-                {chip.label}
-              </span>
-              <span
-                className={`shrink-0 rounded-full px-2.5 py-0.5 font-num text-[14px] font-bold ${
-                  isActive ? "bg-[#9FE870] text-[#163300]" : "bg-[#F3F5F1] text-[#163300]"
+          {/* 3. 2x2 Tappable Price-Zone Cards (Strict 3-Element Budget per Card) */}
+          <NumberFlowGroup>
+            {activeStrip ? (
+              <div
+                className={`grid grid-cols-1 gap-3 ${
+                  activeStrip.legs.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"
                 }`}
               >
-                {mult.toFixed(2)}x
-              </span>
-            </button>
-          );
-        })}
-      </div>
+                {activeStrip.legs.map((leg) => {
+                  const alloc = allocations.find((a) => a.legIndex === leg.index);
+                  const isSelected = Boolean(alloc && alloc.weight > 0 && alloc.side === "yes");
+                  const oddsPct = Math.max(
+                    1,
+                    Math.min(99, Math.round(clampNegZero(leg.state.price * 100, 0.05))),
+                  );
+                  const winPayout = zoneWinPayouts[leg.index] ?? 0;
+                  const rangeLabel = formatZoneRangeLabel(leg, activeStrip);
+                  const hasSpotNow = currentSpotLegIndex === leg.index;
 
-      {/* 3. 2x2 Tappable Price-Zone Cards (Strict 3-Element Budget per Card) */}
-      <NumberFlowGroup>
-        {activeStrip ? (
-          <div
-            className={`grid grid-cols-1 gap-3 ${
-              activeStrip.legs.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"
-            }`}
-          >
-            {activeStrip.legs.map((leg) => {
-              const alloc = allocations.find((a) => a.legIndex === leg.index);
-              const isSelected = Boolean(alloc && alloc.weight > 0 && alloc.side === "yes");
-              const oddsPct = Math.max(
-                1,
-                Math.min(99, Math.round(clampNegZero(leg.state.price * 100, 0.05))),
-              );
-              const winPayout = zoneWinPayouts[leg.index] ?? 0;
-              const rangeLabel = formatZoneRangeLabel(leg, activeStrip);
-              const hasSpotNow = currentSpotLegIndex === leg.index;
+                  return (
+                    <button
+                      key={leg.index}
+                      type="button"
+                      data-testid={`zone-card-${leg.index}`}
+                      aria-pressed={isSelected}
+                      onClick={() => handleToggleZoneCard(leg.index)}
+                      className={`group flex min-h-[124px] w-full items-center justify-between gap-3 rounded-[24px] p-5 text-left transition-colors duration-150 ${
+                        isSelected
+                          ? "bg-[#E2F6D5] text-[#163300] shadow-[inset_0_0_0_2px_#163300]"
+                          : "wise-card border border-[#D5D8D2] bg-[#FFFFFF] text-[#163300] hover:border-[#163300]"
+                      }`}
+                    >
+                      {/* Left: Element 1 (Short Zone Range + Optional Spot Pill) & Element 2 (Visual Odds Meter) */}
+                      <div className="flex min-w-0 flex-1 flex-col justify-between gap-3.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display text-[23px] sm:text-[26px] font-black leading-[1.08] tracking-[-0.025em] text-[#163300]">
+                            {rangeLabel}
+                          </span>
+                          {hasSpotNow && (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#163300] px-2.5 py-0.5 font-num text-[14px] font-bold text-[#FFFFFF]">
+                              <span
+                                aria-hidden="true"
+                                className="h-2 w-2 rounded-full bg-[#9FE870]"
+                              />
+                              Now {fmtPrice(effSpot, activeStrip.asset)}
+                            </span>
+                          )}
+                        </div>
 
-              return (
-                <button
-                  key={leg.index}
-                  type="button"
-                  data-testid={`zone-card-${leg.index}`}
-                  aria-pressed={isSelected}
-                  onClick={() => handleToggleZoneCard(leg.index)}
-                  className={`group flex min-h-[124px] w-full items-center justify-between gap-3 rounded-[24px] p-5 text-left transition-colors duration-150 ${
-                    isSelected
-                      ? "bg-[#E2F6D5] text-[#163300] shadow-[inset_0_0_0_2px_#163300]"
-                      : "wise-card border border-[#D5D8D2] bg-[#FFFFFF] text-[#163300] hover:border-[#163300]"
-                  }`}
-                >
-                  {/* Left: Element 1 (Short Zone Range + Optional Spot Pill) & Element 2 (Visual Odds Meter) */}
-                  <div className="flex min-w-0 flex-1 flex-col justify-between gap-3.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-display text-[23px] sm:text-[26px] font-black leading-[1.08] tracking-[-0.025em] text-[#163300]">
-                        {rangeLabel}
-                      </span>
-                      {hasSpotNow && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#163300] px-2.5 py-0.5 font-num text-[14px] font-bold text-[#FFFFFF]">
-                          <span
+                        <div className="flex items-center gap-2.5">
+                          <div
                             aria-hidden="true"
-                            className="h-2 w-2 rounded-full bg-[#9FE870]"
-                          />
-                          Now {fmtPrice(effSpot, activeStrip.asset)}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2.5">
-                      <div
-                        aria-hidden="true"
-                        className={`h-[7px] w-16 sm:w-28 shrink-0 overflow-hidden rounded-full ${
-                          isSelected ? "bg-[#C2E2AD]" : "bg-[#E8EBE6]"
-                        }`}
-                      >
-                        <div
-                          className="h-full w-full origin-left rounded-full bg-[#163300] transition-transform duration-200 ease-out"
-                          style={{ transform: `scaleX(${Math.max(0.06, oddsPct / 100)})` }}
-                        />
+                            className={`h-[7px] w-16 sm:w-28 shrink-0 overflow-hidden rounded-full ${
+                              isSelected ? "bg-[#C2E2AD]" : "bg-[#E8EBE6]"
+                            }`}
+                          >
+                            <div
+                              className="h-full w-full origin-left rounded-full bg-[#163300] transition-transform duration-200 ease-out"
+                              style={{ transform: `scaleX(${Math.max(0.06, oddsPct / 100)})` }}
+                            />
+                          </div>
+                          <span className="whitespace-nowrap font-num text-[14px] font-semibold text-[#454745]">
+                            {oddsPct}% odds
+                          </span>
+                        </div>
                       </div>
-                      <span className="whitespace-nowrap font-num text-[14px] font-semibold text-[#454745]">
-                        {oddsPct}% odds
-                      </span>
-                    </div>
-                  </div>
 
-                  {/* Right: Element 3 (Picked + Rolling Win Payout OR Clean + Pick Pill) */}
-                  <div className="flex shrink-0 flex-col items-end justify-between gap-2 text-right">
-                    {isSelected ? (
-                      <>
-                        <span className="inline-flex min-h-[28px] items-center gap-1 rounded-full bg-[#163300] px-3 py-1 text-[14px] font-bold text-[#FFFFFF]">
-                          <Check className="h-3.5 w-3.5 stroke-[2.75]" aria-hidden="true" />
-                          <span>Picked</span>
-                        </span>
-                        <span className="font-display text-[23px] sm:text-[26px] font-black leading-none tracking-[-0.025em] text-[#163300]">
-                          Win{" "}
-                          <NumberFlow
-                            value={safeNum(winPayout, 0)}
-                            locales="en-US"
-                            format={USD_PAYOUT_FORMAT}
-                            prefix="$"
-                            animated={animateNumbers}
-                            respectMotionPreference
-                            trend={0}
-                            transformTiming={FLOW_TIMING}
-                            spinTiming={FLOW_TIMING}
-                          />
-                        </span>
-                      </>
-                    ) : (
-                      <span className="inline-flex min-h-[38px] items-center rounded-full bg-[#FFFFFF] px-4 py-1.5 text-[14px] font-bold text-[#163300] shadow-[inset_0_0_0_2px_#163300] transition-colors duration-150 group-hover:bg-[#9FE870]">
-                        + Pick
-                      </span>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {[0, 1, 2, 3].map((idx) => (
-              <div
-                key={idx}
-                aria-hidden="true"
-                className="wise-card h-[124px] animate-pulse bg-[#FFFFFF]"
-              />
-            ))}
-          </div>
-        )}
-      </NumberFlowGroup>
+                      {/* Right: Element 3 (Picked + Rolling Win Payout OR Clean + Pick Pill) */}
+                      <div className="flex shrink-0 flex-col items-end justify-between gap-2 text-right">
+                        {isSelected ? (
+                          <>
+                            <span className="inline-flex min-h-[28px] items-center gap-1 rounded-full bg-[#163300] px-3 py-1 text-[14px] font-bold text-[#FFFFFF]">
+                              <Check className="h-3.5 w-3.5 stroke-[2.75]" aria-hidden="true" />
+                              <span>Picked</span>
+                            </span>
+                            <span className="font-display text-[23px] sm:text-[26px] font-black leading-none tracking-[-0.025em] text-[#163300]">
+                              Win{" "}
+                              <NumberFlow
+                                value={safeNum(winPayout, 0)}
+                                locales="en-US"
+                                format={USD_PAYOUT_FORMAT}
+                                prefix="$"
+                                animated={animateNumbers}
+                                respectMotionPreference
+                                trend={0}
+                                transformTiming={FLOW_TIMING}
+                                spinTiming={FLOW_TIMING}
+                              />
+                            </span>
+                          </>
+                        ) : (
+                          <span className="inline-flex min-h-[38px] items-center rounded-full bg-[#FFFFFF] px-4 py-1.5 text-[14px] font-bold text-[#163300] shadow-[inset_0_0_0_2px_#163300] transition-colors duration-150 group-hover:bg-[#9FE870]">
+                            + Pick
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {[0, 1, 2, 3].map((idx) => (
+                  <div
+                    key={idx}
+                    aria-hidden="true"
+                    className="wise-card h-[124px] animate-pulse bg-[#FFFFFF]"
+                  />
+                ))}
+              </div>
+            )}
+          </NumberFlowGroup>
 
-      {/* 4. Signature Interactive Win Map Motion Graphic */}
-      <LiveWinMapMotion
-        strip={activeStrip}
-        spotPrice={effSpot}
-        candles={candles}
-        allocations={allocations}
-        stakeUsdc={safeStake}
-        solution={solution}
-      />
-
-      {/* 5. Optional Pro Drawer (Smoothly expands full Payoff Sculptor, 2D Heatmap, Strip Switcher & Candle Chart) */}
-      {proMode && (
+          {/* 4. Signature Interactive Win Map Motion Graphic */}
+          <LiveWinMapMotion
+            strip={activeStrip}
+            spotPrice={effSpot}
+            candles={candles}
+            allocations={allocations}
+            stakeUsdc={safeStake}
+            solution={solution}
+          />
+        </>
+      ) : (
+        /* Pro Workbench (Directly at y = 0 above the fold — zero duplicate Simple stacking) */
         <motion.div
-          initial={{ opacity: 0, y: 8 }}
+          initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
+          transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
           className="flex flex-col gap-3.5"
         >
-          {/* All Live Devnet Strips + Custom Market Trigger */}
+          {/* Compact Top Market Strip Bar + Custom Market Trigger */}
           <div className="wise-card flex flex-wrap items-center justify-between gap-2 border border-[#D5D8D2] px-4 py-2.5">
             <div
               role="group"
@@ -642,7 +644,7 @@ export function BeginnerPickStage({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => onSelectStrip(s.id)}
-                    className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full py-1 pr-3 pl-2 text-[14px] font-semibold transition-colors duration-150 ${
+                    className={`inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-full py-1 pr-3 pl-2 text-[14px] font-semibold transition-colors duration-150 ${
                       selected
                         ? "bg-[#163300] text-[#FFFFFF]"
                         : "bg-[#F3F5F1] text-[#163300] hover:bg-[#E4E8E1]"
@@ -660,7 +662,7 @@ export function BeginnerPickStage({
                 type="button"
                 data-testid="create-strip-trigger"
                 onClick={onOpenCreateStrip}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-[#163300] bg-[#FFFFFF] px-3.5 py-1 text-[14px] font-bold text-[#163300] transition-colors duration-150 hover:bg-[#E2F6D5]"
+                className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#163300] bg-[#FFFFFF] px-3.5 py-1 text-[14px] font-bold text-[#163300] transition-colors duration-150 hover:bg-[#E2F6D5]"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>Custom market</span>

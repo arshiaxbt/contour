@@ -310,15 +310,10 @@ export function PortfolioPanel({
   return (
     <section className="@container w-full min-w-0 space-y-5" aria-label="My picks">
       {/* Top Wise Header Row */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h2 className="font-display text-[28px] font-extrabold leading-tight tracking-[-0.025em] text-[#163300]">
-            My picks
-          </h2>
-          <p className="mt-1 text-[15px] font-medium text-[#454745]">
-            Cash out anytime or collect winnings after close.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h2 className="font-display text-[28px] font-extrabold leading-tight tracking-[-0.025em] text-[#163300]">
+          My picks
+        </h2>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[#D5D8D2] bg-[#FFFFFF] px-4 py-1.5">
@@ -387,7 +382,7 @@ export function PortfolioPanel({
 
           {positions.length === 0 ? (
             <div className="mt-4 rounded-[18px] border border-[#D5D8D2] bg-[#F3F5F1] p-5 text-[15px] font-medium text-[#454745]">
-              No picks yet. Pick a price zone to start.
+              No active picks yet.
             </div>
           ) : (
             <div className="mt-4 space-y-3">

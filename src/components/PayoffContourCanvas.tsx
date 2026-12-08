@@ -38,8 +38,8 @@ export interface PayoffContourCanvasProps {
 const PRESET_ORDER: Array<{ id: StrategyPresetId; label: string; keycap: string }> = [
   { id: "straddle", label: "Straddle", keycap: "1" },
   { id: "condor", label: "Condor", keycap: "2" },
-  { id: "bull_turbo", label: "Bull turbo", keycap: "3" },
-  { id: "crash_shield", label: "Crash shield", keycap: "4" },
+  { id: "bull_turbo", label: "Bull", keycap: "3" },
+  { id: "crash_shield", label: "Shield", keycap: "4" },
   { id: "custom", label: "Custom", keycap: "5" },
 ];
 
@@ -47,13 +47,13 @@ const VIEW_MODE_ORDER: ReadonlyArray<"curve" | "heatmap"> = ["curve", "heatmap"]
 
 const W = 760;
 const H = 166;
-const padL = 44;
-const padR = 12;
-const padT = 12;
-const padB = 20;
-const plotW = W - padL - padR; // 704
-const plotH = H - padT - padB; // 134
-const baseY = H - padB; // 146
+const padL = 52;
+const padR = 16;
+const padT = 14;
+const padB = 22;
+const plotW = W - padL - padR; // 692
+const plotH = H - padT - padB; // 130
+const baseY = H - padB; // 144
 const BELL_MAX_H = plotH * 0.62;
 const PILLAR_MAX_H = 40;
 const SNAP_POINTS = [0, 25, 50, 75, 100];
@@ -77,8 +77,8 @@ const LEG_PNL_FORMAT: Format = {
   style: "currency",
   currency: "USD",
   signDisplay: "exceptZero",
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 1,
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
 };
 
 const SIGNED_USD_FORMAT: Format = {
@@ -121,6 +121,53 @@ function fmtDurationShort(secs: number): string {
   if (d > 0) return `-${d}d ${h}h`;
   const m = Math.floor((secs % 3600) / 60);
   return h > 0 ? `-${h}h ${m}m` : `-${m}m`;
+}
+
+function formatCompactSliderZone(leg: StripLegDescriptor, strip: ContourStrip): string {
+  if (leg.rule.op === "categorical") {
+    return leg.shortLabel || leg.label;
+  }
+
+  const asset = strip.asset;
+  const fmtSingle = (raw: number): string => {
+    const n = clampNegZero(raw, 1e-6);
+    if (asset === "BTC") {
+      const k = Math.round((n / 1000) * 10) / 10;
+      return `$${Number.isInteger(k) ? k.toFixed(0) : k.toFixed(1)}k`;
+    }
+    if (asset === "ETH" || n >= 100) {
+      return `$${Math.round(n).toLocaleString("en-US")}`;
+    }
+    return Number.isInteger(n) ? `$${n.toFixed(0)}` : `$${n.toFixed(2)}`;
+  };
+
+  if (leg.rule.op === "lt" && leg.rule.high != null) {
+    return `<${fmtSingle(leg.rule.high)}`;
+  }
+  if (leg.rule.op === "gt" && leg.rule.low != null) {
+    return `>${fmtSingle(leg.rule.low)}`;
+  }
+  if (leg.rule.op === "range" && leg.rule.low != null && leg.rule.high != null) {
+    const lo = clampNegZero(leg.rule.low, 1e-6);
+    const hi = clampNegZero(leg.rule.high, 1e-6);
+    if (asset === "BTC") {
+      const kLo = Math.round(lo / 1000);
+      const kHi = Math.round(hi / 1000);
+      if (kLo !== kHi) return `$${kLo}k–$${kHi}k`;
+      return `${fmtSingle(lo)}–${fmtSingle(hi)}`;
+    }
+    if (asset === "ETH" || hi >= 100) {
+      return `$${Math.round(lo).toLocaleString("en-US")}–${Math.round(hi).toLocaleString("en-US")}`;
+    }
+    const rLo = Math.round(lo);
+    const rHi = Math.round(hi);
+    if (rLo !== rHi && hi - lo >= 1.2) {
+      return `$${rLo}–$${rHi}`;
+    }
+    return `$${lo.toFixed(1)}–$${hi.toFixed(1)}`;
+  }
+
+  return leg.shortLabel || leg.label;
 }
 
 function heatCellRgb(pnl: number, maxPos: number, maxNeg: number): [number, number, number] {
@@ -516,10 +563,10 @@ export function PayoffContourCanvas({
     // Threshold guidelines with 1D non-overlapping X-axis label positions
     const visibleThs = (strip?.thresholds ?? []).filter((th) => {
       const tx = xAt(th);
-      return tx >= padL + 8 && tx <= W - padR - 8;
+      return tx >= padL + 10 && tx <= W - padR - 10;
     });
     const rawThXs = visibleThs.map((th) => xAt(th));
-    const repulsedThXs = repulse1D(rawThXs, padL + 18, W - padR - 18, 40);
+    const repulsedThXs = repulse1D(rawThXs, padL + 26, W - padR - 26, 48);
     const guides = visibleThs.map((th, idx) => ({
       th,
       x: rawThXs[idx],
@@ -695,7 +742,7 @@ export function PayoffContourCanvas({
     if (strip.kind === "exhaustive_group" && strip.thresholds.length === n - 1) {
       const rawBounds = [minP, ...strip.thresholds.map((t) => Math.max(minP, Math.min(maxP, t))), maxP];
       const rawCenters = strip.legs.map((_, i) => 0.5 * (xAt(rawBounds[i]) + xAt(rawBounds[i + 1])));
-      const safeCenters = repulse1D(rawCenters, padL + 20, W - padR - 20, 38);
+      const safeCenters = repulse1D(rawCenters, padL + 22, W - padR - 22, 40);
 
       return strip.legs.map((leg, i) => {
         const xLo = xAt(rawBounds[i]) + 2;
@@ -725,9 +772,9 @@ export function PayoffContourCanvas({
     const rawCenters = strip.legs.map((leg, i) => {
       const kx = xAt(strikes[i]);
       const offset = leg.rule.op === "lt" ? -16 : leg.rule.op === "gt" ? 16 : 0;
-      return Math.max(padL + 20, Math.min(W - padR - 20, kx + offset));
+      return Math.max(padL + 22, Math.min(W - padR - 22, kx + offset));
     });
-    const centers = repulse1D(rawCenters, padL + 20, W - padR - 20, 40);
+    const centers = repulse1D(rawCenters, padL + 22, W - padR - 22, 40);
 
     return strip.legs.map((leg, i) => {
       const k = strikes[i];
@@ -1367,9 +1414,7 @@ export function PayoffContourCanvas({
 
   const analytics = solution?.analytics;
   const presetTagline =
-    preset === "custom"
-      ? "Drag band handles or allocation sliders to sculpt payoff."
-      : STRATEGY_PRESETS[preset].tagline;
+    preset === "custom" ? "Drag pillars or sliders" : STRATEGY_PRESETS[preset].shortName;
 
   return (
     <div
@@ -1378,10 +1423,10 @@ export function PayoffContourCanvas({
       className="@container flex w-full min-w-0 flex-col bg-[#FFFFFF] text-[#0E0F0C]"
     >
       {/* Row 1: Payoff Header, Roving Preset Tabs 1-5, Quant Optimizers, [Curve|Heatmap], 10x perp, Share */}
-      <div className="flex min-h-[40px] flex-wrap items-center justify-between gap-2 border-b border-[#D5D8D2] bg-[#FFFFFF] px-3.5 py-1.5 @[820px]:flex-nowrap">
-        <div className="flex min-w-0 flex-wrap items-center gap-2 @[820px]:flex-nowrap">
-          <h2 className="font-display text-[14px] font-bold tracking-[-0.015em] text-[#163300] whitespace-nowrap">
-            Payoff<span className="sr-only @[940px]:not-sr-only"> profile</span>
+      <div className="flex min-h-[42px] flex-wrap items-center justify-between gap-1.5 border-b border-[#D5D8D2] bg-[#FFFFFF] px-3 py-1.5 @[960px]:flex-nowrap">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 @[960px]:flex-nowrap">
+          <h2 className="sr-only">
+            Payoff
           </h2>
           <div
             role="tablist"
@@ -1397,6 +1442,7 @@ export function PayoffContourCanvas({
                     presetTabRefs.current[idx] = el;
                   }}
                   id={`preset-tab-${item.id}-${uid}`}
+                  data-testid={item.id === "straddle" ? "starter-straddle" : undefined}
                   type="button"
                   role="tab"
                   aria-selected={active}
@@ -1409,7 +1455,7 @@ export function PayoffContourCanvas({
                     else cancelDiscreteRoll();
                     onSelectPreset(item.id);
                   }}
-                  className={`relative flex h-[30px] min-h-[30px] min-w-[30px] shrink-0 items-center gap-1 rounded-full px-2.5 text-[14px] font-semibold transition-colors duration-[120ms] ${
+                  className={`relative flex h-[30px] min-h-[30px] min-w-[30px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[14px] font-semibold transition-colors duration-[120ms] ${
                     active
                       ? "bg-[#163300] text-[#FFFFFF]"
                       : "text-[#163300] hover:bg-[#E4E8E1]"
@@ -1418,7 +1464,7 @@ export function PayoffContourCanvas({
                   <span>{item.label}</span>
                   <span
                     aria-hidden="true"
-                    className={`hidden @[980px]:inline font-num text-[14px] ${
+                    className={`hidden @[1120px]:inline font-num text-[14px] ${
                       active ? "text-[#9FE870]" : "text-[#454745]"
                     }`}
                   >
@@ -1436,7 +1482,7 @@ export function PayoffContourCanvas({
               title="Balance leg weights for equal dollar payout across target zones"
               disabled={!strip}
               onClick={handleEqualizeClick}
-              className="inline-flex h-[30px] min-h-[30px] min-w-[30px] items-center justify-center rounded-full border border-[#B9BDB5] bg-[#FFFFFF] px-3 text-[14px] font-semibold text-[#163300] transition-colors duration-[120ms] hover:border-[#163300] hover:bg-[#F3F5F1] disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex h-[30px] min-h-[30px] min-w-[30px] items-center justify-center whitespace-nowrap rounded-full border border-[#B9BDB5] bg-[#FFFFFF] px-2.5 text-[14px] font-semibold text-[#163300] transition-colors duration-[120ms] hover:border-[#163300] hover:bg-[#F3F5F1] disabled:cursor-not-allowed disabled:opacity-45"
             >
               <span data-testid="equalize-btn">Equalize</span>
             </button>
@@ -1446,14 +1492,14 @@ export function PayoffContourCanvas({
               title="Allocate weights to mispriced bands vs live Pyth oracle fair value"
               disabled={!strip}
               onClick={handleKellyClick}
-              className="inline-flex h-[30px] min-h-[30px] min-w-[30px] items-center justify-center rounded-full border border-[#163300] bg-[#E2F6D5] px-3 text-[14px] font-bold text-[#163300] transition-colors duration-[120ms] hover:bg-[#9FE870] disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex h-[30px] min-h-[30px] min-w-[30px] items-center justify-center whitespace-nowrap rounded-full border border-[#163300] bg-[#E2F6D5] px-2.5 text-[14px] font-bold text-[#163300] transition-colors duration-[120ms] hover:bg-[#9FE870] disabled:cursor-not-allowed disabled:opacity-45"
             >
               <span data-testid="kelly-btn">Best odds</span>
             </button>
           </div>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2 @[820px]:flex-nowrap">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 @[960px]:flex-nowrap">
           <div
             role="tablist"
             aria-label="Payoff visualization"
@@ -1472,7 +1518,7 @@ export function PayoffContourCanvas({
               data-testid="toggle-curve"
               onKeyDown={(e) => handleViewTabKeyDown(e, 0)}
               onClick={() => onChangeViewMode("curve")}
-              className={`relative h-[30px] min-h-[30px] min-w-[30px] rounded-full px-3 text-[14px] font-semibold transition-colors duration-[120ms] ${
+              className={`relative h-[30px] min-h-[30px] min-w-[30px] whitespace-nowrap rounded-full px-2.5 text-[14px] font-semibold transition-colors duration-[120ms] ${
                 viewMode === "curve"
                   ? "bg-[#163300] text-[#FFFFFF]"
                   : "text-[#163300] hover:bg-[#E4E8E1]"
@@ -1493,7 +1539,7 @@ export function PayoffContourCanvas({
               data-testid="toggle-heatmap"
               onKeyDown={(e) => handleViewTabKeyDown(e, 1)}
               onClick={() => onChangeViewMode("heatmap")}
-              className={`relative h-[30px] min-h-[30px] min-w-[30px] rounded-full px-3 text-[14px] font-semibold transition-colors duration-[120ms] ${
+              className={`relative h-[30px] min-h-[30px] min-w-[30px] whitespace-nowrap rounded-full px-2.5 text-[14px] font-semibold transition-colors duration-[120ms] ${
                 viewMode === "heatmap"
                   ? "bg-[#163300] text-[#FFFFFF]"
                   : "text-[#163300] hover:bg-[#E4E8E1]"
@@ -1508,7 +1554,7 @@ export function PayoffContourCanvas({
               type="button"
               aria-pressed={showPerpComparison}
               onClick={onTogglePerpComparison}
-              className={`inline-flex h-[30px] min-h-[30px] min-w-[30px] items-center gap-1.5 rounded-full border px-3 text-[14px] font-semibold transition-colors duration-[120ms] ${
+              className={`inline-flex h-[30px] min-h-[30px] min-w-[30px] items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[14px] font-semibold transition-colors duration-[120ms] ${
                 showPerpComparison
                   ? "border-[#A72027] bg-[#FCE8E9] text-[#A72027]"
                   : "border-[#D5D8D2] bg-[#F3F5F1] text-[#454745] hover:border-[#8D9389] hover:text-[#163300]"
@@ -1529,10 +1575,10 @@ export function PayoffContourCanvas({
             data-testid="open-share-card"
             onClick={() => (onOpenShareCard ? onOpenShareCard() : onShareStrategy())}
             aria-label="Share strategy card"
-            className="inline-flex h-[30px] min-h-[30px] min-w-[30px] items-center justify-center gap-1 rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-3 text-[14px] font-semibold text-[#163300] transition-colors duration-[120ms] hover:border-[#163300] hover:bg-[#E2F6D5]"
+            className="inline-flex h-[30px] min-h-[30px] min-w-[30px] items-center justify-center gap-1 whitespace-nowrap rounded-full border border-[#D5D8D2] bg-[#F3F5F1] px-2.5 text-[14px] font-semibold text-[#163300] transition-colors duration-[120ms] hover:border-[#163300] hover:bg-[#E2F6D5]"
           >
             <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden @[620px]:inline">Share</span>
+            <span className="hidden @[860px]:inline">Share</span>
           </button>
         </div>
       </div>
@@ -1569,8 +1615,8 @@ export function PayoffContourCanvas({
               </span>
             </div>
           ) : (
-            <span className="truncate text-[#454745]">
-              2D Price × Time mark-to-market surface from Now to Expiry
+            <span className="whitespace-nowrap font-medium text-[#454745]">
+              Price × Time heatmap
             </span>
           )
         ) : (
@@ -1780,7 +1826,7 @@ export function PayoffContourCanvas({
 
             {/* Zero Breakeven Rule & Y-Axis Scale */}
             <line x1={padL} x2={W - padR} y1={zeroY} y2={zeroY} stroke="#B9BDB5" strokeWidth={1} />
-            {zeroY > padT + 15 && zeroY < baseY - 12 && (
+            {zeroY > padT + 16 && zeroY < baseY - 14 && (
               <text
                 x={padL - 6}
                 y={zeroY + 3}
@@ -1806,7 +1852,7 @@ export function PayoffContourCanvas({
             </text>
             <text
               x={padL - 6}
-              y={baseY}
+              y={baseY - 2}
               textAnchor="end"
               fill="#A72027"
               fontSize={10}
@@ -1829,7 +1875,7 @@ export function PayoffContourCanvas({
                 />
                 <text
                   x={g.labelX}
-                  y={H - 5}
+                  y={H - 6}
                   textAnchor="middle"
                   fill="#454745"
                   fontSize={10}
@@ -1933,7 +1979,7 @@ export function PayoffContourCanvas({
               (() => {
                 const liqX = xOf(liqPoint.price);
                 const liqY = yOf(liqPoint.perp10xPnlUsdc);
-                const labelX = Math.max(padL + 6, Math.min(W - padR - 110, liqX + 4));
+                const labelX = Math.max(padL + 8, Math.min(W - padR - 116, liqX + 4));
                 const textLeft = labelX - 4;
                 const textRight = labelX + 96;
                 let labelY = Math.min(baseY - 22, liqY - 6);
@@ -2143,18 +2189,18 @@ export function PayoffContourCanvas({
           </div>
 
           <div className="flex h-[20px] items-center justify-between pl-18 font-num text-[14px] font-medium text-[#454745]">
-            <span>Now (early exit)</span>
-            <span>Mid-life (50% T)</span>
-            <span>Expiry (0% exit fee)</span>
+            <span>Now</span>
+            <span>Mid-life</span>
+            <span>Expiry</span>
           </div>
         </div>
       )}
 
       <NumberFlowGroup>
-        {/* Row 4 (56px): Compact Single-Row Fluid Allocation Strip (@container responsive) */}
+        {/* Row 4: Compact 2-Row Fluid Allocation Strip (Zero truncation at 1280px+) */}
         {strip ? (
           <div
-            className={`grid min-h-[56px] border-t border-[#D5D8D2] bg-[#F3F5F1] ${
+            className={`grid min-h-[60px] border-t border-[#D5D8D2] bg-[#F3F5F1] ${
               strip.legs.length === 3
                 ? "grid-cols-1 divide-y divide-[#D5D8D2] @[520px]:grid-cols-3 @[520px]:divide-y-0 @[520px]:divide-x"
                 : "grid-cols-2 @[720px]:grid-cols-4"
@@ -2167,10 +2213,11 @@ export function PayoffContourCanvas({
                 side: "yes" as const,
               };
               const outcome = solution?.bucketOutcomes[leg.index];
-              const safeLegPnl = safeFlowNum(outcome?.netPnlUsdc ?? 0, 0.05);
+              const safeLegPnl = safeFlowNum(Math.round(outcome?.netPnlUsdc ?? 0), 0.5);
               const hasOrders = Boolean(solution && solution.orders.length > 0);
               const clampedWeight = Math.max(0, Math.min(100, Math.round(alloc.weight)));
               const isYes = alloc.side === "yes";
+              const compactZoneLabel = formatCompactSliderZone(leg, strip);
               const fourColBorder =
                 strip.legs.length !== 3
                   ? `${cellIdx >= 2 ? "border-t border-[#D5D8D2] @[720px]:border-t-0" : ""} ${
@@ -2185,21 +2232,16 @@ export function PayoffContourCanvas({
               return (
                 <div
                   key={leg.index}
-                  className={`flex flex-col justify-between px-2.5 py-1 ${fourColBorder}`}
+                  className={`flex flex-col justify-between gap-1 px-2.5 py-1.5 ${fourColBorder}`}
                 >
-                  {/* Micro-row 1: Short label, implied odds %, rolling net PnL, 1-tap Yes/No pill */}
+                  {/* Row 1: Unclipped Short Zone Label + Compact PnL & Yes/No Pill */}
                   <div className="flex min-h-[26px] items-center justify-between gap-1.5">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <span
-                        className="truncate text-[14px] font-semibold text-[#0E0F0C]"
-                        title={leg.label}
-                      >
-                        {leg.shortLabel || leg.label}
-                      </span>
-                      <span className="shrink-0 font-num text-[14px] font-medium text-[#454745]">
-                        {Math.round(clampNegZero(leg.state.price * 100, 0.05))}%
-                      </span>
-                    </div>
+                    <span
+                      className="whitespace-nowrap font-num text-[14px] font-semibold text-[#0E0F0C]"
+                      title={leg.label}
+                    >
+                      {compactZoneLabel}
+                    </span>
 
                     <div className="flex shrink-0 items-center gap-1.5">
                       {hasOrders &&
@@ -2214,28 +2256,28 @@ export function PayoffContourCanvas({
                             transformTiming={FLOW_TRANSFORM_TIMING}
                             spinTiming={FLOW_TRANSFORM_TIMING}
                             opacityTiming={FLOW_OPACITY_TIMING}
-                            className={`font-num text-[14px] font-bold ${
+                            className={`whitespace-nowrap font-num text-[14px] font-bold ${
                               safeLegPnl >= 0 ? "text-[#054D28]" : "text-[#A72027]"
                             }`}
                           />
                         ) : (
                           <span
-                            className={`font-num text-[14px] font-bold ${
+                            className={`whitespace-nowrap font-num text-[14px] font-bold ${
                               safeLegPnl >= 0 ? "text-[#054D28]" : "text-[#A72027]"
                             }`}
                           >
-                            {fmtSignedUsd(safeLegPnl, 1)}
+                            {fmtSignedUsd(safeLegPnl, 0)}
                           </span>
                         ))}
                       <button
                         type="button"
-                        aria-label={`${isYes ? "Yes" : "No"} side for ${leg.shortLabel || leg.label}`}
+                        aria-label={`${isYes ? "Yes" : "No"} side for ${compactZoneLabel}`}
                         onClick={(e) => {
                           if (e.detail > 0) triggerDiscreteRoll();
                           else cancelDiscreteRoll();
                           onChangeAllocation(leg.index, { side: isYes ? "no" : "yes" });
                         }}
-                        className={`inline-flex h-[26px] min-h-[26px] min-w-[40px] items-center justify-center rounded-full px-2 text-[14px] font-bold transition-colors duration-[120ms] ${
+                        className={`inline-flex h-[26px] min-h-[26px] min-w-[38px] items-center justify-center whitespace-nowrap rounded-full px-2 text-[14px] font-bold transition-colors duration-[120ms] ${
                           isYes
                             ? "bg-[#DCF5E4] text-[#054D28] hover:bg-[#C6EED3]"
                             : "bg-[#FCE8E9] text-[#A72027] hover:bg-[#F9D2D5]"

@@ -297,36 +297,31 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
   return (
     <section className="@container wise-card w-full min-w-0 p-6" aria-label="Earn pool fees">
       {/* Header Row */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <CryptoLogo asset={strip?.asset ?? "SOL"} size={22} />
-            <h2 className="font-display text-[24px] font-extrabold tracking-[-0.02em] text-[#163300]">
-              Earn pool fees
-            </h2>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <CryptoLogo asset={strip?.asset ?? "SOL"} size={22} />
+          <h2 className="font-display text-[24px] font-extrabold tracking-[-0.02em] text-[#163300]">
+            Earn pool fees
+          </h2>
 
-            {lpAccount && quantData && quantData.userShares > 0 && quantData.lpPnl && (
-              <button
-                type="button"
-                data-testid="live-lp-position-badge"
-                onClick={() => selectAndFocusLpTab("withdraw")}
-                className="inline-flex min-h-[36px] items-center gap-2 rounded-full border border-[#8AD6A6] bg-[#DCF5E4] px-3.5 py-1 font-num text-[14px] font-semibold text-[#054D28] transition-colors hover:bg-[#CBEED7]"
-              >
-                <span
-                  className="inline-block h-2 w-2 rounded-full bg-[#054D28]"
-                  aria-hidden="true"
-                />
-                <span>
-                  Your pool share: ${quantData.lpPnl.currentValue.toFixed(2)} (
-                  {quantData.lpPnl.poolSharePct.toFixed(1)}%)
-                </span>
-                {lpMode !== "withdraw" && <span className="underline">Withdraw</span>}
-              </button>
-            )}
-          </div>
-          <p className="mt-1 text-[15px] font-medium text-[#454745]">
-            Add funds to a price zone and earn a share of every trade.
-          </p>
+          {lpAccount && quantData && quantData.userShares > 0 && quantData.lpPnl && (
+            <button
+              type="button"
+              data-testid="live-lp-position-badge"
+              onClick={() => selectAndFocusLpTab("withdraw")}
+              className="inline-flex min-h-[36px] items-center gap-2 rounded-full border border-[#8AD6A6] bg-[#DCF5E4] px-3.5 py-1 font-num text-[14px] font-semibold text-[#054D28] transition-colors hover:bg-[#CBEED7]"
+            >
+              <span
+                className="inline-block h-2 w-2 rounded-full bg-[#054D28]"
+                aria-hidden="true"
+              />
+              <span>
+                Your pool share: ${quantData.lpPnl.currentValue.toFixed(2)} (
+                {quantData.lpPnl.poolSharePct.toFixed(1)}%)
+              </span>
+              {lpMode !== "withdraw" && <span className="underline">Withdraw</span>}
+            </button>
+          )}
         </div>
 
         {/* Zone Selector Pills */}
@@ -529,8 +524,7 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
                     </>
                   ) : (
                     <div className="rounded-[16px] border border-[#D5D8D2] bg-[#F3F5F1] p-4 text-[15px] font-medium text-[#454745]">
-                      No active pool funds in this zone yet. Switch to Add funds to start earning
-                      trading fees.
+                      No pool funds in this zone yet.
                     </div>
                   )}
                 </div>
@@ -577,7 +571,7 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
               {claimingResiduals ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               ) : (
-                "Collect fee rewards"
+                "Claim fees"
               )}
             </button>
           </div>
@@ -612,11 +606,6 @@ export function QuantLabPanel({ strip, onAfterLpChange }: QuantLabPanelProps) {
                 </div>
               </div>
             )}
-
-            <p className="mt-4 text-[14px] leading-relaxed text-[#454745]">
-              Contour automatically tapers pool exposure near Friday close so late price swings do
-              not drain liquidity providers.
-            </p>
           </div>
 
           {/* Progressive Disclosure: Pool Protection Curve */}

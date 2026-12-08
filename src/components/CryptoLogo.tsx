@@ -143,12 +143,16 @@ export function CryptoLogo({ asset, size = 24, className = "" }: CryptoLogoProps
         data-crypto-logo="PYTH"
         className={`shrink-0 ${className}`}
       >
-        <circle cx="16" cy="16" r="16" fill="#23123B" />
+        <circle cx="16" cy="16" r="16" fill="#7142CF" />
+        {/* Official Pyth concentric twin-ribbon P crest */}
         <path
-          d="M11 23V9.5h6.1a4.4 4.4 0 0 1 0 8.8H13.8V23H11Zm2.8-7.2h3.1a1.8 1.8 0 1 0 0-3.6h-3.1v3.6Z"
-          fill="#E6DAFE"
+          d="M9.4 20.6V14.4a6.8 6.8 0 1 1 6.8 6.8h-1.4v-2.4h1.4a4.4 4.4 0 1 0-4.4-4.4v8.6L9.4 20.6Z"
+          fill="#FFFFFF"
         />
-        <circle cx="20.8" cy="21.2" r="2" fill="#C084FC" />
+        <path
+          d="M13.1 24.4v-10a3.1 3.1 0 1 1 3.1 3.1h-.7v-2.2h.7a.9.9 0 1 0-.9-.9v12.2l-2.2-2.2Z"
+          fill="#FFFFFF"
+        />
       </svg>
     );
   }
@@ -269,7 +273,7 @@ export function drawCryptoLogoOnCanvas(
   ctx.restore();
 }
 
-export type SocialBrandId = "x" | "github" | "docs" | "solscan";
+export type SocialBrandId = "x" | "github" | "docs" | "solscan" | "helius";
 
 export function SocialBrandIcon({
   brand,
@@ -315,21 +319,43 @@ export function SocialBrandIcon({
   }
 
   if (brand === "solscan") {
+    // Official Solscan mark: Mint-Teal (#00E4B2) broken 315-deg outer ring + Purple (#C548E8) center orb
     return (
       <svg
         width={size}
         height={size}
-        viewBox="0 0 24 24"
+        viewBox="0 0 32 32"
         fill="none"
-        stroke="currentColor"
-        strokeWidth="2.1"
-        strokeLinecap="round"
-        strokeLinejoin="round"
         aria-hidden="true"
+        data-brand-logo="solscan"
         className={`shrink-0 ${className}`}
       >
-        <circle cx="12" cy="12" r="9" />
-        <path d="M8.5 9.5h7l-1.5 2H7zm0 5h7l-1.5 2H7z" fill="currentColor" stroke="none" />
+        <path
+          d="M27.6 22.1A13.2 13.2 0 1 0 22.1 27.6l-3.25-3.25a8.7 8.7 0 1 1 5.5-5.5l3.25 3.25Z"
+          fill="#00D9A7"
+        />
+        <circle cx="16" cy="16" r="5.5" fill="#C44AE8" />
+      </svg>
+    );
+  }
+
+  if (brand === "helius") {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 32 32"
+        fill="none"
+        aria-hidden="true"
+        data-brand-logo="helius"
+        className={`shrink-0 ${className}`}
+      >
+        <circle cx="16" cy="16" r="15" fill="#FFF1EE" />
+        <circle cx="16" cy="16" r="6.4" stroke="#E84125" strokeWidth="3.2" />
+        <path
+          d="M16 3.2 18.6 7.8h-5.2L16 3.2Zm9.8 3.9-.8 5.2-3.9-3.4 4.7-1.8Zm3 9.9-4.7 2.4-.5-5.1 5.2 2.7Zm-4.2 9.4-4.9-1.5 3.6-3.7 1.3 5.2ZM16 28.8l-2.6-4.6h5.2L16 28.8Zm-8.6-2.4 1.3-5.2 3.6 3.7-4.9 1.5ZM3.2 17l5.2-2.7-.5 5.1L3.2 17Zm3-9.9 4.7 1.8-3.9 3.4-.8-5.2Z"
+          fill="#E84125"
+        />
       </svg>
     );
   }

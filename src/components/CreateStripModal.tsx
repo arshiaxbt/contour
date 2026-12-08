@@ -136,19 +136,19 @@ export function CreateStripModal({
     const targetMint = wallet.cusdcMint ?? DEVNET_USDC_MINT;
     const mintClient = wallet.clientForMint(targetMint);
     if (!mintClient) {
-      setError("Connect a wallet first.");
+      setError("Connect wallet first");
       return;
     }
     setError(null);
 
     const sol = wallet.balances?.sol ?? 0;
     if (sol < 0.16) {
-      setError(`You need about 0.16 test SOL for network fees. You have ${sol.toFixed(2)}.`);
+      setError(`Need 0.16 SOL (${sol.toFixed(2)} available)`);
       return;
     }
     const avail = wallet.cusdcMint ? (wallet.balances?.cusdc ?? 0) : (wallet.balances?.musdc ?? 0);
     if (avail < totalSeed) {
-      setError(`You need $${totalSeed} to start this market.`);
+      setError(`Need $${totalSeed} balance`);
       return;
     }
 
@@ -196,7 +196,7 @@ export function CreateStripModal({
             id="create-strip-title"
             className="font-display text-[24px] font-extrabold leading-[1.15] tracking-[-0.02em] text-[#163300]"
           >
-            Create a custom price market
+            New price market
           </h2>
           <button
             type="button"
@@ -273,8 +273,8 @@ export function CreateStripModal({
         </div>
 
         <div className="mt-4">
-          <label htmlFor="strip-seed" className={FIELD_LABEL}>
-            Starting money per zone
+          <label htmlFor="strip-seed" className={`${FIELD_LABEL} tabular-nums`}>
+            Pool per zone (${totalSeed} total)
           </label>
           <div className="relative">
             <span
@@ -290,7 +290,6 @@ export function CreateStripModal({
               min={10}
               max={250}
               value={budgetPerLeg}
-              aria-describedby="strip-seed-total"
               onChange={(e) => {
                 const v = Number(e.target.value);
                 if (Number.isFinite(v)) setBudgetPerLeg(Math.min(250, Math.max(10, v)));
@@ -298,14 +297,11 @@ export function CreateStripModal({
               className={`${FIELD_INPUT} pl-7`}
             />
           </div>
-          <p id="strip-seed-total" className="mt-1.5 text-[14px] text-[#555953] tabular-nums">
-            ${totalSeed} total
-          </p>
         </div>
 
         <div className="mt-5 rounded-[20px] bg-[#F3F5F1] p-4">
           <div className="flex items-baseline justify-between gap-2">
-            <h3 className="text-[14px] font-semibold text-[#454745]">Your 4 price zones</h3>
+            <h3 className="text-[14px] font-semibold text-[#454745]">4 price zones</h3>
             <span className="text-[14px] text-[#555953] tabular-nums">Now {fmtUsd(spot, asset)}</span>
           </div>
           <ul className="mt-3 grid grid-cols-2 gap-2">

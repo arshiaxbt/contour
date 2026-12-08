@@ -251,14 +251,9 @@ export function DuelVaultsPanel() {
     <div className="@container w-full min-w-0 space-y-5">
       {/* Header + Pot Chips + New Challenge Pill */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-[26px] font-extrabold tracking-[-0.025em] text-[#163300]">
-            Challenge a friend 1v1
-          </h2>
-          <p className="mt-0.5 text-[15px] font-medium text-[#454745]">
-            Pick a side and share an invite link.
-          </p>
-        </div>
+        <h2 className="font-display text-[26px] font-extrabold tracking-[-0.025em] text-[#163300]">
+          1v1 challenges
+        </h2>
 
         <div className="flex flex-wrap items-center gap-2">
           {/* $10 / $25 / $50 Pot Chips */}
@@ -452,18 +447,22 @@ export function DuelVaultsPanel() {
                       <button
                         type="button"
                         onClick={() => handleShare(pdaStr)}
-                        aria-label={`Copy invite link (${duelTitle})`}
+                        aria-label={
+                          copiedPda === pdaStr
+                            ? `Copied! (${duelTitle})`
+                            : `Invite link (${duelTitle})`
+                        }
                         className="surface-pill inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 text-[14px] font-semibold text-[#163300]"
                       >
                         {copiedPda === pdaStr ? (
                           <>
                             <Check className="h-4 w-4 text-[#054D28]" aria-hidden="true" />
-                            <span>Copied</span>
+                            <span>Copied!</span>
                           </>
                         ) : (
                           <>
                             <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Copy invite link</span>
+                            <span>Invite link</span>
                           </>
                         )}
                       </button>
