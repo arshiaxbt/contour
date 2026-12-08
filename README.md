@@ -150,6 +150,13 @@ npm run keeper:pyth
 
 ---
 
-## Why Solana?
+## Why `pm-AMM` (Over Order Books, CPMM, LMSR & Parimutuel) + Why Solana?
 
-Packing 2 Gaussian-invariant `pm-AMM` swaps + dynamic priority fees + idempotent SPL Associated Token Account checks into **a single sub-second (<400ms), sub-cent atomic transaction** — while streaming live Pyth `PriceUpdateV2` accounts via Solana WebSockets, decoding real-time on-chain orderflow, and running live `VersionedTransaction` BPF Compute-Unit preflight simulation — turns institutional structured volatility derivatives into a consumer-friendly `$10–$100` product anyone can use.
+| Alternative | Why It Fails Multi-Zone Consumer Picks | How CONTOUR + Paradigm `pm-AMM` Wins |
+|---|---|---|
+| **Order Books (CLOB)** | Makers pull liquidity on macro spikes and leave short-dated outer zones empty. | Always-on 4-zone Gaussian pools (`$363–$1,054` depth/leg) with 1-tx atomic bundling. |
+| **CPMM (`x · y = k`)** | LP Loss-Versus-Rebalancing (LVR) blows up as $1/\sqrt{T-t}$ near Friday close. | Dynamic decay $L_{\text{eff}}(t) = L_0\sqrt{T-t}$ keeps LP LVR strictly uniform to expiry. |
+| **LMSR** | Requires a subsidized house bankroll instead of permissionless LP vaults. | Self-sustaining `Earn pool fees` LP vaults earning `2%` USDC-leg swap fees. |
+| **Parimutuel Pools** | Unknown final odds (diluted by late entries) and **zero early cash-out**. | Deterministic shares locked upfront + **1-tap early cash-out** 24/7 before close. |
+
+Packing 2 Gaussian-invariant `pm-AMM` swaps (`~1.36M / 1.4M CU`) + dynamic priority fees + idempotent SPL Associated Token Account checks into **a single sub-second (<400ms), sub-cent atomic Solana transaction** — backed by **`53+` confirmed Devnet transactions across `15` CONTOUR PDAs (`27` live markets total)**, live WebSocket Pyth `PriceUpdateV2` streaming, and `VersionedTransaction` BPF Compute-Unit preflight simulation — turns institutional structured volatility derivatives into a consumer-friendly `$10–$100` product anyone can use.

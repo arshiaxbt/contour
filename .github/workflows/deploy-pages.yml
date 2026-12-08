@@ -44,6 +44,8 @@ jobs:
       - name: Typecheck and build relative production bundle
         env:
           VITE_SOLANA_RPC_URL: ${{ secrets.VITE_SOLANA_RPC_URL || vars.VITE_SOLANA_RPC_URL || '' }}
+          VITE_HELIUS_API_KEY: ${{ secrets.VITE_HELIUS_API_KEY || '' }}
+          VITE_ORBITFLARE_API_KEY: ${{ secrets.VITE_ORBITFLARE_API_KEY || '' }}
         run: npm run build
 
       - name: Ensure SPA 404.html fallback and verify relative asset URLs

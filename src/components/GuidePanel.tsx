@@ -48,6 +48,10 @@ const QUICK_ANSWERS = [
     q: "What does the Pro switch unlock?",
     a: "Flipping Pro reveals the interactive payoff curve, 2D time heatmap, Equalize and Best odds optimizers, live candles, and Solana compute X-Ray.",
   },
+  {
+    q: "Why pm-AMM instead of order books, standard AMMs, LMSR, or parimutuel pools?",
+    a: "Order books go thin across 4 short-expiry price zones; x*y=k AMMs drain LPs near close; LMSR needs subsidized market makers; parimutuel pools lock your money with unknown final odds and no early exit. Paradigm's pm-AMM tapers active depth by sqrt(T-t) for uniform LP risk, deterministic odds upfront, and 1-tap early cash-out 24/7.",
+  },
 ] as const;
 
 export function GuidePanel({ onStartPicking, onOpenSafety, onOpenDeals }: GuidePanelProps) {
