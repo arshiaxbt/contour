@@ -1,0 +1,11 @@
+node_modules
+dist
+test-results
+.agents
+.github
+docs/screenshots
+scripts
+src/__tests__
+.env*
+devnet-wallet.json
+*.log

@@ -1,12 +1,13 @@
-# Hackathon Submission Kit — `CONTOUR` (v6.1 Wise Neo-Consumer Edition)
+# Hackathon Submission Kit — `CONTOUR` (v7.0 Wise Neo-Consumer Light & Dark Edition)
 
 Copy-paste ready fields for [`https://hackathons.solana.com/hackathons/perps-and-prediction-markets`](https://hackathons.solana.com/hackathons/perps-and-prediction-markets).
 
 ---
 
 ## 1. Project Name & Tagline
+- **Live Production URL (Vercel Fluid Compute):** https://contour-pm-amm.vercel.app
 - **Repository:** https://github.com/arshiaxbt/contour
-- **Live GitHub Pages:** https://arshiaxbt.github.io/contour/
+- **Mirror GitHub Pages:** https://arshiaxbt.github.io/contour/
 - **Author X:** https://x.com/0xarshia
 - **Project Name:** `CONTOUR`
 - **Tagline (1-liner):** Consumer-simple zero-liquidation crypto price picks on the surface, institutional `pm-AMM` payoff sculpting (`Equalize` + Pyth `Best odds` Kelly EV), 300-bar crash replay, and 27-market arbitrage underneath — live on Solana.

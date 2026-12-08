@@ -4,8 +4,9 @@
 
 Built for the **Solana Foundation Perps & Prediction Markets Hackathon** (Main Track + **PREDICT Spark `pm-AMM` Bounty**).
 
+- **Live Production App (Vercel Fluid Compute):** https://contour-pm-amm.vercel.app
 - **GitHub Repository:** https://github.com/arshiaxbt/contour
-- **Live Static App (GitHub Pages):** https://arshiaxbt.github.io/contour/ *(CI verified on every push via [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml); auto-publishes when `Settings → Pages → Source: GitHub Actions` is enabled)*
+- **Mirror Static App (GitHub Pages):** https://arshiaxbt.github.io/contour/ *(CI verified on every push via [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml))*
 - **Canonical Wise Neo-Consumer Design System:** [`DESIGN.md`](DESIGN.md) (`@google/design.md lint`: `0` errors, `0` warnings)
 - **Author X / Updates:** https://x.com/0xarshia
 
